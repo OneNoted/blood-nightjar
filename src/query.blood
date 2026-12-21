@@ -36,7 +36,7 @@ fn option_path(words: Vec<str>, i: u64, flag: str) -> str fails { Invalid } {
 }
 
 fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
-    let reach = words[0] == "reach"
+    let reach = words[0] == "reach" || words[0] == "coverage"
     let at = if reach { instant(words[3], words[4])? } else { instant(words[4], words[5])? }
     let query = Query { span: Span { lo: at, hi: at } }
     let horizon = DAY
@@ -65,7 +65,7 @@ fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
             continue
         }
         if reach && (flag == "--hours" || flag == "--alternatives") {
-            fail Invalid { why: "reach does not take $flag" }
+            fail Invalid { why: "${words[0]} does not take $flag" }
         }
         if flag != "--hours" && flag != "--max-rides" && flag != "--min-change"
             && flag != "--prefer" && flag != "--alternatives" && flag != "--max-walk" {
@@ -88,6 +88,11 @@ fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
             query.prefer = words[i].clone()
         }
         i += 1
+    }
+    if words[0] == "impact" || words[0] == "coverage" {
+        if query.files.updates == "" && query.files.scenario == "" {
+            fail Invalid { why: "${words[0]} requires --updates FILE or --scenario FILE" }
+        }
     }
     query.span = if query.reverse { backward_span(at, horizon) } else { forward_span(at, horizon) }
     query

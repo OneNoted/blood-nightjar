@@ -91,6 +91,11 @@ fn position(point: Point) -> Vec<f64> {
     [point.lon, point.lat]
 }
 
+fn map_point(stop: Stop) -> Option<MapPoint> {
+    let point = stop.point ?? return .None
+    .Some(MapPoint { coordinates: position(point) })
+}
+
 fn reach_map(feed: Feed, id: str, query: Query, rows: Vec<Reach>) -> ReachMap {
     let result = ReachMap { context: map_context(feed, query), stop_id: id.clone() }
     for row in rows {
@@ -100,9 +105,7 @@ fn reach_map(feed: Feed, id: str, query: Query, rows: Vec<Reach>) -> ReachMap {
             time: local_time(row.time), elapsed_seconds: row.elapsed, rides: row.rides, walk_seconds: row.walk,
             estimated: row.estimated,
         }
-        let feature = StopFeature { properties: move properties }
-        if stop.point is .Some(point) { feature.geometry = .Some(MapPoint { coordinates: position(point) }) }
-        result.features.push(move feature)
+        result.features.push(StopFeature { geometry: map_point(stop), properties: move properties })
     }
     result
 }

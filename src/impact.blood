@@ -72,9 +72,6 @@ fn show_impact(impact: Impact, reverse: bool) -> str {
 
 fn impact_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let query = parse_query(words)?
-    if query.files.updates == "" && query.files.scenario == "" {
-        fail Invalid { why: "impact requires --updates FILE or --scenario FILE" }
-    }
     let base = read_feed(words[1])?
     let revised = apply_sources(base, query.files)?
     let from = words[2]

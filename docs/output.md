@@ -53,6 +53,24 @@ time runs from the requested start. In reverse it is the departure
 and elapsed time runs up to the requested deadline. This includes
 waiting before the first ride or spare time after the last ride.
 
+## Coverage
+
+`coverage` takes the same arguments as `reach` and requires
+`--updates FILE`, `--scenario FILE` or both. Its `context` gives the
+search window, direction, timezone, update timestamp and closures.
+The `totals` object records scheduled and revised reach counts as
+well as the number of stops in each outcome. The `stops` list includes
+each boarding location reachable in either search, once in feed order.
+
+The row's `scheduled_seconds` and `revised_seconds` are elapsed times
+from the corresponding reach query. Either can be null when a stop is
+`lost` or `gained`. The two estimate flags follow the same convention.
+For all other rows, `change_seconds` is the difference. A positive
+change is `slower` in either direction. A negative change is `faster`.
+The `unchanged` outcome refers to elapsed time alone. A route or the
+number of transfers can still differ. The text view lists changed
+stops only and marks estimated times with a trailing tilde.
+
 ## Matching vehicle runs
 
 Use the combination of `trip_id`, `service_date` and `start_time` to

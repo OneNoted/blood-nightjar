@@ -70,6 +70,18 @@ closures and `--prefer` work as in `plan`. One choice per platform is
 shown. The origin or destination station itself can contribute
 multiple zero-minute platforms.
 
+### Measure a disruption across the network
+
+```sh
+mise run run -- coverage examples/bracken RID 20261221 07:56 65 --updates examples/updates/channel.json
+```
+
+Compare all reachable platforms under the same budget. The revised
+morning service puts two stops out of reach, adds time to six and
+leaves four at their original elapsed time. The text view lists
+changes. Use [JSON](docs/output.md#coverage) or [GeoJSON](docs/maps.md)
+to include unaffected locations too.
+
 ### Compare alternatives
 
 ```sh

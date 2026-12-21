@@ -42,7 +42,36 @@ def compare_plan(run, *args):
     return lines
 
 
+def compare_coverage(run, query, changes):
+    scheduled = json.loads(run("reach", *query, "--json"))
+    revised = json.loads(run("reach", *query, *changes, "--json"))
+    report = json.loads(run("coverage", *query, *changes, "--json"))
+    layer = json.loads(run("coverage", *query, *changes, "--geojson"))
+    assert report["totals"] == layer["totals"] and report["context"] == layer["context"]
+    assert report["stops"] == [feature["properties"] for feature in layer["features"]]
+    before = {row["stop"]["stop_id"]: row["elapsed_seconds"] for row in scheduled["stops"]}
+    after = {row["stop"]["stop_id"]: row["elapsed_seconds"] for row in revised["stops"]}
+    assert {row["stop_id"] for row in report["stops"]} == before.keys() | after.keys()
+    assert report["totals"]["scheduled"] == len(before) and report["totals"]["revised"] == len(after)
+    for row in report["stops"]:
+        key = row["stop_id"]
+        assert row["scheduled_seconds"] == before.get(key) and row["revised_seconds"] == after.get(key)
+        if key in before and key in after:
+            delta = after[key] - before[key]
+            assert row["change_seconds"] == delta
+            assert row["outcome"] == ("slower" if delta > 0 else "faster" if delta < 0 else "unchanged")
+        else:
+            assert row["change_seconds"] is None
+            assert row["outcome"] == ("lost" if key in before else "gained")
+    return report["totals"]
+
+
 def check_maps(run):
+    channel = compare_coverage(run, ("RID", "20261221", "07:56", 65), ("--updates", "examples/updates/channel.json"))
+    assert channel["lost"] == 2 and channel["slower"] == 6 and channel["unchanged"] == 4
+    lift = compare_coverage(run, ("PARK", "20261221", "09:00", 60, "--arrive-by", "--step-free"),
+                            ("--scenario", "examples/updates/lift.csv"))
+    assert lift["lost"] == 5 and lift["revised"] == 4
     compare_reach(run, "RID", "20261221", "07:56", 45)
     compare_reach(run, "PARK", "20261221", "09:30", 120, "--arrive-by", "--scenario", "examples/updates/lift.csv")
     partial = compare_plan(run, "MIL", "JR", "20261221", "08:02")["features"][0]

@@ -20,6 +20,17 @@ A location without coordinates has null geometry. Every row still
 counts toward reachability. These are boarding locations, with no
 assumptions about the surrounding street network.
 
+## Coverage changes
+
+```sh
+mise run run -- coverage examples/bracken PARK 20261221 09:00 60 --arrive-by --step-free --scenario examples/updates/lift.csv --geojson > outage.geojson
+```
+
+Use the `outcome` field to distinguish the five lost origins from the
+four still in reach. From Dock Street, riders can still walk through
+the hall to catch the 08:33 sailing. See [coverage fields](output.md#coverage)
+for the sign of a time penalty.
+
 ## Journey lines
 
 `plan` emits one feature per leg, in travel order even in arrive-by
