@@ -1,0 +1,42 @@
+namespace nightjar
+
+fn test_transfers(rows: str) -> Places fails { Invalid } {
+    let places = test_paths("link,A,C,1,1,60")?
+    let table = open_table("transfers.txt", "from_stop_id,to_stop_id,transfer_type,min_transfer_time,from_route_id\n$rows", [])?
+    parse_transfers(mut places, mut table)?
+    places
+}
+
+test "platform transfers override station rules without double-counting the walk" {
+    let places = test_transfers("A,C,2,90,\nS,S,2,120,\nC,A,2,30,")?
+    let changes = show_changes(places, "S", false)?
+    assert changes.contains("A -> C  90s minimum  60s walking")
+    assert changes.contains("C -> A  60s minimum  60s walking")
+    assert changes.contains("A -> A  120s minimum  0s walking")
+    let reverse = crossings(places, 2, true, false)
+    assert (reverse[1].change ?? 0) == 90
+}
+
+test "bans prevent reboarding without blocking public footpaths" {
+    let places = test_transfers("S,S,3,,\nC,A,1,,")?
+    assert show_changes(places, "A", false)?.contains("A -> C  prohibited")
+    assert show_walk(places, "A", "C", false)?.contains("60s")
+    assert show_changes(places, "C", false)?.contains("C -> A  60s minimum")
+}
+
+test "a transfer with no pathway does not imply a public or step-free walk" {
+    let places = test_paths("")?
+    let table = open_table("transfers", "from_stop_id,to_stop_id,transfer_type,min_transfer_time\nA,C,2,45", [])?
+    parse_transfers(mut places, mut table)?
+    assert show_changes(places, "A", false)?.contains("A -> C  45s minimum  transfer only")
+    assert !show_changes(places, "A", true)?.contains("A -> C")
+    assert show_walk(places, "A", "C", false)?.starts_with("No walking path")
+    assert crossings(places, 2, true, false)[1].transfer_only
+}
+
+test "transfer errors reject missing data and ambiguous rules" {
+    for row in ["A,C,2,,", "A,C,1,45,", "A,C,3,,R", "X,C,3,,", "A,C,4,,", "S,C,3,,\nA,S,2,30,", "A,C,2,30,\nA,C,3,,", "B,C,2,60,"] {
+        let why = try { let _ = test_transfers(row)?; "" } catch { Invalid { why } => why }
+        assert why.starts_with("transfers.txt:")
+    }
+}

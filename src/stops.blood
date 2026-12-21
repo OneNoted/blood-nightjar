@@ -13,6 +13,8 @@ struct Stop {
     platforms: Vec<u64> = []
     outgoing: Vec<u64> = []
     incoming: Vec<u64> = []
+    changes: Map<u64, Transfer> = Map.new()
+    reverse_changes: Map<u64, Transfer> = Map.new()
 }
 
 struct Places {
@@ -105,4 +107,16 @@ fn list_stops(places: Places, query: str) -> str {
         result.push("  wheelchair ${access[boarding_access(places, i)]}")
     }
     if result == "" { "No matching stops" } else { result }
+}
+
+fn boarding_nodes(places: Places, index: u64, source: str) -> Vec<u64> fails { Invalid } {
+    let stop = places.stops[index]
+    if stop.kind == 0 { return [index] }
+    if stop.kind == 1 && stop.platforms.len() > 0 { return stop.platforms.clone() }
+    fail Invalid { why: "$source: ${stop.id} has no boarding platforms" }
+}
+
+fn platforms(places: Places, id: str) -> Vec<u64> fails { Invalid } {
+    let index = places.index.get(id) ?? fail Invalid { why: "unknown stop_id '$id'" }
+    boarding_nodes(places, index, "stops.txt")?
 }

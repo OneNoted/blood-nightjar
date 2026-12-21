@@ -6,7 +6,7 @@ struct Feed {
 }
 
 fn read_feed(root: str) -> Feed needs { std.sys.Fs } fails { Invalid } {
-    let places = read_paths(root)?
+    let places = read_interchanges(root)?
     let catalog = read_catalog(root)?
     let table = feed_table(root, "stop_times", [])?
     parse_calls(mut catalog, places, mut table)?

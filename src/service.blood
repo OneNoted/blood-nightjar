@@ -72,11 +72,3 @@ fn first_run(series: Series, offset: u64, ready: u64) -> Option<u64> {
     let steps = (ready - earliest + series.step - 1) / series.step
     .Some(series.first + steps * series.step)
 }
-
-fn platforms(places: Places, id: str) -> Vec<u64> fails { Invalid } {
-    let index = places.index.get(id) ?? fail Invalid { why: "unknown stop_id '$id'" }
-    let stop = places.stops[index]
-    if stop.kind == 0 { return [index] }
-    if stop.kind == 1 && stop.platforms.len() > 0 { return stop.platforms.clone() }
-    fail Invalid { why: "$id has no boarding platforms" }
-}

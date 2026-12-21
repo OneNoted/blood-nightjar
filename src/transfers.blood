@@ -1,0 +1,102 @@
+namespace nightjar
+
+struct Transfer {
+    kind: u64 = 0
+    seconds: u64 = 0
+    rank: u64 = 0
+}
+
+struct Crossing {
+    stop: u64
+    walk: u64
+    paths: Vec<u64> = []
+    change: Option<u64> = .None
+    transfer_only: bool = false
+}
+
+fn parse_transfers(mut places: Places, mut table: Table) fails { Invalid } {
+    require_columns(table, ["from_stop_id", "to_stop_id", "transfer_type"])?
+    let seen: Map<str, bool> = Map.new()
+    loop {
+        let row = next_row(mut table)? ?? break
+        for scope in ["from_route_id", "to_route_id", "from_trip_id", "to_trip_id"] {
+            if cell(row, scope) != "" { fail Invalid { why: "${row.source}: unsupported transfer scope $scope" } }
+        }
+        let a = reference(row, "from_stop_id", places.index)?
+        let b = reference(row, "to_stop_id", places.index)?
+        let kind = unsigned(field(row, "transfer_type")?, 3, "${row.source}: transfer_type")?
+        let seconds = if kind == 2 {
+            unsigned(field(row, "min_transfer_time")?, DAY, "${row.source}: min_transfer_time")?
+        } else {
+            if cell(row, "min_transfer_time") != "" { fail Invalid { why: "${row.source}: min_transfer_time needs transfer_type 2" } }
+            0u64
+        }
+        let origins = boarding_nodes(places, a, row.source)?
+        let targets = boarding_nodes(places, b, row.source)?
+        let rank = 2 - places.stops[a].kind - places.stops[b].kind
+        for from in origins {
+            for to in targets {
+                let key = "$rank/$from/$to"
+                if seen.contains(key) { fail Invalid { why: "${row.source}: ambiguous transfer for ${places.stops[from].id} to ${places.stops[to].id}" } }
+                seen.insert(move key, true)
+                let old = places.stops[from].changes.get(to) ?? Transfer {}
+                if old.rank > rank { continue }
+                let transfer = Transfer { kind, seconds, rank }
+                places.stops[from].changes.insert(to, transfer.clone())
+                places.stops[to].reverse_changes.insert(from, move transfer)
+            }
+        }
+    }
+}
+
+fn read_interchanges(root: str) -> Places needs { std.sys.Fs } fails { Invalid } {
+    let places = read_paths(root)?
+    if has_table(root, "transfers")? {
+        let table = feed_table(root, "transfers", [])?
+        parse_transfers(mut places, mut table)?
+    }
+    places
+}
+
+fn crossings(places: Places, source: u64, reverse: bool, step_free: bool) -> Vec<Crossing> {
+    let tree = walk_tree(places, [source], reverse, step_free)
+    let stop = places.stops[source]
+    let rules = if reverse { stop.reverse_changes.clone() } else { stop.changes.clone() }
+    let links: Vec<Crossing> = []
+    for step in tree.order {
+        let rule = rules.get(step.stop) ?? Transfer {}
+        let crossing = Crossing { stop: step.stop, walk: step.seconds, paths: walk_edges(places, tree, step) }
+        if rule.kind != 3 {
+            let time = if rule.seconds > step.seconds { rule.seconds } else { step.seconds }
+            crossing.change = .Some(time)
+        }
+        links.push(move crossing)
+    }
+    if !step_free {
+        for target in rules.keys() {
+            if tree.reached.contains(target) { continue }
+            let rule = rules.get(target) ?? continue
+            if rule.kind == 2 {
+                links.push(Crossing { stop: target, walk: rule.seconds, change: .Some(rule.seconds), transfer_only: true })
+            }
+        }
+    }
+    links
+}
+
+fn show_changes(places: Places, id: str, step_free: bool) -> str fails { Invalid } {
+    let result = "Transfers from $id"
+    for from in platforms(places, id)? {
+        for link in crossings(places, from, false, step_free) {
+            let to = places.stops[link.stop]
+            if to.kind != 0 { continue }
+            result.push("\n${places.stops[from].id} -> ${to.id}  ")
+            if link.change is .Some(seconds) {
+                result.push("${seconds}s minimum")
+                if link.transfer_only { result.push("  transfer only") }
+                else { result.push("  ${link.walk}s walking") }
+            } else { result.push("prohibited") }
+        }
+    }
+    result
+}
