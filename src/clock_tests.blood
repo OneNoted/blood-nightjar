@@ -16,3 +16,16 @@ test "service times reject bad delimiters and out of range fields" {
         assert result is .Err
     }
 }
+
+test "GTFS timestamps accept one digit hours and keep seconds" {
+    assert service_time("7:03:09")? == 25389
+    assert service_time("24:15:30")? == 87330
+    assert stamp(service_time("47:59:59")?) == "47:59:59"
+    assert stamp(59) == "00:00:59"
+}
+
+test "partial clocks and leap seconds do not describe stop times" {
+    for value in ["7:3:09", "aa:05:04", "00:00:60", "12:02", "48:00:00", "12:00.01"] {
+        assert (try service_time(value)) is .Err
+    }
+}

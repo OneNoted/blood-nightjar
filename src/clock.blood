@@ -15,6 +15,10 @@ fn minutes(text: str) -> u64 fails { Invalid } {
     if text.len() != 5 || text.byte(2) != ':' {
         fail Invalid { why: "expected HH:MM, got $text" }
     }
+    minute_fields(text)?
+}
+
+fn minute_fields(text: str) -> u64 fails { Invalid } {
     let hour = pair(text, 0)?
     let minute = pair(text, 3)?
     if hour >= 48 || minute >= 60 {
@@ -29,4 +33,18 @@ fn pad(value: u64) -> str {
 
 fn clock(time: u64) -> str {
     "${pad(time / 60)}:${pad(time % 60)}"
+}
+
+fn service_time(input: str) -> u64 fails { Invalid } {
+    let value = if input.len() == 7 { "0$input" } else { input.clone() }
+    if value.len() != 8 || value.byte(2) != ':' || value.byte(5) != ':' {
+        fail Invalid { why: "expected H:MM:SS or HH:MM:SS, got $input" }
+    }
+    let second = pair(value, 6)?
+    if second >= 60 { fail Invalid { why: "invalid seconds in $input" } }
+    minute_fields(value)? * 60 + second
+}
+
+fn stamp(time: u64) -> str {
+    "${clock(time / 60)}:${pad(time % 60)}"
 }
