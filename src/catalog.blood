@@ -17,6 +17,7 @@ struct Trip {
     block: str = ""
     wheelchair: u64 = 0
     bikes: u64 = 0
+    calls: Vec<Call> = []
 }
 
 struct Catalog {

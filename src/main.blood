@@ -1,6 +1,6 @@
 namespace nightjar
 
-const USAGE: str = "nightjar clock HH:MM\nnightjar when YYYYMMDD H:MM:SS\nnightjar services DIR YYYYMMDD\nnightjar stops DIR [TERM]\nnightjar routes DIR YYYYMMDD"
+const USAGE: str = "nightjar clock HH:MM\nnightjar when YYYYMMDD H:MM:SS\nnightjar services DIR YYYYMMDD\nnightjar stops DIR [TERM]\nnightjar routes DIR YYYYMMDD\nnightjar validate DIR\nnightjar trip DIR TRIP_ID"
 
 fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words.len() == 0 || (words.len() == 1 && words[0] == "--help") { return USAGE }
@@ -17,6 +17,8 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
         let day = service_day(words[2])?
         return list_routes(read_catalog(words[1])?, day)
     }
+    if words[0] == "validate" && words.len() == 2 { return feed_summary(read_feed(words[1])?) }
+    if words[0] == "trip" && words.len() == 3 { return show_trip(read_feed(words[1])?, words[2])? }
     if words[0] == "stops" && (words.len() == 2 || words.len() == 3) {
         let term = if words.len() == 3 { words[2].clone() } else { "" }
         return list_stops(read_places(words[1])?, term)

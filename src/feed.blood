@@ -1,0 +1,46 @@
+namespace nightjar
+
+struct Feed {
+    places: Places
+    catalog: Catalog
+}
+
+fn read_feed(root: str) -> Feed needs { std.sys.Fs } fails { Invalid } {
+    let places = read_places(root)?
+    let catalog = read_catalog(root)?
+    let table = feed_table(root, "stop_times", [])?
+    parse_calls(mut catalog, places, mut table)?
+    Feed { places: move places, catalog: move catalog }
+}
+
+fn feed_summary(feed: Feed) -> str {
+    let calls: u64 = 0
+    let gaps: u64 = 0
+    for trip in feed.catalog.trips {
+        calls += trip.calls.len()
+        for call in trip.calls {
+            if call.interpolated { gaps += 1 }
+        }
+    }
+    let summary = "${feed.places.stops.len()} locations, ${feed.catalog.routes.len()} routes, ${feed.catalog.calendar.services.len()} services"
+    summary.push("\n${feed.catalog.trips.len()} trips, $calls calls, $gaps interpolated")
+    summary
+}
+
+fn show_trip(feed: Feed, id: str) -> str fails { Invalid } {
+    let index = feed.catalog.trip_ids.get(id) ?? fail Invalid { why: "unknown trip_id '$id'" }
+    let trip = feed.catalog.trips[index]
+    let route = feed.catalog.routes[trip.route]
+    let service = feed.catalog.calendar.services[trip.service]
+    let result = "$id  ${route.mode} ${route.label}  service ${service.id}"
+    if trip.headsign != "" { result.push("  to ${trip.headsign}") }
+    let rules = ["", "no", "phone", "coordinate"]
+    for call in trip.calls {
+        let stop = feed.places.stops[call.stop]
+        result.push("\n${call.sequence}  ${stamp(call.arrival)}  ${stamp(call.departure)}  ${stop.id}  ${stop.name}")
+        if call.estimated { result.push("  ~estimated") }
+        if call.pickup > 0 { result.push("  ${rules[call.pickup]} pickup") }
+        if call.dropoff > 0 { result.push("  ${rules[call.dropoff]} drop-off") }
+    }
+    result
+}

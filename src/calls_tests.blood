@@ -1,0 +1,43 @@
+namespace nightjar
+
+fn test_calls(rows: str) -> Feed fails { Invalid } {
+    let places = test_places("A,Start,,,,,,\nB,Midpoint,,,,,,\nC,End,,,,,,\nS,Station,1,,,,,")?
+    let catalog = test_catalog("R,2,R,", "T,R,D,1,0")?
+    let table = open_table("stop_times.txt", "trip_id,stop_sequence,stop_id,arrival_time,departure_time,timepoint,shape_dist_traveled,pickup_type,drop_off_type\n$rows", [])?
+    parse_calls(mut catalog, places, mut table)?
+    Feed { catalog: move catalog, places: move places }
+}
+
+test "unordered calls use distance and dwell when filling a gap" {
+    let feed = test_calls("T,70,C,24:12:00,24:12:00,1,8,1,\nT,2,A,23:50:00,23:56:00,1,0,,1\nT,11,B,,,0,2,2,")?
+    let calls = feed.catalog.trips[0].calls
+    assert calls[0].sequence == 2
+    assert calls[1].arrival == DAY
+    assert calls[1].departure == DAY
+    assert calls[1].interpolated
+    assert calls[2].stop == 2
+    assert show_trip(feed, "T")?.contains("~estimated  phone pickup")
+    assert feed_summary(feed).contains("3 calls, 1 interpolated")
+}
+
+test "equal spacing ignores sequence gaps and rounds to the nearest second" {
+    let feed = test_calls("T,1,A,08:00:00,08:00:00,,,,\nT,3,B,,,,,,\nT,4,A,,,0,,,\nT,100,C,08:01:02,08:01:02,0,,,")?
+    let calls = feed.catalog.trips[0].calls
+    assert calls[1].arrival == 28821
+    assert calls[2].arrival == 28841
+    assert calls[3].estimated && !calls[3].interpolated
+}
+
+test "bad stop times cannot silently make impossible rides" {
+    let first = "T,1,A,08:00:00,08:01:00,1,2,,"
+    for bad in ["T,1,B,8:02:00,8:02:00,,,,", "T,2,C,8:00:00,8:05:00,,,,", "T,2,C,9:00:00,8:55:00,,,,",
+                "T,2,C,,,0,,,", "T,2,C,8:05:00,,,,,", "T,2,C,8:10:00,8:10:00,1,1,,",
+                "T,2,S,9:00:00,9:00:00,,,,", "X,2,C,9:00:00,9:00:00,,,,", "T,2,Z,9:00:00,9:00:00,,,,",
+                "T,2,C,9:00:00,9:00:00,,,-1,", "T,2,C,49:00:00,49:00:00,,,,"] {
+        let why = try { let _ = test_calls("$first\n$bad")?; "" } catch { Invalid { why } => why }
+        assert why.starts_with("stop_times.txt:3:")
+    }
+    assert (try test_calls(first)) is .Err
+    assert (try test_calls("T,0,C,,,0,,,\n$first")) is .Err
+    assert (try test_calls("$first\nT,2,B,,,1,,,\nT,3,C,8:30:00,8:30:00,,,,")) is .Err
+}
