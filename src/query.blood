@@ -3,6 +3,7 @@ namespace nightjar
 struct Query {
     span: Span
     reverse: bool = false
+    json: bool = false
     rider: Rider = Rider {}
     max_rides: u64 = 4294967295
     min_change: u64 = 0
@@ -37,6 +38,7 @@ fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
         seen.insert(flag.clone(), true)
         i += 1
         if set_preference(mut query.rider, flag) { continue }
+        if flag == "--json" { query.json = true; continue }
         if flag == "--arrive-by" { query.reverse = true; continue }
         if flag != "--hours" && flag != "--max-rides" && flag != "--min-change"
             && flag != "--prefer" && flag != "--alternatives" && flag != "--max-walk" {

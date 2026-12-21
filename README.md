@@ -91,6 +91,12 @@ The command returns 0 for a valid query, including an empty result.
 Malformed input returns 2 with a diagnostic on stderr. Run
 `mise run run -- --help` for all commands.
 
+## Machine-readable results
+
+Add `--json` to `plan` or `board` for one versioned document on stdout.
+Local timestamps include the calendar date. Each vehicle run also has
+its service date and extended first-stop time. See the [output fields](docs/output.md).
+
 ## Use your own feed
 
 Extract the text files into a directory, then run

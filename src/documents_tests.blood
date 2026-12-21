@@ -1,0 +1,31 @@
+namespace nightjar
+
+test "JSON itinerary preserves original IDs and partitions waiting from walking" {
+    let feed = interchange_feed("B,C,2,120")?
+    feed.places.stops[0].name = "Hill \"Upper\", 東"
+    let q = Query { span: morning()?, alternatives: 3 }
+    let doc = plan_document(feed, "A", "D", q, journeys(feed, "A", "D", q)?)
+    let json = std.json.encode(doc)
+    let decoded = std.json.decode<PlanDocument>(json) ?? fail Invalid { why: "invalid plan JSON" }
+    assert decoded.journeys.len() == 2 && decoded.version == 1
+    let best = decoded.journeys[0]
+    assert best.legs[0].from.name == feed.places.stops[0].name
+    assert best.legs[0].departure == "2026-12-25T08:02:00"
+    assert best.wait_seconds == 60 && best.walk_seconds == 60
+    assert best.legs[2].wait_before_seconds == 60
+    assert best.legs[1].run is .None && best.legs[1].pathways[0].pathway_id == "P"
+    let ride = best.legs[0].run ?? fail Invalid { why: "no run" }
+    assert ride.trip_id == "T" && (ride.alight_sequence ?? 0) == 2
+}
+
+test "board JSON distinguishes overnight run identity from local display time" {
+    let feed = frequency_feed("T,24:00:00,25:00:00,900,0")?
+    let span = forward_span(instant("20261226", "00:20")?, DAY)
+    let result = board_document(feed, "B", span, departures(feed, [1], span, 1, Rider {}))
+    let entry = result.departures[0]
+    assert entry.departure == "2026-12-26T00:23:00"
+    assert entry.run.service_date == "20261225" && entry.run.start_time == "24:15:00"
+    assert entry.run.estimated && entry.run.board_sequence == 2 && entry.run.alight_sequence is .None
+    let empty = plan_document(feed, "A", "C", Query { span }, [])
+    assert std.json.encode(empty).contains("\"journeys\":[]")
+}

@@ -2,6 +2,8 @@ namespace nightjar
 
 struct Departure {
     at: u64
+    start: u64
+    sequence: u64
     day: u64
     trip: u64
     stop: u64
@@ -34,7 +36,7 @@ fn departures(feed: Feed, stops: Vec<u64>, span: Span, limit: u64, rider: Rider)
                 let at = start + offset
                 if board.len() == limit && board[limit - 1].at <= at { break }
                 keep_departure(mut board, Departure {
-                    at, day: series.day, trip: series.trip, stop: call.stop,
+                    at, start, sequence: call.sequence, day: series.day, trip: series.trip, stop: call.stop,
                     estimated: series.estimated || call.estimated,
                 }, limit)
                 if series.step == 0 { break }
@@ -45,9 +47,7 @@ fn departures(feed: Feed, stops: Vec<u64>, span: Span, limit: u64, rider: Rider)
     board
 }
 
-fn show_board(feed: Feed, id: str, span: Span, limit: u64, rider: Rider) -> str fails { Invalid } {
-    let stops = platforms(feed.places, id)?
-    let board = departures(feed, stops, span, limit, rider)
+fn show_board(feed: Feed, id: str, span: Span, board: Vec<Departure>) -> str {
     let result = "$id  departures from ${civil(span.lo)}"
     if board.len() == 0 { return "$result\nNo departures through ${civil(span.hi)}" }
     for item in board {

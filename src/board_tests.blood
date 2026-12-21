@@ -34,15 +34,17 @@ test "boards include yesterday's overnight service and mark its actual service d
     let at = instant("20261226", "00:04")?
     assert at == instant("20261225", "24:04")?
     assert departures(feed, [0], forward_span(at - 600, 700), 4, Rider {}).len() == 0
-    assert show_board(feed, "B", forward_span(at, 60), 10, Rider {})?.contains("service 20261225  ~estimated")
-    assert show_board(feed, "B", forward_span(at + 1, 60), 10, Rider {})?.contains("No departures")
-    assert (try show_board(feed, "Z", forward_span(at, 60), 10, Rider {})) is .Err
+    let first = forward_span(at, 60)
+    let second = forward_span(at + 1, 60)
+    assert show_board(feed, "B", first, departures(feed, [1], first, 10, Rider {})).contains("service 20261225  ~estimated")
+    assert show_board(feed, "B", second, departures(feed, [1], second, 10, Rider {})).contains("No departures")
+    assert (try platforms(feed.places, "Z")) is .Err
 }
 
 test "boards respect calendar edges and reorder closer departures before truncation" {
     let board: Vec<Departure> = []
     for value in [4u64, 3u64, 6u64, 2u64, 2u64, 1u64] {
-        keep_departure(mut board, Departure { at: value, day: 0, trip: 1, stop: 0, estimated: false }, 3)
+        keep_departure(mut board, Departure { at: value, start: value, sequence: 1, day: 0, trip: 1, stop: 0, estimated: false }, 3)
     }
     assert board.len() == 3 && board[0].at == 1 && board[1].at == 2 && board[2].at == 2
     assert forward_span(instant("99991231", "23:59:59")?, DAY).hi == LAST_SECOND

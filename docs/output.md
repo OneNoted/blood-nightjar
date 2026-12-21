@@ -1,0 +1,54 @@
+# JSON output
+
+```sh
+mise run run -- board examples/bracken PIER 20261226 00:01 1 --json
+mise run run -- plan examples/bracken RID PARK 20261226 00:48 --arrive-by --json
+```
+
+Both commands return one UTF-8 JSON object with `version` 1. Treat new
+fields as optional additions. The `timezone` field comes from agency.txt
+or is empty. Timestamps such as `2026-12-26T00:20:00` describe local
+calendar dates and times, without a UTC offset. The inclusive `earliest`
+and `latest` values bound the query. A valid query that finds nothing
+returns an empty result array. Input errors still use stderr and status 2.
+
+## Plans
+
+The top level gives the requested `from` and `to` IDs, the `arrive_by`
+flag and a ranked array of `journeys`. A station may resolve to a
+different platform in each journey.
+
+Each journey has `from_stop_id`, `to_stop_id`, `departure`, `arrival`,
+`duration_seconds`, `rides`, `walk_seconds`, `wait_seconds` and
+chronological `legs`. Duration starts when you leave. Waiting counts
+only the gaps between legs. Each leg records `from` and `to` stop
+objects, `departure`, `arrival` and `wait_before_seconds`.
+
+- A `ride` includes a `run` and an empty `pathways` array.
+- A `walk` has a null run and ordered pathway segments. Each segment
+  has a pathway ID, endpoints, mode and duration in seconds.
+- A `transfer` with no physical pathway uses a duration from an explicit
+  minimum-transfer rule. Both the run and the pathway list are empty.
+  The duration counts toward the walking budget.
+
+## Boards
+
+The top level identifies the requested `stop_id`. Each entry in
+`departures` contains the exact boarding `stop`, `departure` and
+`run`. A stop object holds the original stop ID and name, effective
+wheelchair boarding code and a `point` containing latitude and longitude
+or null when no coordinates are available.
+
+## Matching vehicle runs
+
+Use the combination of `trip_id`, `service_date` and `start_time` to
+match runs across commands. The example ferry's local departure is
+December 26 at 00:20, but its service date is `20261225` and its first
+departure time is `24:20:00`. Frequency templates can have many runs
+per service day.
+
+The `run` object also carries `route_id`, `label`, `mode`, `headsign`,
+`board_sequence`, `alight_sequence` (null on boards), `estimated`,
+`wheelchair_accessible` and `bikes_allowed`. Sequence numbers refer
+to the original stop_times rows, including gaps. Access and bicycle
+codes use 0 for unknown, 1 for yes and 2 for no.

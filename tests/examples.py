@@ -1,3 +1,4 @@
+import json
 import shutil
 import subprocess
 import tempfile
@@ -46,6 +47,21 @@ def main():
     latest = run("plan", "RID", "PARK", "20261226", "00:48", "--arrive-by", "--hours", 2)
     assert latest.splitlines()[0] == overnight.splitlines()[0]
     assert "No journey" in run("plan", "RID", "ISL", "20300101", "06:00")
+    assert not json.loads(run("plan", "RID", "ISL", "20300101", "06:00", "--json"))["journeys"]
+    plan = json.loads(run("plan", "RID", "PARK", "20261226", "00:48", "--arrive-by", "--json"))
+    board = json.loads(run("board", "PIER", "20261226", "00:01", 1, "--json"))
+    assert plan["version"] == board["version"] == 1
+    assert plan["arrive_by"] and plan["timezone"] == "Europe/London"
+    journey = plan["journeys"][0]
+    assert journey["wait_seconds"] == sum(leg["wait_before_seconds"] for leg in journey["legs"])
+    assert journey["walk_seconds"] == sum(p["seconds"] for leg in journey["legs"] for p in leg["pathways"])
+    assert journey["duration_seconds"] == 58 * 60
+    ferry = journey["legs"][2]
+    first = board["departures"][0]
+    assert ferry["departure"] == first["departure"] == "2026-12-26T00:20:00"
+    assert ferry["from"] == first["stop"] and ferry["run"]["alight_sequence"] == 2
+    assert {**ferry["run"], "alight_sequence": None} == first["run"]
+    assert first["run"]["service_date"] == "20261225" and first["run"]["start_time"] == "24:20:00"
     assert "No journey" in run("plan", "RID", "PARK", "20261221", "07:00", "--hours", 1)
     assert "20260101 07:10:00" in run("plan", "RID", "DR", "20251230", "00:00", "--hours", 64)
     rejected("duplicate option", "plan", fixture, "A", "B", "20261225", "07:00", "--arrive-by", "--arrive-by")

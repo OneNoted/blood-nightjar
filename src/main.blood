@@ -3,9 +3,9 @@ namespace nightjar
 fn usage() -> str {
     let help = "nightjar plan DIR FROM TO YYYYMMDD HH:MM[:SS] [--arrive-by] [--hours N]"
     help.push("\n  [--max-rides N] [--min-change SECONDS] [--step-free] [--bike] [--scheduled-only]")
-    help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS]")
+    help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS] [--json]")
     help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
-    help.push("\n  [--step-free] [--bike] [--scheduled-only]")
+    help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json]")
     help.push("\nnightjar walk DIR FROM TO [--step-free]")
     help.push("\nnightjar changes DIR STOP [--step-free]")
     help.push("\nnightjar validate DIR")
@@ -22,6 +22,7 @@ fn plan_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let query = parse_query(words)?
     let feed = read_feed(words[1])?
     let choices = journeys(feed, words[2], words[3], query)?
+    if query.json { return std.json.encode(plan_document(feed, words[2], words[3], query, choices)) }
     if choices.len() == 0 {
         return "No journey from ${words[2]} to ${words[3]} within ${civil(query.span.lo)} to ${civil(query.span.hi)}"
     }
@@ -43,14 +44,21 @@ fn board_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } 
         i += 1
     }
     let rider = Rider {}
+    let json = false
     let seen: Map<str, bool> = Map.new()
     for j in i..words.len() {
         let flag = words[j]
         if seen.contains(flag) { fail Invalid { why: "duplicate option $flag" } }
         seen.insert(flag.clone(), true)
+        if flag == "--json" { json = true; continue }
         if !set_preference(mut rider, flag) { fail Invalid { why: "unknown board option '$flag'" } }
     }
-    show_board(read_feed(words[1])?, words[2], forward_span(at, DAY), limit, rider)?
+    let feed = read_feed(words[1])?
+    let span = forward_span(at, DAY)
+    let stops = platforms(feed.places, words[2])?
+    let board = departures(feed, stops, span, limit, rider)
+    if json { return std.json.encode(board_document(feed, words[2], span, board)) }
+    show_board(feed, words[2], span, board)
 }
 
 fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {

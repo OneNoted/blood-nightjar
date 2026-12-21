@@ -1,0 +1,163 @@
+namespace nightjar
+
+struct StopRecord {
+    stop_id: str
+    name: str
+    wheelchair_boarding: u64
+    point: Option<Point>
+}
+
+struct RunRecord {
+    trip_id: str
+    route_id: str
+    label: str
+    mode: str
+    headsign: str
+    service_date: str
+    start_time: str
+    board_sequence: u64
+    alight_sequence: Option<u64> = .None
+    estimated: bool
+    wheelchair_accessible: u64
+    bikes_allowed: u64
+}
+
+struct PathRecord {
+    pathway_id: str
+    from_stop_id: str
+    to_stop_id: str
+    mode: str
+    seconds: u64
+}
+
+struct LegRecord {
+    kind: str
+    from: StopRecord
+    to: StopRecord
+    departure: str
+    arrival: str
+    wait_before_seconds: u64
+    run: Option<RunRecord> = .None
+    pathways: Vec<PathRecord> = []
+}
+
+struct JourneyRecord {
+    from_stop_id: str
+    to_stop_id: str
+    departure: str
+    arrival: str
+    duration_seconds: u64
+    rides: u64
+    walk_seconds: u64
+    wait_seconds: u64 = 0
+    legs: Vec<LegRecord> = []
+}
+
+struct PlanDocument {
+    version: u64 = 1
+    timezone: str
+    from: str
+    to: str
+    arrive_by: bool
+    earliest: str
+    latest: str
+    journeys: Vec<JourneyRecord> = []
+}
+
+struct BoardRow {
+    stop: StopRecord
+    departure: str
+    run: RunRecord
+}
+
+struct BoardDocument {
+    version: u64 = 1
+    timezone: str
+    stop_id: str
+    earliest: str
+    latest: str
+    departures: Vec<BoardRow> = []
+}
+
+fn local_time(at: u64) -> str {
+    let date = date_name(at / DAY)
+    "${date[0..4]}-${date[4..6]}-${date[6..8]}T${stamp(at % DAY)}"
+}
+
+fn stop_record(places: Places, index: u64) -> StopRecord {
+    let stop = places.stops[index]
+    StopRecord {
+        stop_id: stop.id.clone(), name: stop.name.clone(), wheelchair_boarding: boarding_access(places, index),
+        point: stop.point.clone(),
+    }
+}
+
+fn run_record(feed: Feed, index: u64, day: u64, start: u64, sequence: u64, estimated: bool) -> RunRecord {
+    let trip = feed.catalog.trips[index]
+    let route = feed.catalog.routes[trip.route]
+    RunRecord {
+        trip_id: trip.id.clone(), route_id: route.id.clone(), label: route.label.clone(), mode: route.mode.clone(),
+        headsign: trip.headsign.clone(), service_date: date_name(day), start_time: stamp(start - day * DAY),
+        board_sequence: sequence, estimated, wheelchair_accessible: trip.wheelchair, bikes_allowed: trip.bikes,
+    }
+}
+
+fn leg_record(feed: Feed, leg: Leg, wait: u64) -> LegRecord {
+    let record = LegRecord {
+        kind: "transfer", from: stop_record(feed.places, leg.from), to: stop_record(feed.places, leg.to),
+        departure: local_time(leg.start), arrival: local_time(leg.end), wait_before_seconds: wait,
+    }
+    if leg.ride is .Some(ride) {
+        let calls = feed.catalog.trips[ride.trip].calls
+        let run = run_record(feed, ride.trip, ride.day, ride.run, calls[ride.board].sequence, ride.estimated)
+        run.alight_sequence = .Some(calls[ride.alight].sequence)
+        record.kind = "ride"
+        record.run = .Some(move run)
+    } else if leg.paths.len() > 0 {
+        record.kind = "walk"
+        for index in leg.paths {
+            let path = feed.places.paths[index]
+            record.pathways.push(PathRecord {
+                pathway_id: path.id.clone(), mode: path_mode(path.mode), seconds: path.seconds,
+                from_stop_id: feed.places.stops[path.from].id.clone(), to_stop_id: feed.places.stops[path.to].id.clone(),
+            })
+        }
+    }
+    record
+}
+
+fn journey_record(feed: Feed, journey: Journey) -> JourneyRecord {
+    let record = JourneyRecord {
+        from_stop_id: feed.places.stops[journey.from].id.clone(), to_stop_id: feed.places.stops[journey.to].id.clone(),
+        departure: local_time(journey.start), arrival: local_time(journey.end), duration_seconds: journey.end - journey.start,
+        rides: journey.rides, walk_seconds: journey.walk,
+    }
+    let previous = journey.start
+    for leg in journey.legs {
+        let wait = leg.start - previous
+        record.wait_seconds += wait
+        record.legs.push(leg_record(feed, leg, wait))
+        previous = leg.end
+    }
+    record
+}
+
+fn plan_document(feed: Feed, from: str, to: str, query: Query, journeys: Vec<Journey>) -> PlanDocument {
+    let document = PlanDocument {
+        timezone: feed.catalog.timezone.clone(), from: from.clone(), to: to.clone(), arrive_by: query.reverse,
+        earliest: local_time(query.span.lo), latest: local_time(query.span.hi),
+    }
+    for journey in journeys { document.journeys.push(journey_record(feed, journey)) }
+    document
+}
+
+fn board_document(feed: Feed, id: str, span: Span, board: Vec<Departure>) -> BoardDocument {
+    let document = BoardDocument {
+        timezone: feed.catalog.timezone.clone(), stop_id: id.clone(), earliest: local_time(span.lo), latest: local_time(span.hi),
+    }
+    for row in board {
+        let run = run_record(feed, row.trip, row.day, row.start, row.sequence, row.estimated)
+        document.departures.push(BoardRow { stop: stop_record(feed.places, row.stop), departure: local_time(row.at), run: move run })
+    }
+    document
+}
