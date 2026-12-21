@@ -19,14 +19,15 @@ fn keep_departure(mut board: Vec<Departure>, item: Departure, limit: u64) {
     if board.len() > limit { board.truncate(limit) }
 }
 
-fn departures(feed: Feed, stops: Vec<u64>, span: Span, limit: u64) -> Vec<Departure> {
+fn departures(feed: Feed, stops: Vec<u64>, span: Span, limit: u64, rider: Rider) -> Vec<Departure> {
     let board: Vec<Departure> = []
     if limit == 0 { return board }
     for series in service_series(feed.catalog, span) {
         let trip = feed.catalog.trips[series.trip]
+        if !allowed_trip(trip, series, rider) { continue }
         for i in 0..trip.calls.len() - 1 {
             let call = trip.calls[i]
-            if call.pickup != 0 || !stops.contains(call.stop) { continue }
+            if call.pickup != 0 || !stops.contains(call.stop) || !allowed_call(feed.places, call, rider) { continue }
             let offset = call.departure - trip.calls[0].departure
             let start = first_run(series, offset, span.lo) ?? continue
             while start <= series.last && start + offset <= span.hi {
@@ -44,9 +45,9 @@ fn departures(feed: Feed, stops: Vec<u64>, span: Span, limit: u64) -> Vec<Depart
     board
 }
 
-fn show_board(feed: Feed, id: str, span: Span, limit: u64) -> str fails { Invalid } {
+fn show_board(feed: Feed, id: str, span: Span, limit: u64, rider: Rider) -> str fails { Invalid } {
     let stops = platforms(feed.places, id)?
-    let board = departures(feed, stops, span, limit)
+    let board = departures(feed, stops, span, limit, rider)
     let result = "$id  departures from ${civil(span.lo)}"
     if board.len() == 0 { return "$result\nNo departures through ${civil(span.hi)}" }
     for item in board {

@@ -27,11 +27,15 @@ fn timetable(feed: Feed, query: Query) -> Timetable {
     let schedule = Timetable { query, series: service_series(feed.catalog, query.span) }
     for _ in feed.places.stops { schedule.serving.push([]) }
     for i in 0..schedule.series.len() {
-        let trip = feed.catalog.trips[schedule.series[i].trip]
+        let series = schedule.series[i]
+        let trip = feed.catalog.trips[series.trip]
+        if !allowed_trip(trip, series, query.rider) { continue }
         for j in 0..trip.calls.len() - 1 {
             let index = if query.reverse { j + 1 } else { j }
             let call = trip.calls[index]
-            if enters(call, query.reverse) { schedule.serving[call.stop].push(i) }
+            if enters(call, query.reverse) && allowed_call(feed.places, call, query.rider) {
+                schedule.serving[call.stop].push(i)
+            }
         }
     }
     schedule
@@ -70,7 +74,7 @@ fn extend_walk(mut state: Search, index: u64, link: Crossing, at: u64) -> u64 {
 fn spread(mut state: Search, places: Places, source: u64) {
     let base = state.traces[source]
     if !state.links.contains(base.stop) {
-        state.links.insert(base.stop, crossings(places, base.stop, state.query.reverse, false))
+        state.links.insert(base.stop, crossings(places, base.stop, state.query.reverse, state.query.rider.step_free))
     }
     let links = state.links.get(base.stop) ?? return
     for link in links {
@@ -84,8 +88,9 @@ fn spread(mut state: Search, places: Places, source: u64) {
             }
             if improve { state.arrivals.insert(link.stop, trace) }
         }
-        if places.stops[link.stop].kind != 0 { continue }
+        if places.stops[link.stop].kind != 0 || base.rides >= state.query.max_rides { continue }
         let delay = if base.rides == 0 { link.walk } else { link.change ?? continue }
+        if base.rides > 0 && delay < state.query.min_change { delay = state.query.min_change }
         let time = advance(state.query, base.at, delay) ?? continue
         if state.ready.get_view(link.stop) is .Some(old) {
             if !preferred_time(state.query.reverse, time, old) { continue }
@@ -134,6 +139,7 @@ fn scan_trip(mut state: Search, feed: Feed, series: Series, frontier: Map<u64, R
     for step in 0..trip.calls.len() {
         let i = if reverse { trip.calls.len() - 1 - step } else { step }
         let call = trip.calls[i]
+        if !allowed_call(feed.places, call, state.query.rider) { continue }
         if enters(call, !reverse) && seat is .Some(rider) {
             finish_ride(mut state, feed, series, rider, i)
         }

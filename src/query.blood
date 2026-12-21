@@ -3,6 +3,9 @@ namespace nightjar
 struct Query {
     span: Span
     reverse: bool = false
+    rider: Rider = Rider {}
+    max_rides: u64 = 4294967295
+    min_change: u64 = 0
 }
 
 fn backward_span(at: u64, seconds: u64) -> Span {
@@ -21,7 +24,7 @@ fn advance(query: Query, at: u64, duration: u64) -> Option<u64> {
 
 fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
     let at = instant(words[4], words[5])?
-    let reverse = false
+    let query = Query { span: Span { lo: at, hi: at } }
     let horizon = DAY
     let seen: Map<str, bool> = Map.new()
     let i: u64 = 6
@@ -30,16 +33,21 @@ fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
         if seen.contains(flag) { fail Invalid { why: "duplicate option $flag" } }
         seen.insert(flag.clone(), true)
         i += 1
-        if flag == "--arrive-by" { reverse = true }
-        else if flag == "--hours" {
-            if i == words.len() { fail Invalid { why: "missing value for $flag" } }
+        if set_preference(mut query.rider, flag) { continue }
+        if flag == "--arrive-by" { query.reverse = true; continue }
+        if flag != "--hours" && flag != "--max-rides" && flag != "--min-change" {
+            fail Invalid { why: "unknown plan option '$flag'" }
+        }
+        if i == words.len() { fail Invalid { why: "missing value for $flag" } }
+        if flag == "--hours" {
             horizon = unsigned(words[i], 168, flag)? * 3600
             if horizon == 0 { fail Invalid { why: "$flag must be positive" } }
-            i += 1
-        } else { fail Invalid { why: "unknown plan option '$flag'" } }
+        } else if flag == "--max-rides" { query.max_rides = unsigned(words[i], 4294967295, flag)? }
+        else { query.min_change = unsigned(words[i], DAY, flag)? }
+        i += 1
     }
-    let span = if reverse { backward_span(at, horizon) } else { forward_span(at, horizon) }
-    Query { span, reverse }
+    query.span = if query.reverse { backward_span(at, horizon) } else { forward_span(at, horizon) }
+    query
 }
 
 fn preferred_time(reverse: bool, a: u64, b: u64) -> bool {

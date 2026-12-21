@@ -1,0 +1,55 @@
+namespace nightjar
+
+test "step-free searches require known access at both ends but permit riding through stairs" {
+    let feed = tiny_feed("T,R,D,1,0", "T,A,1,8:00:00,8:00:00,,\nT,E,2,8:06:00,8:06:00,,\nT,D,3,8:10:00,8:10:00,,", "", "")?
+    let q = Query { span: morning()?, rider: Rider { step_free: true } }
+    assert plan(feed, "A", "D", q)? is .Some { .. }
+    assert plan(feed, "A", "E", q)? is .None
+    assert plan(feed, "E", "D", q)? is .None
+    feed.catalog.trips[0].wheelchair = 0
+    assert plan(feed, "A", "D", q)? is .None
+    assert departures(feed, [0], q.span, 5, q.rider).len() == 0
+}
+
+test "a lift can change the best itinerary without eliminating the through bus" {
+    let feed = tiny_feed("T,R,D,1,\nU,B,D,1,\nV,B,D,1,", "T,A,1,8:00:00,8:00:00,,\nT,B,2,8:10:00,8:10:00,,\nU,C,1,8:11:00,8:11:00,,\nU,D,2,8:20:00,8:20:00,,\nV,A,1,8:00:00,8:00:00,,\nV,D,2,8:30:00,8:30:00,,", "stairs,B,C,2,1,30\nlift,B,C,5,1,90", "")?
+    let q = Query { span: morning()? }
+    let fast = plan(feed, "A", "D", q)? ?? fail Invalid { why: "no bus" }
+    assert fast.rides == 2 && fast.walk == 30
+    q.rider.step_free = true
+    let through = plan(feed, "A", "D", q)? ?? fail Invalid { why: "no through bus" }
+    assert through.rides == 1 && through.walk == 0
+    q.rider.bike = true
+    assert plan(feed, "A", "D", q)? is .None
+    feed.catalog.trips[2].bikes = 1
+    assert plan(feed, "A", "D", q)? is .Some { .. }
+}
+
+test "rider time buffers apply only to changes and use the larger minimum" {
+    let feed = interchange_feed("B,C,2,90")?
+    let q = parse_query(["plan", "dir", "A", "D", "20261225", "08:00", "--min-change", "120", "--max-rides", "2"])?
+    let both = plan(feed, "A", "D", q)? ?? fail Invalid { why: "no connection" }
+    assert both.rides == 2
+    q.min_change = 121
+    let direct = plan(feed, "A", "D", q)? ?? fail Invalid { why: "no direct ride" }
+    assert direct.rides == 1
+    q.min_change = 0
+    q.max_rides = 0
+    assert plan(feed, "A", "D", q)? is .None
+    assert plan(feed, "G", "C", q)? is .Some { .. }
+    q = due("08:19")?
+    q.max_rides = 1
+    assert plan(feed, "A", "D", q)? is .None
+}
+
+test "scheduled-only journeys can pass estimated calls without using them" {
+    let q = Query { span: morning()?, rider: Rider { scheduled_only: true } }
+    let feed = test_calls("T,1,A,8:00:00,8:00:00,,,,\nT,2,B,,,0,,,\nT,3,C,8:10:00,8:10:00,,,,")?
+    assert plan(feed, "A", "C", q)? is .Some { .. }
+    assert plan(feed, "B", "C", q)? is .None
+    assert plan(feed, "A", "B", q)? is .None
+    let regular = frequency_feed("T,08:00:00,08:30:00,600,0\nT,08:30:00,09:00:00,900,1")?
+    let journey = plan(regular, "A", "C", q)? ?? fail Invalid { why: "no scheduled run" }
+    assert journey.start == instant("20261225", "08:30")?
+    assert departures(regular, [0], q.span, 4, q.rider).len() == 2
+}

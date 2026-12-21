@@ -51,6 +51,24 @@ H:MM:SS. Extended service hours are valid up to 47:59:59. An estimate
 appears as `~estimated` in text. Times describe the timetable, with
 no timezone conversion or daylight-saving adjustment.
 
+### Rider preferences
+
+Add `--step-free` to `plan` or `board` to require affirmative wheelchair
+information for both vehicle and boarding stop. On a journey, alighting
+stops and walking connections must also pass this check. Try
+`plan examples/bracken RID PARK 20261221 07:56 --step-free` to use the
+lift and reach the ferry with 30 seconds to spare.
+
+- `--bike` requires explicit bicycle permission on every vehicle.
+- `--scheduled-only` skips headway estimates and estimated boarding
+  or alighting times. It still permits riding through untimed stops.
+- `--min-change SECONDS` sets a floor on the total time between two
+  rides. It includes the walk and any transfer time in the feed.
+- `--max-rides N` limits boardings. Zero allows walking only.
+
+The last two options apply to `plan`. None of the access flags establish
+current equipment availability.
+
 The command returns 0 for a valid query, including an empty result.
 Malformed input returns 2 with a diagnostic on stderr. Run
 `mise run run -- --help` for all commands.

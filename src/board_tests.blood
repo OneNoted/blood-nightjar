@@ -11,15 +11,15 @@ fn frequency_feed(rows: str) -> Feed fails { Invalid } {
 test "half-open frequency bands shift downstream dwell and replace the template" {
     let feed = frequency_feed("T,09:00:00,09:36:00,1200,0\nT,08:00:00,09:00:00,900,1")?
     let span = forward_span(instant("20261225", "08:23:00")?, 7200)
-    let board = departures(feed, [1], span, 8)
+    let board = departures(feed, [1], span, 8, Rider {})
     assert run_count(feed.catalog.trips[0]) == 6
     assert board.len() == 5
     assert board[0].at == span.lo
     assert !board[2].estimated && board[3].estimated
     assert board[4].at == instant("20261225", "09:28")?
-    assert departures(feed, [1], forward_span(span.lo + 1, 900), 1)[0].at == span.lo + 900
-    assert departures(feed, [2], span, 5).len() == 0
-    assert departures(feed, [0], forward_span(instant("20261225", "00:00")?, 3600), 5).len() == 0
+    assert departures(feed, [1], forward_span(span.lo + 1, 900), 1, Rider {})[0].at == span.lo + 900
+    assert departures(feed, [2], span, 5, Rider {}).len() == 0
+    assert departures(feed, [0], forward_span(instant("20261225", "00:00")?, 3600), 5, Rider {}).len() == 0
 }
 
 test "invalid or overlapping frequency windows fail before routing" {
@@ -33,10 +33,10 @@ test "boards include yesterday's overnight service and mark its actual service d
     let feed = test_calls("T,1,A,23:58:00,23:58:00,,,1,\nT,2,B,24:03:00,24:04:00,0,,,\nT,3,C,24:08:00,24:08:00,,,,")?
     let at = instant("20261226", "00:04")?
     assert at == instant("20261225", "24:04")?
-    assert departures(feed, [0], forward_span(at - 600, 700), 4).len() == 0
-    assert show_board(feed, "B", forward_span(at, 60), 10)?.contains("service 20261225  ~estimated")
-    assert show_board(feed, "B", forward_span(at + 1, 60), 10)?.contains("No departures")
-    assert (try show_board(feed, "Z", forward_span(at, 60), 10)) is .Err
+    assert departures(feed, [0], forward_span(at - 600, 700), 4, Rider {}).len() == 0
+    assert show_board(feed, "B", forward_span(at, 60), 10, Rider {})?.contains("service 20261225  ~estimated")
+    assert show_board(feed, "B", forward_span(at + 1, 60), 10, Rider {})?.contains("No departures")
+    assert (try show_board(feed, "Z", forward_span(at, 60), 10, Rider {})) is .Err
 }
 
 test "boards respect calendar edges and reorder closer departures before truncation" {
