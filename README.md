@@ -175,11 +175,14 @@ The examples contain original fictional data.
 With Python 3.10 or later, `mise run verify` also exercises the CLI and
 compares 100 static networks, 40 with service updates and 30 with both
 updates and closures against an independent time-expanded reference.
+The mixed cases also compare every reachable platform, and the CLI
+examples cross-check GeoJSON layers against the corresponding JSON.
 To reproduce a single static case, pass its seed to
 `python3 tests/oracle.py --seed 907 --cases 1`.
 
 ## Releases
 
+- [0.4.0 · Reachability, network coverage and map layers](docs/releases/v0.4.0.md)
 - [0.3.0 · Service updates, closures and journey impact](docs/releases/v0.3.0.md)
 - [0.2.0 · Arrive by, rider preferences and alternatives](docs/releases/v0.2.0.md)
 - [0.1.0 · Timetables and earliest arrival](docs/releases/v0.1.0.md)
