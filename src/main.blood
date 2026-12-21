@@ -1,7 +1,7 @@
 namespace nightjar
 
 fn usage() -> str {
-    let help = "nightjar plan DIR FROM TO YYYYMMDD HH:MM[:SS]"
+    let help = "nightjar plan DIR FROM TO YYYYMMDD HH:MM[:SS] [--arrive-by] [--hours N]"
     help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
     help.push("\nnightjar walk DIR FROM TO [--step-free]")
     help.push("\nnightjar changes DIR STOP [--step-free]")
@@ -16,15 +16,16 @@ fn usage() -> str {
 }
 
 fn plan_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
-    let span = forward_span(instant(words[4], words[5])?, DAY)
+    let query = parse_query(words)?
     let feed = read_feed(words[1])?
-    let journey = plan(feed, words[2], words[3], span)? ?? return "No journey from ${words[2]} to ${words[3]} through ${civil(span.hi)}"
+    let result = plan(feed, words[2], words[3], query)?
+    let journey = result ?? return "No journey from ${words[2]} to ${words[3]} within ${civil(query.span.lo)} to ${civil(query.span.hi)}"
     show_journey(feed, journey)
 }
 
 fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words.len() == 0 || (words.len() == 1 && words[0] == "--help") { return usage() }
-    if words[0] == "plan" && words.len() == 6 { return plan_command(words)? }
+    if words[0] == "plan" && words.len() >= 6 { return plan_command(words)? }
     if words[0] == "clock" && words.len() == 2 {
         let time = minutes(words[1])?
         return "${clock(time)} is $time minutes after service midnight"

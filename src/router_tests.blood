@@ -25,7 +25,7 @@ fn morning() -> Span fails { Invalid } {
 }
 
 fn require_journey(feed: Feed, a: str, b: str, span: Span) -> Journey fails { Invalid } {
-    plan(feed, a, b, span)? ?? fail Invalid { why: "no journey between $a and $b" }
+    plan(feed, a, b, Query { span })? ?? fail Invalid { why: "no journey between $a and $b" }
 }
 
 test "a transfer can beat a direct trip and includes wait after walking" {
@@ -46,8 +46,8 @@ test "a one-second miss or forbidden interchange leaves the direct ride" {
         let feed = interchange_feed(rule)?
         let journey = require_journey(feed, "A", "D", morning()?)?
         assert journey.rides == 1 && journey.end == morning()?.hi
-        assert (try plan(feed, "A", "Z", morning()?)) is .Err
-        assert plan(feed, "A", "D", forward_span(morning()?.lo, 3599))? is .None
+        assert (try plan(feed, "A", "Z", Query { span: morning()? })) is .Err
+        assert plan(feed, "A", "D", Query { span: forward_span(morning()?.lo, 3599) })? is .None
         assert require_journey(feed, "A", "C", morning()?)?.walk == 60
     }
 }
@@ -56,8 +56,8 @@ test "pickup restrictions apply on entry and alighting, never mid-ride" {
     let feed = tiny_feed("T,R,D,1,0", "T,A,1,8:01:00,8:01:00,,\nT,B,2,8:05:00,8:06:00,1,1\nT,D,3,8:10:00,8:10:00,,", "", "B,B,3,")?
     let journey = require_journey(feed, "A", "D", morning()?)?
     assert journey.legs.len() == 1
-    assert plan(feed, "A", "B", morning()?)? is .None
-    assert plan(feed, "B", "D", morning()?)? is .None
+    assert plan(feed, "A", "B", Query { span: morning()? })? is .None
+    assert plan(feed, "B", "D", Query { span: morning()? })? is .None
     assert require_journey(feed, "G", "G", morning()?)?.legs.len() == 0
 }
 
@@ -72,8 +72,8 @@ test "simultaneous events work independently of file order and terminate on cycl
 test "a transfer-only link is neither access nor egress" {
     let feed = tiny_feed("T,R,D,,\nU,B,D,,", "T,A,1,8:00:00,8:00:00,,\nT,B,2,8:05:00,8:05:00,,\nU,C,1,8:06:00,8:06:00,,\nU,D,2,8:12:00,8:12:00,,", "", "B,C,2,60")?
     assert require_journey(feed, "A", "D", morning()?)?.walk == 60
-    assert plan(feed, "B", "D", morning()?)? is .None
-    assert plan(feed, "A", "C", morning()?)? is .None
+    assert plan(feed, "B", "D", Query { span: morning()? })? is .None
+    assert plan(feed, "A", "C", Query { span: morning()? })? is .None
 }
 
 test "the next frequency run uses downstream departures, not first-stop times" {

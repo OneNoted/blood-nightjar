@@ -39,6 +39,19 @@ class Graph:
             cost[i][j] = min(cost[i][j], cost[i][k] + cost[k][j])
         return cost
 
+    def latest(self, src, dst, deadline):
+        lo, hi = deadline - DAY, deadline
+        best = None
+        while lo <= hi:
+            start = (lo + hi) // 2
+            arrival = self.earliest(src, dst, start)
+            if arrival is not None and arrival <= deadline:
+                best = start
+                lo = start + 1
+            else:
+                hi = start - 1
+        return best
+
     def earliest(self, src, dst, start):
         walk = self.distances()
         best = start + walk[src][dst]
@@ -197,20 +210,25 @@ def check_result(text, graph, src, dst, start):
         cursor, location = arrival, b
     assert (location, cursor) == (dst, seconds(end))
     assert (n_rides, walked) == (int(rides), int(walk))
-    return cursor
+    assert cursor <= start + DAY
+    return seconds(begin), cursor
 
 
 def exercise(binary, folder, seed):
     graph, src, dst, start = build_case(folder, seed)
-    expected = graph.earliest(src, dst, start)
-    text = run_cli(binary, "plan", folder, src, dst, date(0), clock(start))
-    try:
-        actual = check_result(text, graph, src, dst, start)
-        if actual != expected:
-            raise AssertionError(f"expected {expected}, got {actual}")
-    except AssertionError as error:
-        raise AssertionError(f"case {seed}, {src} to {dst} at {clock(start)}: {error}\n{text}") from error
-    return expected is not None
+    deadline = start + 1800 + seed % 27 * 60
+    forward = graph.earliest(src, dst, start)
+    reverse = graph.latest(src, dst, deadline)
+    for at, flags, expected in [(start, [], forward), (deadline, ["--arrive-by"], reverse)]:
+        text = run_cli(binary, "plan", folder, src, dst, date(at // DAY), clock(at % DAY), *flags)
+        try:
+            actual = check_result(text, graph, src, dst, at - DAY if flags else at)
+            value = actual[0 if flags else 1] if actual else None
+            if value != expected:
+                raise AssertionError(f"expected {expected}, got {value}")
+        except AssertionError as error:
+            raise AssertionError(f"case {seed}, {src} to {dst} at {clock(at)} {flags}: {error}\n{text}") from error
+    return (forward is not None) + (reverse is not None)
 
 
 def main():
@@ -224,7 +242,7 @@ def main():
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
         found = sum(exercise(binary, Path(tmp), args.seed + i) for i in range(args.cases))
-    print(f"{args.cases} time-expanded cases passed ({found} reachable, {args.cases - found} unreachable)")
+    print(f"{args.cases * 2} time-expanded queries passed ({found} reachable, {args.cases * 2 - found} unreachable)")
 
 
 if __name__ == "__main__":

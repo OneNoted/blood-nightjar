@@ -37,7 +37,7 @@ struct Journey {
     legs: Vec<Leg>
 }
 
-fn reconstruct(traces: Vec<Trace>, index: u64) -> Journey {
+fn reconstruct(traces: Vec<Trace>, index: u64, reverse: bool) -> Journey {
     let finish = traces[index]
     let legs: Vec<Leg> = []
     let step = finish.clone()
@@ -45,9 +45,13 @@ fn reconstruct(traces: Vec<Trace>, index: u64) -> Journey {
         legs.push(leg.clone())
         step = traces[step.prev].clone()
     }
-    legs.reverse()
-    let start = if legs.len() == 0 { finish.at } else { legs[0].start }
-    Journey { from: step.stop, to: finish.stop, start, end: finish.at, rides: finish.rides, walk: finish.walk, legs: move legs }
+    if !reverse { legs.reverse() }
+    if legs.len() == 0 {
+        return Journey { from: finish.stop, to: finish.stop, start: finish.at, end: finish.at, rides: 0, walk: 0, legs: [] }
+    }
+    let first = legs[0]
+    let last = legs[legs.len() - 1]
+    Journey { from: first.from, to: last.to, start: first.start, end: last.end, rides: finish.rides, walk: finish.walk, legs: move legs }
 }
 
 fn describe_leg(feed: Feed, leg: Leg) -> str {

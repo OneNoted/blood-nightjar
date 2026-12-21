@@ -34,13 +34,17 @@ mise run run -- changes examples/bracken DOC
 mise run run -- walk examples/bracken DR PIER --step-free
 mise run run -- when 20261225 24:20:00
 mise run run -- plan examples/bracken RID PARK 20261225 23:40
+mise run run -- plan examples/bracken RID PARK 20261226 00:48 --arrive-by --hours 3
 ```
 
 `stops` searches names, IDs and public codes. Use the ID in the first
 column as the origin or destination. A station stands for any of its
 platforms. Use an entrance ID to include the walk inside the station.
 
-`plan` finds the earliest arrival over the next 24 hours. `board` lists
+`plan` finds the earliest arrival over the next 24 hours. With
+`--arrive-by` the time is a deadline and the search finds the latest
+departure. Set `--hours N` to search 1 to 168 hours in either direction.
+`board` lists
 up to ten boardable departures by default, or 1 to 100 if you give a
 limit. Enter a date as YYYYMMDD and local agency time as HH:MM or
 H:MM:SS. Extended service hours are valid up to 47:59:59. An estimate

@@ -34,7 +34,12 @@ def main():
     assert all(f"[{trip}]" in daytime for trip in ("R0800", "F0833", "L0850"))
     overnight = run("plan", "RID", "PARK", "20261225", "23:40")
     assert "20261226 00:48:00" in overnight and "[F2420] service 20261225" in overnight
+    latest = run("plan", "RID", "PARK", "20261226", "00:48", "--arrive-by", "--hours", 2)
+    assert latest.splitlines()[0] == overnight.splitlines()[0]
     assert "No journey" in run("plan", "RID", "ISL", "20300101", "06:00")
+    assert "No journey" in run("plan", "RID", "PARK", "20261221", "07:00", "--hours", 1)
+    assert "20260101 07:10:00" in run("plan", "RID", "DR", "20251230", "00:00", "--hours", 64)
+    rejected("duplicate option", "plan", fixture, "A", "B", "20261225", "07:00", "--arrive-by", "--arrive-by")
     rejected("unknown stop_id", "plan", fixture, "nonexistent", "ISL", "20261221", "08:00")
     rejected("invalid date", "services", fixture, "20260229")
     rejected("limit", "board", fixture, "PIER", "20261225", "08:00", 0)
