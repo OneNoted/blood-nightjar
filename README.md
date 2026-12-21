@@ -51,6 +51,19 @@ H:MM:SS. Extended service hours are valid up to 47:59:59. An estimate
 appears as `~estimated` in text. Times describe the timetable, with
 no timezone conversion or daylight-saving adjustment.
 
+### Choose when to leave
+
+```sh
+mise run run -- profile examples/bracken RID PARK 20261221 07:00 240
+```
+
+The [departure profile](docs/service.md#departure-profiles) finds three
+useful departures between 07:00 and 11:00. Take the 08:00 train to arrive
+at 08:58 or leave at 08:14 or 09:00 for later connections. A slower trip
+that leaves earlier and arrives at the same time is skipped. Use this
+view for timing choices and `plan --alternatives` for trade-offs with
+walking and transfers.
+
 ### Check gaps in service
 
 ```sh
@@ -187,8 +200,9 @@ With Python 3.10 or later, `mise run verify` also exercises the CLI and
 compares 100 static networks, 40 with service updates and 30 with both
 updates and closures against an independent time-expanded reference.
 The suite independently expands headways in 48 schedules.
-The mixed cases also compare every reachable platform, and the CLI
-examples cross-check GeoJSON layers against the corresponding JSON.
+The mixed cases compare every reachable platform and enumerate possible
+first boarding times to check departure profiles. CLI examples cross-check
+GeoJSON layers against the corresponding JSON.
 To reproduce a single static case, pass its seed to
 `python3 tests/oracle.py --seed 907 --cases 1`.
 

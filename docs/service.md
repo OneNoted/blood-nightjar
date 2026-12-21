@@ -1,5 +1,48 @@
 # Service analysis
 
+## Departure profiles
+
+```sh
+mise run run -- profile examples/bracken RID PARK 20261221 07:00 240
+mise run run -- profile examples/bracken RID PARK 20261221 07:00 240 --updates examples/updates/channel.json
+```
+
+A profile identifies the last possible start for each useful arrival.
+Both departure and arrival must fall within the window, from 1 to
+10,080 minutes. In the first example, the last departure that still
+reaches Lantern Park by 08:58 is at 08:00. With the delay and ferry
+cancellation, getting there at 08:58 requires the 07:10 train.
+
+Every row uses a vehicle. A direct walk, when available, has a
+continuous range of possible start times and appears separately.
+The vehicle list can include a slower ride even if a direct walk
+beats it. Use the same access, bicycle, walking and transfer constraints
+as `plan`. In this view the objectives are later departure and earlier
+arrival. Ties use fewer rides, then less walking.
+
+The search works to the second. A forward pass finds the first possible
+arrival. A reverse pass then finds the latest departure that attains it.
+No earlier departure can improve either endpoint. The next pass begins
+one second later, reusing the two timetable indexes. It never needs a
+sampling interval. Each additional result requires another pair of
+searches. Use a short window and the page limit on large feeds.
+
+```sh
+mise run run -- profile examples/bracken ART HOS 20261221 09:00 120 --limit 3
+mise run run -- profile examples/bracken ART HOS 20261221 09:00 120 --limit 3 --offset 3781
+```
+
+The default page has up to 25 journeys. Set `--limit` from 1 to 200.
+Keep the same input files, flags and original window when resuming.
+The offset is seconds from the original start and applies only to
+vehicle journeys. The last acceptable arrival stays fixed.
+
+With `--json`, version 1 includes a [complete plan](output.md#plans)
+under `plan`, the current `offset_seconds`, the next page's
+`next_offset_seconds` or null, and `direct_walk_seconds` or null.
+In text, each row shows the departure, arrival, duration, walking time
+and trip IDs in order. A tilde marks an estimated ride.
+
 ## Headways and waits
 
 ```sh

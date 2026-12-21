@@ -55,6 +55,16 @@ def main():
     assert "First choice  departure" in run("impact", "RID", "DR", "20261221", "08:40",
                                               "--updates", changes, "--arrive-by")
     rejected("impact requires", "impact", fixture, "RID", "PARK", "20261221", "07:56")
+    profile_args = ("profile", "RID", "PARK", "20261221", "07:00", 240, "--json")
+    profile = json.loads(run(*profile_args))
+    page = json.loads(run(*profile_args, "--limit", 1))
+    continuation = json.loads(run(*profile_args, "--offset", page["next_offset_seconds"]))
+    assert page["plan"]["journeys"] + continuation["plan"]["journeys"] == profile["plan"]["journeys"]
+    assert continuation["next_offset_seconds"] is None
+    changed = json.loads(run(*profile_args, "--updates", changes))
+    assert [row["departure"][-8:] for row in profile["plan"]["journeys"]] == ["08:00:00", "08:14:00", "09:00:00"]
+    assert [row["departure"][-8:] for row in changed["plan"]["journeys"]] == ["07:10:00", "09:00:00"]
+    rejected("profile does not take", "profile", fixture, "A", "B", "20261225", "07:00", 120, "--arrive-by")
     headways = json.loads(run("headways", "PIER", "20261221", "08:30", 90, "--updates", changes, "--json"))
     ferry_service, = headways["groups"]
     assert ferry_service["departures"] == 2 and ferry_service["scheduled_departures"] == 3

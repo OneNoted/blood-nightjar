@@ -21,7 +21,11 @@ fn enters(call: Call, reverse: bool) -> bool {
 }
 
 fn timetable(feed: Feed, query: Query) -> Timetable {
-    let schedule = Timetable { query, series: service_series(feed, query.span) }
+    index_timetable(feed, query, service_series(feed, query.span))
+}
+
+fn index_timetable(feed: Feed, query: Query, runs: Vec<Series>) -> Timetable {
+    let schedule = Timetable { query, series: runs.clone() }
     for _ in feed.places.stops { schedule.serving.push([]) }
     for i in 0..schedule.series.len() {
         let series = schedule.series[i]
@@ -75,7 +79,7 @@ fn spread(mut state: Search, places: Places, source: u64) {
         let at = advance(state.query, base.at, link.walk) ?? continue
         let trace = extend_walk(mut state, source, link, at)
         let label = Label { time: at, rides: base.rides, walk, trace }
-        if !link.transfer_only {
+        if !link.transfer_only && (!state.query.require_ride || base.rides > 0) {
             let _ = improve(mut state.arrivals, link.stop, label, state.query.reverse)
         }
         if places.stops[link.stop].kind != 0 || base.rides >= state.query.max_rides { continue }

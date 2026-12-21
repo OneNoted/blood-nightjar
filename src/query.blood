@@ -3,6 +3,7 @@ namespace nightjar
 struct Query {
     span: Span
     reverse: bool = false
+    require_ride: bool = false
     json: bool = false
     geojson: bool = false
     files: Sources = Sources {}
@@ -41,19 +42,50 @@ fn minute_budget(text: str) -> u64 fails { Invalid } {
     duration
 }
 
+struct ProfilePage {
+    limit: u64 = 25
+    offset: u64 = 0
+}
+
+struct RoutingRequest {
+    query: Query
+    page: ProfilePage
+}
+
 fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
+    parse_routing(words)?.query
+}
+
+fn parse_routing(words: Vec<str>) -> RoutingRequest fails { Invalid } {
+    let profile = words[0] == "profile"
+    let page = ProfilePage {}
     let reach = words[0] == "reach" || words[0] == "coverage"
     let at = if reach { instant(words[3], words[4])? } else { instant(words[4], words[5])? }
     let query = Query { span: Span { lo: at, hi: at } }
     let horizon = DAY
     if reach { horizon = minute_budget(words[5])? }
+    if profile { horizon = minute_budget(words[6])? }
     let seen: Map<str, bool> = Map.new()
-    let i: u64 = 6
+    let i: u64 = if profile { 7 } else { 6 }
     while i < words.len() {
         let flag = words[i]
         if seen.contains(flag) { fail Invalid { why: "duplicate option $flag" } }
         seen.insert(flag.clone(), true)
         i += 1
+        if profile {
+            if flag == "--limit" || flag == "--offset" {
+                if i == words.len() { fail Invalid { why: "missing value for $flag" } }
+                if flag == "--limit" {
+                    page.limit = unsigned(words[i], 200, flag)?
+                    if page.limit == 0 { fail Invalid { why: "--limit must be positive" } }
+                } else { page.offset = unsigned(words[i], horizon, flag)? }
+                i += 1
+                continue
+            }
+            if flag == "--hours" || flag == "--arrive-by" || flag == "--alternatives" || flag == "--geojson" || flag == "--prefer" {
+                fail Invalid { why: "profile does not take $flag" }
+            }
+        }
         if set_preference(mut query.rider, flag) { continue }
         if flag == "--json" || flag == "--geojson" {
             if query.json || query.geojson { fail Invalid { why: "choose one of --json and --geojson" } }
@@ -98,7 +130,8 @@ fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
         }
     }
     query.span = if query.reverse { backward_span(at, horizon) } else { forward_span(at, horizon) }
-    query
+    if page.offset > query.span.hi - query.span.lo { fail Invalid { why: "--offset past end of window" } }
+    RoutingRequest { query, page }
 }
 
 fn preferred_time(reverse: bool, a: u64, b: u64) -> bool {

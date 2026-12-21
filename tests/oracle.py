@@ -53,7 +53,7 @@ class Graph:
             self.blocked,
         )
 
-    def outcomes(self, src, dst, start):
+    def outcomes(self, src, dst, start, require_ride=False):
         walk = self.distances()
         candidates = set()
         heap = [(0, 0, Event(src, start))]
@@ -65,7 +65,7 @@ class Graph:
                 continue
             least_walked[key] = walked
             home = walk[event.stop][dst]
-            if event.time + home <= start + DAY:
+            if (rides or not require_ride) and event.time + home <= start + DAY:
                 candidates.add((event.time + home, rides, walked + home))
             for board, alight, _ in self.rides:
                 distance = duration = walk[event.stop][board.stop]
@@ -83,6 +83,19 @@ class Graph:
             if not any(n <= label[1] and w <= label[2] for _, n, w in best):
                 best.append(label)
         return best
+
+    def profile(self, src, dst, start, end):
+        walk = self.distances()[src]
+        possible = {board.time - walk[board.stop] for board, _, _ in self.rides}
+        earliest = end + 1
+        pairs = []
+        for departure in sorted(possible, reverse=True):
+            if start <= departure <= end:
+                outcomes = self.outcomes(src, dst, departure, require_ride=True)
+                if outcomes and outcomes[0][0] < earliest:
+                    earliest = outcomes[0][0]
+                    pairs.append((departure, earliest))
+        return list(reversed(pairs)), walk[dst] if walk[dst] <= end - start else None
 
 
 def date(day):
@@ -304,13 +317,35 @@ def check_reach(binary, folder, graph, root, at, flags, changes):
     assert actual == expected, (actual, expected)
 
 
-def exercise(binary, folder, seed, updated, scenario, reach):
+def check_profile(binary, folder, graph, src, dst, start, changes, seed):
+    expected, walk = graph.profile(src, dst, start, start + 5400)
+    args = ("profile", folder, src, dst, date(start // DAY), clock(start % DAY), 90, "--json", "--limit", 3, *changes)
+    offset = 0
+    pairs = []
+    while True:
+        document = json.loads(run_cli(binary, *args, "--offset", offset))
+        assert document["offset_seconds"] == offset and document["direct_walk_seconds"] == walk
+        for row in document["plan"]["journeys"]:
+            assert row["rides"] > 0
+            pairs.append(tuple(int((datetime.fromisoformat(row[key]) - MIDNIGHT).total_seconds())
+                               for key in ("departure", "arrival")))
+        next_offset = document["next_offset_seconds"]
+        if next_offset is None:
+            break
+        assert next_offset == pairs[-1][0] - start + 1 and next_offset > offset
+        offset = next_offset
+    assert pairs == expected, (seed, pairs, expected)
+
+
+def exercise(binary, folder, seed, updated, scenario, reach, profile):
     graph, src, dst, start, trips = build_case(folder, seed, updated)
     changes = ["--updates", folder / "updates.json"] if updated else []
     headings = ["Snapshot 1000"] if updated else []
     if scenario:
         changes.extend(["--scenario", folder / "closures.txt"])
         headings.extend(apply_closures(folder, graph, trips, seed, src, dst))
+    if profile:
+        check_profile(binary, folder, graph, src, dst, start, changes, seed)
     deadline = start + 1800 + seed % 27 * 60
     forward = graph.outcomes(src, dst, start)
     reverse = graph.reversed().outcomes(dst, src, -deadline)
@@ -342,16 +377,19 @@ def main():
     parser.add_argument("--updates", action="store_true", help="apply randomized per-run delays, cancellations and skipped stops")
     parser.add_argument("--scenario", action="store_true", help="close a trip, a walkway and sometimes a platform")
     parser.add_argument("--reach", action="store_true", help="also check every reachable platform in both directions")
+    parser.add_argument("--profile", action="store_true", help="compare against every feasible first boarding time")
     args = parser.parse_args()
     if args.cases < 1:
         parser.error("--cases must be positive")
     binary = subprocess.check_output(["mise", "which", "transfusion"], cwd=ROOT, text=True).strip()
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
-        found = sum(exercise(binary, Path(tmp), args.seed + i, args.updates, args.scenario, args.reach) for i in range(args.cases))
+        found = sum(exercise(binary, Path(tmp), args.seed + i, args.updates, args.scenario, args.reach, args.profile) for i in range(args.cases))
     print(f"{args.cases * 2} time-expanded queries passed ({found} reachable, {args.cases * 2 - found} unreachable)")
     if args.reach:
         print(f"{args.cases * 2} complete reachability comparisons passed")
+    if args.profile:
+        print(f"{args.cases} complete departure profiles matched all first boardings")
 
 
 if __name__ == "__main__":
