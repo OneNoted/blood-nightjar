@@ -1,13 +1,69 @@
 # Nightjar
 
-Plan a trip across a public transport timetable in Blood.
+Nightjar plans public transport journeys from an unpacked GTFS Schedule
+directory. It runs locally in Blood. Try the fictional Bracken Bay timetable
+to catch a train, walk to a ferry and connect to the island bus.
 
-## Build
+## First trip
 
-Install [mise](https://mise.jdx.dev/). It builds the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once and shares it between projects.
+Install [mise](https://mise.jdx.dev/), Git and the build tools for Rust.
+Mise installs the pinned Rust toolchain and builds the pinned
+[Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once.
 
 ```sh
 mise install
 mise run test
-mise run run -- --help
+mise run run -- validate examples/bracken
+mise run run -- plan examples/bracken RID PARK 20261221 07:56
 ```
+
+Leave Ridge Gardens at 08:00, reach Dock Rail at 08:28 and walk four
+minutes to Pier 3. The 08:33 ferry reaches Glass Island at 08:47. The
+08:50 island bus gets to Lantern Park at 08:58. Try starting one second
+after 08:00 to see the missed connection.
+
+## Explore the timetable
+
+```sh
+mise run run -- stops examples/bracken dock
+mise run run -- services examples/bracken 20261225
+mise run run -- routes examples/bracken 20261221
+mise run run -- trip examples/bracken R0800
+mise run run -- board examples/bracken JCT 20261221 08:15 5
+mise run run -- changes examples/bracken DOC
+mise run run -- walk examples/bracken DR PIER --step-free
+mise run run -- when 20261225 24:20:00
+mise run run -- plan examples/bracken RID PARK 20261225 23:40
+```
+
+`stops` searches names, IDs and public codes. Use the ID in the first
+column as the origin or destination. A station stands for any of its
+platforms. Use an entrance ID to include the walk inside the station.
+
+`plan` finds the earliest arrival over the next 24 hours. `board` lists
+up to ten boardable departures by default, or 1 to 100 if you give a
+limit. Enter a date as YYYYMMDD and local agency time as HH:MM or
+H:MM:SS. Extended service hours are valid up to 47:59:59. An estimate
+appears as `~estimated` in text. Times describe the timetable, with
+no timezone conversion or daylight-saving adjustment.
+
+The command returns 0 for a valid query, including an empty result.
+Malformed input returns 2 with a diagnostic on stderr. Run
+`mise run run -- --help` for all commands.
+
+## Use your own feed
+
+Extract the text files into a directory, then run
+`mise run run -- validate DIR`. See [the input profile](docs/feeds.md)
+for required fields, interpolation, access rules and limitations.
+The examples contain original fictional data.
+
+## Verification
+
+`mise run test` checks the package and runs the Blood suite.
+With Python 3.10 or later, `mise run verify` also exercises the CLI and
+compares 100 generated networks with an independent time-expanded
+reference. To reproduce a single random case, pass its seed to
+`python3 tests/oracle.py --seed 907 --cases 1`.
+
+[Release notes](docs/releases/v0.1.0.md)
