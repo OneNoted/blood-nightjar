@@ -65,6 +65,16 @@ def main():
     assert [row["departure"][-8:] for row in profile["plan"]["journeys"]] == ["08:00:00", "08:14:00", "09:00:00"]
     assert [row["departure"][-8:] for row in changed["plan"]["journeys"]] == ["07:10:00", "09:00:00"]
     rejected("profile does not take", "profile", fixture, "A", "B", "20261225", "07:00", 120, "--arrive-by")
+    block_args = ("blocks", "20261221", "--turnaround", 300, "--issues-only", "--json")
+    regular = json.loads(run(*block_args))
+    assert regular["block_count"] == 10 and regular["issues"] == 1
+    assert (regular["assigned_runs"], regular["unassigned_runs"], regular["excluded_estimates"]) == (20, 26, 12)
+    assert regular["blocks"][0]["runs"][1]["turn_before"]["status"] == "unlinked"
+    blocks = json.loads(run(*block_args, "--updates", changes))
+    assert blocks["assigned_runs"] == 19 and blocks["issues"] == 2
+    train, bus = blocks["blocks"]
+    assert train["id"] == "Train2" and train["runs"][1]["turn_before"]["margin_seconds"] == -60
+    assert bus == regular["blocks"][0]
     headways = json.loads(run("headways", "PIER", "20261221", "08:30", 90, "--updates", changes, "--json"))
     ferry_service, = headways["groups"]
     assert ferry_service["departures"] == 2 and ferry_service["scheduled_departures"] == 3

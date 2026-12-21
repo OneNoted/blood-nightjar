@@ -64,6 +64,16 @@ that leaves earlier and arrives at the same time is skipped. Use this
 view for timing choices and `plan --alternatives` for trade-offs with
 walking and transfers.
 
+### Check a vehicle assignment
+
+```sh
+mise run run -- blocks examples/bracken 20261221 --turnaround 300 --issues-only --updates examples/updates/channel.json
+```
+
+The [block audit](docs/vehicles.md) shows that the delayed train is
+one minute short of its five-minute turnaround. It also finds a bus
+that finishes at a different stop from its next assignment.
+
 ### Check gaps in service
 
 ```sh

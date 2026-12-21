@@ -1,0 +1,138 @@
+namespace nightjar
+
+struct VehicleOptions {
+    day: u64
+    turnaround: u64 = 0
+    files: Sources = Sources {}
+    json: bool = false
+    issues_only: bool = false
+}
+
+struct VehicleJob {
+    run: Run
+    from: u64
+    to: u64
+    start: u64
+    end: u64
+    estimated: bool
+}
+
+struct Workload {
+    jobs: Vec<VehicleJob> = []
+    unassigned: u64 = 0
+    excluded_estimates: u64 = 0
+    ignored_frequency_blocks: u64 = 0
+}
+
+struct Turn {
+    status: str
+    gap_seconds: i64
+    compatible: bool
+    movement_seconds: Option<u64> = .None
+    margin_seconds: Option<i64> = .None
+}
+
+struct DutyRun {
+    trip_id: str
+    route_id: str
+    agency_id: str
+    mode: str
+    from_stop_id: str
+    to_stop_id: str
+    start_time: str
+    occupied_from: str
+    occupied_until: str
+    estimated: bool
+    update_id: Option<str> = .None
+    turn_before: Option<Turn> = .None
+}
+
+fn vehicle_options(words: Vec<str>) -> VehicleOptions fails { Invalid } {
+    let request = VehicleOptions { day: service_day(words[2])? }
+    let i: u64 = 3
+    let seen: Map<str, bool> = Map.new()
+    while i < words.len() {
+        let flag = words[i]
+        i += 1
+        if seen.contains(flag) { fail Invalid { why: "duplicate option $flag" } }
+        seen.insert(flag.clone(), true)
+        if flag == "--json" { request.json = true; continue }
+        if flag == "--issues-only" && words[0] == "blocks" { request.issues_only = true; continue }
+        if set_source(mut request.files, words, i, flag)? { i += 1; continue }
+        if flag == "--turnaround" {
+            if i == words.len() { fail Invalid { why: "missing value for $flag" } }
+            request.turnaround = unsigned(words[i], DAY, flag)?
+            i += 1
+            continue
+        }
+        fail Invalid { why: "unknown ${words[0]} option '$flag'" }
+    }
+    request
+}
+
+fn vehicle_work(feed: Feed, day: u64, assigned_only: bool) -> Workload {
+    let workload = Workload {}
+    for series in service_day_series(feed, day) {
+        let count = band_size(series.first, series.last, series.step)
+        if series.estimated {
+            workload.excluded_estimates += count
+            continue
+        }
+        let trip = operating_trip(feed, series)
+        if trip.bands.len() > 0 && trip.block != "" { workload.ignored_frequency_blocks += count }
+        if trip.block == "" || trip.bands.len() > 0 {
+            workload.unassigned += count
+            if assigned_only { continue }
+        }
+        let first = trip.calls[0]
+        let last = trip.calls[trip.calls.len() - 1]
+        let time = series.first
+        loop {
+            workload.jobs.push(VehicleJob {
+                run: identify_run(feed, series, time), from: first.stop, to: last.stop,
+                start: time - (first.departure - first.arrival), end: time + (last.departure - first.departure),
+                estimated: first.estimated || last.estimated,
+            })
+            if time == series.last { break }
+            time += series.step
+        }
+    }
+    workload
+}
+
+fn vehicle_route(catalog: Catalog, job: VehicleJob) -> Route {
+    catalog.routes[catalog.trips[job.run.trip].route].clone()
+}
+
+fn between_jobs(feed: Feed, before: VehicleJob, after: VehicleJob, turnaround: u64) -> Turn {
+    let a = vehicle_route(feed.catalog, before)
+    let b = vehicle_route(feed.catalog, after)
+    let gap = after.start.to_i64() - before.end.to_i64()
+    let turn = Turn { status: "ready", gap_seconds: gap, compatible: a.agency == b.agency && a.mode == b.mode }
+    if !turn.compatible {
+        turn.status = "incompatible"
+    } else if before.to != after.from {
+        turn.status = "unlinked"
+    } else {
+        turn.movement_seconds = .Some(0)
+        let margin = gap - turnaround.to_i64()
+        turn.margin_seconds = .Some(margin)
+        if margin < 0 { turn.status = "short_turn" }
+    }
+    if gap < 0 { turn.status = "overlap" }
+    turn
+}
+
+fn duty_run(feed: Feed, job: VehicleJob) -> DutyRun {
+    let trip = feed.catalog.trips[job.run.trip]
+    let route = feed.catalog.routes[trip.route]
+    let base = job.run.day * DAY
+    let record = DutyRun {
+        trip_id: trip.id.clone(), route_id: route.id.clone(), agency_id: route.agency.clone(), mode: route.mode.clone(),
+        from_stop_id: feed.places.stops[job.from].id.clone(), to_stop_id: feed.places.stops[job.to].id.clone(),
+        start_time: stamp(job.run.start - base), occupied_from: stamp(job.start - base),
+        occupied_until: stamp(job.end - base), estimated: job.estimated,
+    }
+    if job.run.revision is .Some(i) { record.update_id = .Some(feed.snapshot.revisions[i].id.clone()) }
+    record
+}

@@ -35,35 +35,43 @@ fn relevant(series: Series, duration: u64, span: Span) -> bool {
     series.first <= span.hi && series.last + duration >= span.lo
 }
 
-fn service_series(feed: Feed, span: Span) -> Vec<Series> {
+fn add_service_day(mut result: Vec<Series>, feed: Feed, day: u64, span: Span) {
     let catalog = feed.catalog
-    let start = span.lo / DAY
-    if start > 0 { start -= 1 }
-    let result: Vec<Series> = []
-    for day in start..span.hi / DAY + 1 {
-        let mask: Vec<bool> = []
-        for service in catalog.calendar.services { mask.push(active(service, day)) }
-        let base = day * DAY
-        for i in 0..catalog.trips.len() {
-            let trip = catalog.trips[i]
-            if !mask[trip.service] || feed.scenario.routes.contains(trip.route) || feed.scenario.trips.contains(i) { continue }
-            let departure = trip.calls[0].departure
-            let duration = trip.calls[trip.calls.len() - 1].arrival - departure
-            if trip.bands.len() == 0 {
-                let first = base + departure
-                let series = Series { trip: i, day, first, last: first }
-                include_series(mut result, feed.snapshot, series, duration, span)
-            } else {
-                for band in trip.bands {
-                    let series = Series {
-                        trip: i, day, first: base + band.start, last: base + last_start(band),
-                        step: band.step, estimated: !band.exact,
-                    }
-                    include_series(mut result, feed.snapshot, series, duration, span)
+    let mask: Vec<bool> = []
+    for service in catalog.calendar.services { mask.push(active(service, day)) }
+    let base = day * DAY
+    for i in 0..catalog.trips.len() {
+        let trip = catalog.trips[i]
+        if !mask[trip.service] || feed.scenario.routes.contains(trip.route) || feed.scenario.trips.contains(i) { continue }
+        let departure = trip.calls[0].departure
+        let duration = trip.calls[trip.calls.len() - 1].arrival - departure
+        if trip.bands.len() == 0 {
+            let first = base + departure
+            let series = Series { trip: i, day, first, last: first }
+            include_series(mut result, feed.snapshot, series, duration, span)
+        } else {
+            for band in trip.bands {
+                let series = Series {
+                    trip: i, day, first: base + band.start, last: base + last_start(band),
+                    step: band.step, estimated: !band.exact,
                 }
+                include_series(mut result, feed.snapshot, series, duration, span)
             }
         }
     }
+}
+
+fn service_series(feed: Feed, span: Span) -> Vec<Series> {
+    let start = span.lo / DAY
+    if start > 0 { start -= 1 }
+    let result: Vec<Series> = []
+    for day in start..span.hi / DAY + 1 { add_service_day(mut result, feed, day, span) }
+    result
+}
+
+fn service_day_series(feed: Feed, day: u64) -> Vec<Series> {
+    let result: Vec<Series> = []
+    add_service_day(mut result, feed, day, Span { lo: day * DAY, hi: (day + 2) * DAY - 1 })
     result
 }
 

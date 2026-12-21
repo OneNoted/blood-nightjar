@@ -16,6 +16,7 @@ fn usage() -> str {
     help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
     help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json] [--updates FILE] [--scenario FILE]")
     help.push("\nnightjar headways DIR STOP YYYYMMDD HH:MM[:SS] MINUTES [board options]")
+    help.push("\nnightjar blocks DIR YYYYMMDD [--turnaround SECONDS] [--issues-only] [--updates FILE] [--scenario FILE] [--json]")
     help.push("\nnightjar walk DIR FROM TO [--step-free]")
     help.push("\nnightjar changes DIR STOP [--step-free]")
     help.push("\nnightjar validate DIR")
@@ -62,6 +63,7 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words[0] == "reach" && words.len() >= 6 { return reach_command(words)? }
     if words[0] == "coverage" && words.len() >= 6 { return coverage_command(words)? }
     if words[0] == "impact" && words.len() >= 6 { return impact_command(words)? }
+    if words[0] == "blocks" && words.len() >= 3 { return blocks_command(words)? }
     if words[0] == "clock" && words.len() == 2 {
         let time = minutes(words[1])?
         return "${clock(time)} is $time minutes after service midnight"
