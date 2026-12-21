@@ -1,0 +1,17 @@
+[tools]
+rust = "1.96.1"
+
+[tools."cargo:AfkaraLP/transfusion"]
+version = "rev:543fb88ec255ab785ac9098b5693c81f5394a580"
+locked = true
+install_env = { TRANSFUSION_RUNTIME = "0", CARGO_BUILD_JOBS = "2", CARGO_NET_GIT_FETCH_WITH_CLI = "true" }
+
+[tasks.check]
+run = "transfusion check"
+
+[tasks.test]
+depends = ["check"]
+run = "transfusion test"
+
+[tasks.run]
+run = "transfusion run --"
