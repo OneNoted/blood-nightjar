@@ -57,6 +57,7 @@ struct LegProperties {
     mode: str = ""
     route_id: str = ""
     trip_id: str = ""
+    shape_id: str = ""
     service_date: str = ""
     start_time: str = ""
     estimated: bool = false
@@ -134,6 +135,11 @@ fn leg_feature(feed: Feed, leg: Leg, journey: u64, number: u64, wait: u64) -> Le
         props.service_date = date_name(ride.run.day)
         props.start_time = stamp(ride.run.start - ride.run.day * DAY)
         props.estimated = ride.estimated
+        if ride_shape(feed.shapes, trip, ride) is .Some(line) {
+            props.geometry_source = "shape"
+            props.shape_id = trip.shape_id.clone()
+            return LegFeature { properties: move props, geometry: .Some(move line) }
+        }
         props.geometry_source = "calls"
         for i in ride.board..ride.alight + 1 { stops.push(trip.calls[i].stop) }
     } else if leg.paths.len() > 0 {

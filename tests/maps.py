@@ -45,10 +45,18 @@ def compare_plan(run, *args):
 def check_maps(run):
     compare_reach(run, "RID", "20261221", "07:56", 45)
     compare_reach(run, "PARK", "20261221", "09:30", 120, "--arrive-by", "--scenario", "examples/updates/lift.csv")
+    partial = compare_plan(run, "MIL", "JR", "20261221", "08:02")["features"][0]
+    assert partial["properties"]["shape_id"] == "RIDGE_OUT"
+    assert partial["properties"]["geometry_source"] == "shape"
+    assert partial["geometry"]["coordinates"] == [
+        [-2.3085, 54.8234], [-2.3058, 54.8207], [-2.3011, 54.8188], [-2.2983, 54.8172], [-2.2928, 54.818]
+    ]
     compare_plan(run, "RID", "JB", "20261221", "07:56", "--alternatives", 4)
     compare_plan(run, "RID", "PARK", "20261221", "07:56", "--updates", "examples/updates/channel.json")
     overnight = compare_plan(run, "RID", "PARK", "20261226", "00:48", "--arrive-by", "--step-free")
     assert overnight["features"][2]["properties"]["service_date"] == "20261225"
+    assert overnight["features"][2]["properties"]["shape_id"] == "EAST"
+    assert len(overnight["features"][2]["geometry"]["coordinates"]) == 5
     assert overnight["features"][1]["properties"]["pathway_ids"] == ["DL", "DF"]
     assert compare_plan(run, "RID", "RID", "20261221", "07:56")["features"] == []
     assert compare_plan(run, "RID", "PARK", "20261221", "07:56", "--hours", 1)["journey_count"] == 0

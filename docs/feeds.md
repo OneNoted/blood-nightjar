@@ -12,12 +12,13 @@ and other files alone.
 | --- | --- |
 | `stops.txt` | Unique `stop_id` and `stop_name`. Optional `stop_code`, paired latitude and longitude, `location_type`, `parent_station` and `wheelchair_boarding`. |
 | `routes.txt` | Unique `route_id`, short or long name, `route_type` of 0 through 7, 11 or 12. |
-| `trips.txt` | Unique `trip_id`, known `route_id` and `service_id`. Optional headsign, direction, block ID, wheelchair and bike flags. |
+| `trips.txt` | Unique `trip_id`, known `route_id` and `service_id`. Optional headsign, direction, block ID, shape ID, wheelchair and bike flags. |
 | `stop_times.txt` | Trip and stop IDs, nonnegative `stop_sequence`, `arrival_time` and `departure_time`. Optional pickup, drop-off, timepoint and shape distance. |
 | `calendar.txt` | Service ID, seven 0/1 flags from Monday to Sunday, inclusive start and end dates. |
 | `calendar_dates.txt` | Service ID, date and exception type. Type 1 adds service and type 2 removes it. Supply this table, the weekly calendar or both. |
 | `agency.txt` | Optional. Agencies must share one timezone. Include agency IDs on routes for multiple agencies. |
 | `frequencies.txt` | Optional table. Requires trip ID, start and end times and positive `headway_secs`. `exact_times` is optional. |
+| `shapes.txt` | Optional lines with shape ID, sequence, latitude, longitude and optional distance along the shape. |
 | `pathways.txt` | Optional links with pathway ID, endpoints, mode, direction flag and traversal time in seconds. |
 | `transfers.txt` | Optional stop or station pairs with transfer type 0 to 3. Type 2 requires `min_transfer_time`. |
 
@@ -75,9 +76,22 @@ platforms supplies a transfer-only link. It cannot be used for access,
 egress or a step-free trip. Route-specific and trip-specific transfer
 rules are unsupported, as are in-seat block continuations.
 
+## Map geometry
+
+`validate` and `plan --geojson` read shapes.txt and verify every
+nonempty trip `shape_id`. Other commands skip this potentially large
+table. A line must have at least two points with unique nonnegative
+sequence numbers. Known distances must increase in sequence order.
+A fully measured line must cover all known distances of its calls.
+Use the same units for both tables.
+
+[Map output](maps.md) uses the shape only if every vertex has a
+distance and both the boarding and alighting calls have distinct
+distances. Otherwise it tries to connect the call coordinates.
+
 ## Scope
 
 All data is loaded for one command. This profile suits local or
 regional timetables. It omits fares, booking, demand-responsive zones,
-street routing, shape geometry and inter-agency timezone conversion.
+street routing and inter-agency timezone conversion.
 It does not infer a walk from geographic proximity.

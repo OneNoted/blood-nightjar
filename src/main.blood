@@ -29,7 +29,10 @@ fn plan_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let query = parse_query(words)?
     let feed = operating_feed(words[1], query.files)?
     let choices = journeys(feed, words[2], words[3], query)?
-    if query.geojson { return std.json.encode(plan_map(feed, words[2], words[3], query, choices)) }
+    if query.geojson {
+        load_shapes(mut feed, words[1])?
+        return std.json.encode(plan_map(feed, words[2], words[3], query, choices))
+    }
     if query.json { return std.json.encode(plan_document(feed, words[2], words[3], query, choices)) }
     show_choices(feed, words[2], words[3], query.span, choices)
 }
@@ -102,7 +105,11 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
         let feed = read_feed(words[1])?
         return show_snapshot(feed, read_snapshot(feed, words[2])?)
     }
-    if words[0] == "validate" && words.len() == 2 { return feed_summary(read_feed(words[1])?) }
+    if words[0] == "validate" && words.len() == 2 {
+        let feed = read_feed(words[1])?
+        load_shapes(mut feed, words[1])?
+        return feed_summary(feed)
+    }
     if words[0] == "trip" && words.len() == 3 { return show_trip(read_feed(words[1])?, words[2])? }
     if words[0] == "changes" && (words.len() == 3 || (words.len() == 4 && words[3] == "--step-free")) {
         return show_changes(read_interchanges(words[1])?, words[2], words.len() == 4)?

@@ -31,13 +31,25 @@ and estimate flag. Walk features give pathway IDs in order.
 
 Check `geometry_source` before using a line.
 
+- `shape` follows a measured line from shapes.txt. The `shape_id`
+  property names the original line. A binary search locates each
+  endpoint by distance along the shape. An endpoint between vertices
+  is interpolated linearly in longitude and latitude. Only the part
+  traveled is included.
 - `calls` connects the scheduled stops from boarding to alighting,
   including intermediate stops passed without boarding.
 - `pathways` connects each endpoint of the walking links.
 - `none` indicates null geometry. An unlocated point anywhere on a
   leg or a transfer without physical links leaves that leg unmapped.
 
-The lines between locations are schematic. Avoid using them to measure
-distance or to navigate. The collection includes `journey_count`, so a
+For a measured partial ride, try
+`plan examples/bracken MIL JR 20261221 08:02 --geojson`. At Mill Lane
+the distance is 3, between two points at distances 2 and 4. The ride
+ends at the shape vertex for Junction Rail, at distance 9.
+
+Lines from calls and pathways are schematic. Measured shapes follow the
+feed's geometry and can be offset from platform coordinates. The map
+export assumes regional lines that do not cross the antimeridian.
+The collection includes `journey_count`, so a
 journey within one platform (one result and no legs) is distinct from
 an unreachable destination (zero results).

@@ -1,0 +1,62 @@
+namespace nightjar
+
+fn test_shapes(rows: str) -> Shapes fails { Invalid } {
+    let table = open_table("shapes.txt", "shape_id,shape_pt_sequence,shape_pt_lat,shape_pt_lon,shape_dist_traveled\n$rows", [])?
+    parse_shapes(mut table)?
+}
+
+test "interleaved shapes sort by point sequence and clip between recorded measures" {
+    let shapes = test_shapes("X,40,4,0,20\nY,1,1,2,\nX,5,0,0,0\nY,2,2,3,\nX,22,0,4,10")?
+    assert shapes.items.len() == 2 && !shapes.items[1].measured
+    let shape = shapes.items[0]
+    let line = clip_shape(shape, 2.5, 15.0) ?? fail Invalid { why: "no partial line" }
+    assert line.coordinates.len() == 3
+    assert line.coordinates[0][0] == 1.0 && line.coordinates[0][1] == 0.0
+    assert line.coordinates[1][0] == 4.0 && line.coordinates[1][1] == 0.0
+    assert line.coordinates[2][0] == 2.0 && line.coordinates[2][1] == 2.0
+    let near = clip_shape(shape, 2.5, 7.5) ?? fail Invalid { why: "missing one-segment ride" }
+    assert near.coordinates.len() == 2 && near.coordinates[1][0] == 3.0
+    let exact = clip_shape(shape, 10.0, 20.0) ?? fail Invalid { why: "no exact match" }
+    assert exact.coordinates.len() == 2 && exact.coordinates[1][1] == 4.0
+    assert clip_shape(shape, 10.0, 10.0) is .None
+    assert clip_shape(shape, 10.0, 22.0) is .None
+    assert clip_shape(shapes.items[1], 0.0, 1.0) is .None
+}
+
+test "a measured ride can be mapped even without stop coordinates" {
+    let feed = update_feed()?
+    let q = Query { span: morning()? }
+    let choices = journeys(feed, "A", "B", q)?
+    feed.shapes = test_shapes("X,1,0,0,0\nX,2,1,2,5\nX,3,1,4,10")?
+    feed.catalog.trips[0].shape_id = "X"
+    feed.catalog.trips[0].calls[0].distance = .Some(0.0)
+    feed.catalog.trips[0].calls[1].distance = .Some(7.5)
+    check_shapes(feed.catalog, feed.shapes)?
+    let feature = plan_map(feed, "A", "B", q, choices).features[0]
+    let line = feature.geometry ?? fail Invalid { why: "missing measured ride" }
+    assert feature.properties.geometry_source == "shape" && feature.properties.shape_id == "X"
+    assert line.coordinates[2][0] == 3.0
+    feed.catalog.trips[0].calls[1].distance = .Some(11.0)
+    assert (try check_shapes(feed.catalog, feed.shapes)) is .Err
+    feed.catalog.trips[0].shape_id = "unknown"
+    assert (try check_shapes(feed.catalog, feed.shapes)) is .Err
+}
+
+test "a partial set of measures leaves the stop-by-stop fallback intact" {
+    let feed = located_feed()?
+    feed.shapes = test_shapes("X,1,1,2,0\nX,2,2,3,\nX,3,3,4,5")?
+    feed.catalog.trips[1].shape_id = "X"
+    feed.catalog.trips[1].calls[0].distance = .Some(0.0)
+    feed.catalog.trips[1].calls[1].distance = .Some(5.0)
+    let q = Query { span: morning()? }
+    let feature = plan_map(feed, "A", "B", q, journeys(feed, "A", "B", q)?).features[0]
+    assert feature.properties.geometry_source == "calls"
+    assert feature.geometry is .Some { .. }
+}
+
+test "malformed vertices fail before clipping any route" {
+    assert (try test_shapes("X,1,1,2,0")) is .Err
+    for bad in ["X,1,2,3,4", "X,2,0,181,4", "X,2,0,0,-1", "X,2,0,0,0", "X,2,90,0,1", "X,2,0,0,nan"] {
+        assert (try test_shapes("X,1,1,2,1\n$bad")) is .Err
+    }
+}

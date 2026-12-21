@@ -112,6 +112,12 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
         folder = Path(tmp) / "feed"
         shutil.copytree(ROOT / fixture, folder)
+        shapes = folder / "shapes.txt"
+        shapes.write_text(shapes.read_text().replace("RIDGE_OUT", "UNKNOWN"))
+        rejected("unknown shape_id 'RIDGE_OUT'", "validate", folder)
+        rejected("unknown shape_id 'RIDGE_OUT'", "plan", folder, "RID", "JR", "20261221", "07:56", "--geojson")
+        assert "08:18:00" in run_cli(binary, "plan", folder, "RID", "JR", "20261221", "07:56")
+        shutil.copyfile(ROOT / fixture / "shapes.txt", shapes)
         times = folder / "stop_times.txt"
         times.write_text(times.read_text().replace(",RID,10,", ",XX,10,", 1))
         rejected("stop_times.txt:2: unknown stop_id 'XX'", "validate", folder)

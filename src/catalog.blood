@@ -15,6 +15,7 @@ struct Trip {
     headsign: str = ""
     direction: u64 = 2
     block: str = ""
+    shape_id: str = ""
     wheelchair: u64 = 0
     bikes: u64 = 0
     calls: Vec<Call> = []
@@ -96,7 +97,8 @@ fn parse_trips(mut catalog: Catalog, mut table: Table) fails { Invalid } {
             id: id.clone(), route: reference(row, "route_id", catalog.route_ids)?,
             service: reference(row, "service_id", catalog.calendar.index)?,
             headsign: cell(row, "trip_headsign"), direction: code(row, "direction_id", 1, 2)?,
-            block: cell(row, "block_id"), wheelchair: code(row, "wheelchair_accessible", 2, 0)?,
+            shape_id: cell(row, "shape_id"), block: cell(row, "block_id"),
+            wheelchair: code(row, "wheelchair_accessible", 2, 0)?,
             bikes: code(row, "bikes_allowed", 2, 0)?,
         }
         catalog.trip_ids.insert(move id, catalog.trips.len())

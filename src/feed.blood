@@ -3,6 +3,7 @@ namespace nightjar
 struct Feed {
     places: Places
     catalog: Catalog
+    shapes: Shapes = Shapes {}
     snapshot: Snapshot = Snapshot {}
     scenario: Scenario = Scenario {}
 }
@@ -26,6 +27,7 @@ fn feed_summary(feed: Feed) -> str {
     }
     let summary = "${feed.places.stops.len()} locations, ${feed.catalog.routes.len()} routes, ${feed.catalog.calendar.services.len()} services"
     summary.push("\n${feed.catalog.trips.len()} trips, $calls calls, $gaps interpolated, ${feed.places.paths.len()} directed paths")
+    if feed.shapes.items.len() > 0 { summary.push(", ${feed.shapes.items.len()} shapes") }
     summary
 }
 

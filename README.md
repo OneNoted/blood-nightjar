@@ -147,7 +147,8 @@ its service date and extended first-stop time. See the [output fields](docs/outp
 
 Use `--geojson` with `plan` or `reach` for [journey lines or reachable
 stop points](docs/maps.md). Each leg and stop retains its place in the
-results even if the feed has no coordinates.
+results even if the feed has no coordinates. Measured lines from
+`shapes.txt` are clipped to the portion of the route you ride.
 
 ## Use your own feed
 
