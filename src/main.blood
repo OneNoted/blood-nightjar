@@ -1,9 +1,30 @@
 namespace nightjar
 
-const USAGE: str = "nightjar clock HH:MM\nnightjar when YYYYMMDD H:MM:SS\nnightjar services DIR YYYYMMDD\nnightjar stops DIR [TERM]\nnightjar routes DIR YYYYMMDD\nnightjar validate DIR\nnightjar trip DIR TRIP_ID\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]\nnightjar walk DIR FROM TO [--step-free]\nnightjar changes DIR STOP [--step-free]"
+fn usage() -> str {
+    let help = "nightjar plan DIR FROM TO YYYYMMDD HH:MM[:SS]"
+    help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
+    help.push("\nnightjar walk DIR FROM TO [--step-free]")
+    help.push("\nnightjar changes DIR STOP [--step-free]")
+    help.push("\nnightjar validate DIR")
+    help.push("\nnightjar stops DIR [TERM]")
+    help.push("\nnightjar routes DIR YYYYMMDD")
+    help.push("\nnightjar services DIR YYYYMMDD")
+    help.push("\nnightjar trip DIR TRIP_ID")
+    help.push("\nnightjar clock HH:MM")
+    help.push("\nnightjar when YYYYMMDD H:MM:SS")
+    help
+}
+
+fn plan_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    let span = forward_span(instant(words[4], words[5])?, DAY)
+    let feed = read_feed(words[1])?
+    let journey = plan(feed, words[2], words[3], span)? ?? return "No journey from ${words[2]} to ${words[3]} through ${civil(span.hi)}"
+    show_journey(feed, journey)
+}
 
 fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
-    if words.len() == 0 || (words.len() == 1 && words[0] == "--help") { return USAGE }
+    if words.len() == 0 || (words.len() == 1 && words[0] == "--help") { return usage() }
+    if words[0] == "plan" && words.len() == 6 { return plan_command(words)? }
     if words[0] == "clock" && words.len() == 2 {
         let time = minutes(words[1])?
         return "${clock(time)} is $time minutes after service midnight"
@@ -35,7 +56,7 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
         let term = if words.len() == 3 { words[2].clone() } else { "" }
         return list_stops(read_places(words[1])?, term)
     }
-    fail Invalid { why: "usage:\n$USAGE" }
+    fail Invalid { why: "usage:\n${usage()}" }
 }
 
 pub fn main() -> u8 {

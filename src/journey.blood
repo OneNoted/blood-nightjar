@@ -1,0 +1,89 @@
+namespace nightjar
+
+struct Ride {
+    trip: u64
+    day: u64
+    run: u64
+    board: u64
+    alight: u64
+    estimated: bool
+}
+
+struct Leg {
+    from: u64
+    to: u64
+    start: u64
+    end: u64
+    ride: Option<Ride> = .None
+    paths: Vec<u64> = []
+}
+
+struct Trace {
+    stop: u64
+    at: u64
+    rides: u64 = 0
+    walk: u64 = 0
+    prev: u64 = 0
+    leg: Option<Leg> = .None
+}
+
+struct Journey {
+    from: u64
+    to: u64
+    start: u64
+    end: u64
+    rides: u64
+    walk: u64
+    legs: Vec<Leg>
+}
+
+fn reconstruct(traces: Vec<Trace>, index: u64) -> Journey {
+    let finish = traces[index]
+    let legs: Vec<Leg> = []
+    let step = finish.clone()
+    while step.leg is .Some(leg) {
+        legs.push(leg.clone())
+        step = traces[step.prev].clone()
+    }
+    legs.reverse()
+    let start = if legs.len() == 0 { finish.at } else { legs[0].start }
+    Journey { from: step.stop, to: finish.stop, start, end: finish.at, rides: finish.rides, walk: finish.walk, legs: move legs }
+}
+
+fn describe_leg(feed: Feed, leg: Leg) -> str {
+    let a = feed.places.stops[leg.from]
+    let b = feed.places.stops[leg.to]
+    let line = "${civil(leg.start)} -> ${civil(leg.end)}  "
+    if leg.ride is .Some(ride) {
+        let trip = feed.catalog.trips[ride.trip]
+        let route = feed.catalog.routes[trip.route]
+        line.push("${route.mode} ${route.label} [${trip.id}]")
+        if ride.day != leg.start / DAY { line.push(" service ${date_name(ride.day)}") }
+        if ride.estimated { line.push(" ~estimated") }
+    } else if leg.paths.len() == 0 {
+        line.push("transfer")
+    } else {
+        line.push("walk")
+        for index in leg.paths {
+            let path = feed.places.paths[index]
+            line.push(" [${path.id} ${path_mode(path.mode)}]")
+        }
+    }
+    line.push("  ${a.id} (${a.name}) -> ${b.id} (${b.name})")
+    line
+}
+
+fn show_journey(feed: Feed, journey: Journey) -> str {
+    let a = feed.places.stops[journey.from].id
+    let b = feed.places.stops[journey.to].id
+    let result = "$a -> $b  ${civil(journey.start)} to ${civil(journey.end)}"
+    let rides = if journey.rides == 1 { "1 ride" } else { "${journey.rides} rides" }
+    result.push("  $rides  ${journey.walk}s walking")
+    let at = journey.start
+    for leg in journey.legs {
+        if leg.start > at { result.push("\n  wait ${leg.start - at}s at ${feed.places.stops[leg.from].id}") }
+        result.push("\n  ${describe_leg(feed, leg)}")
+        at = leg.end
+    }
+    result
+}
