@@ -1,0 +1,22 @@
+namespace nightjar
+
+test "service day numbers span exactly four digit years" {
+    assert service_day("00010101")? == 0
+    assert service_day("99991231")? == 3652058
+    for value in ["00010101", "04000229", "19000301", "20000229", "20261231", "99991231"] {
+        assert date_name(service_day(value)?) == value
+    }
+}
+
+test "only real Gregorian dates resolve" {
+    for value in ["", "00000101", "2026-03-01", "20260020", "20261310", "20261200", "20260431", "19000229", "20260229", "2024xx01"] {
+        assert (try service_day(value)) is .Err
+    }
+}
+
+test "service spillovers cross months, years and weekdays" {
+    assert when("19700101", "0:00:00")? == "Thu 19700101 00:00:00"
+    assert when("20000228", "24:10:32")? == "Tue 20000229 00:10:32"
+    assert when("20261231", "47:59:59")? == "Fri 20270101 23:59:59"
+    assert (try when("99991231", "24:00:00")) is .Err
+}
