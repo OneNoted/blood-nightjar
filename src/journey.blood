@@ -37,6 +37,21 @@ struct Journey {
     legs: Vec<Leg>
 }
 
+fn align_end_walks(mut legs: Vec<Leg>) {
+    if legs.len() < 2 { return }
+    if legs[0].ride is .None {
+        let duration = legs[0].end - legs[0].start
+        legs[0].end = legs[1].start
+        legs[0].start = legs[0].end - duration
+    }
+    let last = legs.len() - 1
+    if legs[last].ride is .None {
+        let duration = legs[last].end - legs[last].start
+        legs[last].start = legs[last - 1].end
+        legs[last].end = legs[last].start + duration
+    }
+}
+
 fn reconstruct(traces: Vec<Trace>, index: u64, reverse: bool) -> Journey {
     let finish = traces[index]
     let legs: Vec<Leg> = []
@@ -49,6 +64,7 @@ fn reconstruct(traces: Vec<Trace>, index: u64, reverse: bool) -> Journey {
     if legs.len() == 0 {
         return Journey { from: finish.stop, to: finish.stop, start: finish.at, end: finish.at, rides: 0, walk: 0, legs: [] }
     }
+    align_end_walks(mut legs)
     let first = legs[0]
     let last = legs[legs.len() - 1]
     Journey { from: first.from, to: last.to, start: first.start, end: last.end, rides: finish.rides, walk: finish.walk, legs: move legs }
