@@ -43,6 +43,17 @@ def main():
     assert change == {"entity_id": "signal-delay", "departure_delay_seconds": 60, "arrival_delay_seconds": 180}
     assert "[F0900]" not in run("board", "PIER", "20261221", "08:40", 1, "--updates", changes)
     rejected("missing file", "board", fixture, "PIER", "20261221", "08:40", "--updates")
+    impact_args = ("impact", "RID", "PARK", "20261221", "07:56", "--updates", changes, "--json")
+    impact = json.loads(run(*impact_args))
+    assert impact["revised"] == updated and impact["scheduled"]["snapshot_timestamp"] is None
+    assert impact["outcome"] == "comparable"
+    assert impact["change"] == {"arrival_seconds": 5100, "departure_seconds": 60, "rides": 0,
+                                "walk_seconds": 0, "path_changed": True}
+    lost = json.loads(run(*impact_args, "--hours", 2))
+    assert lost["change"] is None and lost["outcome"] == "lost"
+    assert "First choice  departure" in run("impact", "RID", "DR", "20261221", "08:40",
+                                              "--updates", changes, "--arrive-by")
+    rejected("impact requires", "impact", fixture, "RID", "PARK", "20261221", "07:56")
     lift = "examples/updates/lift.csv"
     storm = "examples/updates/storm.csv"
     detour = run("plan", "RID", "PARK", "20261221", "07:56", "--step-free", "--scenario", lift)

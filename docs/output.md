@@ -63,3 +63,23 @@ is null.
 
 The `closures` array lists each active scenario row as `kind`, `id`
 and `reason` in file order. It is empty without a scenario.
+
+## Impact
+
+`impact` takes the same arguments as `plan` and requires at least one
+of `--updates` and `--scenario`. Its version 1 document embeds two plan
+documents under `scheduled` and `revised`. Both use the same time window,
+rider preferences and ranking. The scheduled plan ignores both files.
+
+When both plans have a journey the `outcome` is `comparable`. The
+`change` object compares only their first choices, even if additional
+alternatives were requested. Negative `departure_seconds` means leaving
+earlier, including in an arrive-by query. The same revised-minus-scheduled
+convention applies to `arrival_seconds`, `walk_seconds` and `rides`.
+`path_changed` tests the exact scheduled runs, boarding and alighting
+calls, stops and pathways. A delay on the same run alone leaves it false.
+
+Otherwise `change` is null. The `outcome` is `lost` if only the scheduled
+query found a journey, `gained` if only the revised query did, or
+`unavailable` when neither one did. All three are relative to the given
+time window and constraints.

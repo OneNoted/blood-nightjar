@@ -110,9 +110,19 @@ on the original 07:56 query. The accessible route now starts on bus 6 and
 gets to Lantern Park at 09:26. The [scenario format](docs/updates.md#closures)
 can also close a stop, a trip or an entire route.
 
+Use `impact` with the same options to compare both timetables.
+
+```sh
+mise run run -- impact examples/bracken RID PARK 20261221 07:56 --updates examples/updates/channel.json
+```
+
+The train is three minutes late at the dock. The resulting arrival
+at the park is 85 minutes later. Try `--hours 2` to see the connection
+disappear from the shorter search window.
+
 ## Machine-readable results
 
-Add `--json` to `plan` or `board` for one versioned document on stdout.
+Add `--json` to `plan`, `board` or `impact` for one versioned document on stdout.
 Local timestamps include the calendar date. Each vehicle run also has
 its service date and extended first-stop time. See the [output fields](docs/output.md).
 
