@@ -144,5 +144,6 @@ To reproduce a single static case, pass its seed to
 
 ## Releases
 
+- [0.3.0 · Service updates, closures and journey impact](docs/releases/v0.3.0.md)
 - [0.2.0 · Arrive by, rider preferences and alternatives](docs/releases/v0.2.0.md)
 - [0.1.0 · Timetables and earliest arrival](docs/releases/v0.1.0.md)
