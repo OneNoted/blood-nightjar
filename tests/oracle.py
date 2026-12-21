@@ -1,0 +1,231 @@
+import argparse
+import csv
+import heapq
+import itertools
+import random
+import re
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import NamedTuple
+
+ROOT = Path(__file__).resolve().parents[1]
+MIDNIGHT = datetime(2026, 12, 25)
+DAY = 86400
+INF = 10**12
+
+
+class Event(NamedTuple):
+    stop: int
+    time: int
+
+
+@dataclass
+class Graph:
+    size: int
+    paths: list[tuple[int, int, int]]
+    rules: dict[tuple[int, int], int | None]
+    rides: list[tuple[Event, Event, str]]
+
+    def distances(self):
+        cost = [[INF] * self.size for _ in range(self.size)]
+        for node in range(self.size):
+            cost[node][node] = 0
+        for a, b, seconds in self.paths:
+            cost[a][b] = min(cost[a][b], seconds)
+        for k, i, j in itertools.product(range(self.size), repeat=3):
+            cost[i][j] = min(cost[i][j], cost[i][k] + cost[k][j])
+        return cost
+
+    def earliest(self, src, dst, start):
+        walk = self.distances()
+        best = start + walk[src][dst]
+        heap = [(start, src, True)]
+        settled = set()
+        while heap:
+            time, stop, initial = heapq.heappop(heap)
+            if (time, stop, initial) in settled or time >= best:
+                continue
+            settled.add((time, stop, initial))
+            best = min(best, time + walk[stop][dst])
+            for board, alight, _ in self.rides:
+                crossing = walk[stop][board.stop]
+                if not initial and (stop, board.stop) in self.rules:
+                    minimum = self.rules[stop, board.stop]
+                    if minimum is None:
+                        continue
+                    crossing = minimum if crossing == INF else max(crossing, minimum)
+                if time + crossing <= board.time:
+                    heapq.heappush(heap, (alight.time, alight.stop, False))
+        return best if best <= start + DAY else None
+
+
+def date(day):
+    return (MIDNIGHT + timedelta(days=day)).strftime("%Y%m%d")
+
+
+def clock(seconds):
+    return f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}"
+
+
+def seconds(stamp):
+    return int((datetime.strptime(stamp, "%Y%m%d %H:%M:%S") - MIDNIGHT).total_seconds())
+
+
+def write_table(folder, name, columns, rows):
+    with (folder / f"{name}.txt").open("w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow(columns.split())
+        writer.writerows(rows)
+
+
+def build_case(folder, seed):
+    rng = random.Random(seed)
+    size = rng.randint(3, 7)
+    src, dst = rng.sample(range(size), 2)
+    start = rng.choice([240, 8 * 3600, DAY - 600]) + rng.randrange(60)
+    pairs = list(itertools.permutations(range(size), 2))
+    paths = [(a, b, rng.choice([0, 60, 120, 420])) for a, b in rng.sample(pairs, rng.randrange(size))]
+    rules = {
+        pair: rng.choice([None, 0, 30, 180])
+        for pair in rng.sample(list(itertools.product(range(size), repeat=2)), rng.randrange(2 * size))
+    }
+    write_table(folder, "stops", "stop_id stop_name", [(i, f'Stop "{i}", Bay') for i in range(size)])
+    write_table(folder, "routes", "route_id route_type route_short_name", [("r", 2, "R")])
+    write_table(folder, "calendar_dates", "service_id date exception_type", [(d, date(d), 1) for d in (-1, 0, 1)])
+    write_table(folder, "pathways", "pathway_id from_stop_id to_stop_id pathway_mode is_bidirectional traversal_time",
+                [(f"p{i}", a, b, 1, 0, w) for i, (a, b, w) in enumerate(paths)])
+    write_table(folder, "transfers", "from_stop_id to_stop_id transfer_type min_transfer_time",
+                [(a, b, 3 if m is None else 2, m) for (a, b), m in rules.items()])
+    rides, trips, calls, bands = [], [], [], []
+    for t in range(rng.randint(5, 14)):
+        trip = f"T{t}"
+        base = start + rng.randrange(-8, 24) * 60
+        day = base // DAY
+        if 0 <= base % DAY < 1200 and day >= 0 and rng.random() < 0.6:
+            day -= 1
+        trips.append((trip, "r", day))
+        repeat = rng.choice([1, 1, 1, 2, 4])
+        step = rng.choice([60, 120, 300, 600])
+        anchor = base - day * DAY
+        if repeat > 1:
+            bands.append((trip, clock(anchor), clock(anchor + step * (repeat - 1) + 1), step, rng.randrange(2)))
+            anchor = 0
+        onboard = []
+        previous = None
+        elapsed = 0
+        for i in range(rng.randint(2, 6)):
+            stop = rng.choice([s for s in range(size) if s != previous])
+            previous = stop
+            arrival = elapsed
+            elapsed += rng.choice([0, 0, 30, 60]) if i else 0
+            pickup = rng.random() < 0.8
+            dropoff = rng.random() < 0.8
+            calls.append((trip, stop, i * 10, clock(anchor + arrival), clock(anchor + elapsed),
+                          int(not pickup), int(not dropoff)))
+            if dropoff:
+                for origin, departure in onboard:
+                    for run in range(repeat):
+                        at = base + run * step
+                        rides.append((Event(origin, at + departure), Event(stop, at + arrival), trip))
+            if pickup:
+                onboard.append((stop, elapsed))
+            elapsed += rng.choice([0, 60, 120, 300, 600])
+    rng.shuffle(calls)
+    write_table(folder, "trips", "trip_id route_id service_id", trips)
+    write_table(folder, "frequencies", "trip_id start_time end_time headway_secs exact_times", bands)
+    write_table(folder, "stop_times", "trip_id stop_id stop_sequence arrival_time departure_time pickup_type drop_off_type", calls)
+    return Graph(size, paths, rules, rides), src, dst, start
+
+
+def run_cli(binary, *args):
+    command = [binary, "run", "--", *map(str, args)]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=10)
+    if result.returncode or result.stderr:
+        raise AssertionError(f"Failed {args}: {result.stderr}\n{result.stdout}")
+    return result.stdout.strip()
+
+
+def check_result(text, graph, src, dst, start):
+    if text.startswith("No journey"):
+        return None
+    summary, *details = text.splitlines()
+    stamp = r"(\d{8} \d{2}:\d{2}:\d{2})"
+    match = re.fullmatch(rf"{src} -> {dst}  {stamp} to {stamp}  (\d+) rides?  (\d+)s walking", summary)
+    if not match:
+        raise AssertionError(summary)
+    begin, end, rides, walk = match.groups()
+    cursor, location = start, src
+    n_rides = walked = 0
+    alighted = None
+    first = True
+    for line in details:
+        if line.startswith("  wait "):
+            continue
+        leg = re.match(rf"  {stamp} -> {stamp}  (.*?)  (\d+) \(.*\) -> (\d+) \(.*\)$", line)
+        if not leg:
+            raise AssertionError(line)
+        departure, arrival, mode, a, b = leg.groups()
+        a, b = int(a), int(b)
+        departure, arrival = seconds(departure), seconds(arrival)
+        assert a == location and cursor <= departure <= arrival
+        if first:
+            assert departure == seconds(begin)
+            first = False
+        if trip := re.search(r"\[(T\d+)\]", mode):
+            assert (Event(a, departure), Event(b, arrival), trip[1]) in graph.rides
+            if alighted:
+                minimum = graph.rules.get((alighted.stop, a), 0)
+                assert minimum is not None and departure >= alighted.time + minimum
+            alighted = Event(b, arrival)
+            n_rides += 1
+        elif mode == "transfer":
+            assert alighted and graph.rules[a, b] == arrival - departure
+            walked += arrival - departure
+        else:
+            at = a
+            cost = 0
+            for index in re.findall(r"\[p(\d+) walk\]", mode):
+                origin, target, delay = graph.paths[int(index)]
+                assert origin == at
+                at = target
+                cost += delay
+            assert (at, cost) == (b, arrival - departure)
+            walked += cost
+        cursor, location = arrival, b
+    assert (location, cursor) == (dst, seconds(end))
+    assert (n_rides, walked) == (int(rides), int(walk))
+    return cursor
+
+
+def exercise(binary, folder, seed):
+    graph, src, dst, start = build_case(folder, seed)
+    expected = graph.earliest(src, dst, start)
+    text = run_cli(binary, "plan", folder, src, dst, date(0), clock(start))
+    try:
+        actual = check_result(text, graph, src, dst, start)
+        if actual != expected:
+            raise AssertionError(f"expected {expected}, got {actual}")
+    except AssertionError as error:
+        raise AssertionError(f"case {seed}, {src} to {dst} at {clock(start)}: {error}\n{text}") from error
+    return expected is not None
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Cross-check the planner against a small time-expanded graph")
+    parser.add_argument("--seed", type=int, default=907)
+    parser.add_argument("--cases", type=int, default=100)
+    args = parser.parse_args()
+    if args.cases < 1:
+        parser.error("--cases must be positive")
+    binary = subprocess.check_output(["mise", "which", "transfusion"], cwd=ROOT, text=True).strip()
+    (ROOT / "build").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
+        found = sum(exercise(binary, Path(tmp), args.seed + i) for i in range(args.cases))
+    print(f"{args.cases} time-expanded cases passed ({found} reachable, {args.cases - found} unreachable)")
+
+
+if __name__ == "__main__":
+    main()

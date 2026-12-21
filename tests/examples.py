@@ -1,0 +1,57 @@
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from oracle import ROOT, run_cli
+
+
+def main():
+    binary = subprocess.check_output(["mise", "which", "transfusion"], cwd=ROOT, text=True).strip()
+    fixture = "examples/bracken"
+
+    def run(command, *args):
+        return run_cli(binary, command, fixture, *args)
+
+    def rejected(expected, *args):
+        result = subprocess.run([binary, "run", "--", *map(str, args)], cwd=ROOT, text=True,
+                                capture_output=True, timeout=10)
+        assert result.returncode == 2, result
+        assert result.stdout == "" and expected in result.stderr, result
+
+    assert "26 trips, 74 calls" in run("validate")
+    assert "MARKET  added" in run("services", "20261225")
+    assert "RIDGE  rail  6" in run("routes", "20261221")
+    assert "PIER  Bracken Ferry, Pier 3" in run("stops", "303")
+    assert "08:06:00  08:06:00  MIL  Mill Lane  ~estimated" in run("trip", "R0800")
+    assert "240s" in run("walk", "DR", "PIER")
+    assert "[DL]" in run("walk", "DR", "PIER", "--step-free")
+    assert "270s minimum  240s walking" in run("changes", "PIER")
+    assert "service 20261225" in run("board", "PIER", "20261226", "00:01", 1)
+    assert "~estimated" in run("board", "ART", "20261221", "12:04", 1)
+    daytime = run("plan", "RID", "PARK", "20261221", "07:56")
+    assert "08:58:00  3 rides  240s walking" in daytime
+    assert all(f"[{trip}]" in daytime for trip in ("R0800", "F0833", "L0850"))
+    overnight = run("plan", "RID", "PARK", "20261225", "23:40")
+    assert "20261226 00:48:00" in overnight and "[F2420] service 20261225" in overnight
+    assert "No journey" in run("plan", "RID", "ISL", "20300101", "06:00")
+    rejected("unknown stop_id", "plan", fixture, "nonexistent", "ISL", "20261221", "08:00")
+    rejected("invalid date", "services", fixture, "20260229")
+    rejected("limit", "board", fixture, "PIER", "20261225", "08:00", 0)
+    rejected("usage", "plan", fixture)
+    (ROOT / "build").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
+        folder = Path(tmp) / "feed"
+        shutil.copytree(ROOT / fixture, folder)
+        times = folder / "stop_times.txt"
+        times.write_text(times.read_text().replace(",RID,10,", ",XX,10,", 1))
+        rejected("stop_times.txt:2: unknown stop_id 'XX'", "validate", folder)
+        times.write_bytes(b"bad \xff")
+        rejected("as UTF-8", "validate", folder)
+        times.unlink()
+        rejected("stop_times.txt", "validate", folder)
+    print("Bracken journeys, boards and invalid input diagnostics passed")
+
+
+if __name__ == "__main__":
+    main()
