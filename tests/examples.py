@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -10,6 +11,9 @@ from oracle import ROOT, run_cli
 def main():
     binary = subprocess.check_output(["mise", "which", "transfusion"], cwd=ROOT, text=True).strip()
     fixture = "examples/bracken"
+    manifest = (ROOT / "package.blood").read_text()
+    version = re.search(r'version: "([^"]+)"', manifest)[1]
+    assert run_cli(binary, "--version") == f"nightjar {version}"
 
     def run(command, *args):
         return run_cli(binary, command, fixture, *args)

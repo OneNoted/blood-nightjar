@@ -1,5 +1,7 @@
 namespace nightjar
 
+const VERSION: str = "0.2.0"
+
 fn usage() -> str {
     let help = "nightjar plan DIR FROM TO YYYYMMDD HH:MM[:SS] [--arrive-by] [--hours N]"
     help.push("\n  [--max-rides N] [--min-change SECONDS] [--step-free] [--bike] [--scheduled-only]")
@@ -15,6 +17,7 @@ fn usage() -> str {
     help.push("\nnightjar trip DIR TRIP_ID")
     help.push("\nnightjar clock HH:MM")
     help.push("\nnightjar when YYYYMMDD H:MM:SS")
+    help.push("\nnightjar --version")
     help
 }
 
@@ -63,6 +66,7 @@ fn board_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } 
 
 fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words.len() == 0 || (words.len() == 1 && words[0] == "--help") { return usage() }
+    if words[0] == "--version" && words.len() == 1 { return "nightjar $VERSION" }
     if words[0] == "plan" && words.len() >= 6 { return plan_command(words)? }
     if words[0] == "clock" && words.len() == 2 {
         let time = minutes(words[1])?

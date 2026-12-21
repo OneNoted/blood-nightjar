@@ -112,4 +112,7 @@ compares 100 generated networks with an independent time-expanded
 reference. To reproduce a single random case, pass its seed to
 `python3 tests/oracle.py --seed 907 --cases 1`.
 
-[Release notes](docs/releases/v0.1.0.md)
+## Releases
+
+- [0.2.0 · Arrive by, rider preferences and alternatives](docs/releases/v0.2.0.md)
+- [0.1.0 · Timetables and earliest arrival](docs/releases/v0.1.0.md)
