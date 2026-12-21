@@ -1,0 +1,18 @@
+namespace nightjar
+
+test "midnight belongs to the current service day" {
+    assert minutes("00:00")? == 0
+    assert clock(0) == "00:00"
+}
+
+test "a train after midnight can keep yesterday's service date" {
+    assert minutes("25:07")? == 1507
+    assert clock(2879) == "47:59"
+}
+
+test "service times reject bad delimiters and out of range fields" {
+    for value in ["00:60", "48:00", "12-45", "8:09", "1a:15", "01:0 ", "12:03:00"] {
+        let result = try minutes(value)
+        assert result is .Err
+    }
+}

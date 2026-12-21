@@ -1,0 +1,23 @@
+namespace nightjar
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio } {
+        let command = std.sys.Env.arg(0) ?? "--help"
+        if command == "--help" {
+            std.sys.Stdio.println("nightjar clock HH:MM")
+            return 0u8
+        }
+        let input = std.sys.Env.arg(1) ?? ""
+        if command != "clock" || input == "" || std.sys.Env.arg(2) is .Some { .. } {
+            std.sys.Stdio.eprintln("usage: nightjar clock HH:MM")
+            return 2u8
+        }
+        try {
+            let time = minutes(input)?
+            std.sys.Stdio.println("${clock(time)} is $time minutes after service midnight")
+            0u8
+        } catch {
+            Invalid { why } => { std.sys.Stdio.eprintln("nightjar: $why"); 2u8 },
+        }
+    }
+}

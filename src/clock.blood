@@ -1,0 +1,32 @@
+namespace nightjar
+
+struct Invalid { why: str }
+
+fn pair(text: str, offset: u64) -> u64 fails { Invalid } {
+    let a = text.byte(offset)
+    let b = text.byte(offset + 1)
+    if !std.text.is_ascii_digit(a) || !std.text.is_ascii_digit(b) {
+        fail Invalid { why: "expected digits in $text" }
+    }
+    ((a - '0') as u64) * 10 + ((b - '0') as u64)
+}
+
+fn minutes(text: str) -> u64 fails { Invalid } {
+    if text.len() != 5 || text.byte(2) != ':' {
+        fail Invalid { why: "expected HH:MM, got $text" }
+    }
+    let hour = pair(text, 0)?
+    let minute = pair(text, 3)?
+    if hour >= 48 || minute >= 60 {
+        fail Invalid { why: "service time outside 00:00 to 47:59: $text" }
+    }
+    hour * 60 + minute
+}
+
+fn pad(value: u64) -> str {
+    if value < 10 { "0$value" } else { "$value" }
+}
+
+fn clock(time: u64) -> str {
+    "${pad(time / 60)}:${pad(time % 60)}"
+}
