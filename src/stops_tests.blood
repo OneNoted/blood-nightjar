@@ -1,0 +1,30 @@
+namespace nightjar
+
+fn test_places(rows: str) -> Places fails { Invalid } {
+    let table = open_table("stops.txt", "stop_id,stop_name,location_type,parent_station,wheelchair_boarding,stop_lat,stop_lon,stop_code\n$rows", [])?
+    parse_places(mut table)?
+}
+
+test "platforms may precede the station and override its access status" {
+    let places = test_places("P,Ås East,,S,,1.5,-12.1,0102\nQ,West,0,S,2,,,\nS,Exchange,1,,1,,,\nN,,4,P,,,,")?
+    assert places.stops[2].platforms.len() == 2
+    assert boarding_access(places, 0) == 1
+    assert boarding_access(places, 1) == 2
+    assert boarding_access(places, 3) == 1
+    assert list_stops(places, "åS") == "P  Ås East  stop  code 0102  at S  wheelchair yes"
+    assert list_stops(places, "0102") == list_stops(places, "east")
+    assert list_stops(places, "nothing") == "No matching stops"
+}
+
+test "coordinates must form a complete finite geographic pair" {
+    for point in ["91,0", "-90.01,0", "0,181", "0,", ",0", "x,4", "0,NaN", "1e9999,0"] {
+        assert (try test_places("P,Quay,0,,,$point,")) is .Err
+    }
+    assert test_places("P,Quay,0,,,-90,180,")?.stops[0].point is .Some { .. }
+}
+
+test "invalid station hierarchies and duplicate IDs cannot leak into lookups" {
+    for rows in ["P,Q,0,S,,,,", "P,Q,0,P,,,,", "P,Q,2,,,,,", "P,Q,1,P,,,,", "P,Q,5,,,,,", "P,Q,,,,,,\nP,R,,,,,,"] {
+        assert (try test_places(rows)) is .Err
+    }
+}

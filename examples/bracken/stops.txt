@@ -1,0 +1,15 @@
+stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station,wheelchair_boarding
+RID,101,Ridge Gardens,54.8312,-2.3230,0,,1
+MIL,102,Mill Lane,54.8234,-2.3085,0,,1
+JCT,,Bracken Junction,54.8180,-2.2930,1,,1
+JR,210,Bracken Junction Rail,54.8180,-2.2928,0,JCT,
+JB,220,Bracken Junction Bus,54.8172,-2.2935,0,JCT,1
+OLD,230,Old Steps,54.8112,-2.2819,0,,2
+DOC,,Dock Exchange,54.8045,-2.2756,1,,1
+DB,301,Dock Street,54.8054,-2.2774,0,DOC,
+DR,302,Dock Rail,54.8049,-2.2754,0,DOC,
+PIER,303,"Bracken Ferry, Pier 3",54.8038,-2.2741,0,DOC,1
+ISL,401,Glass Island,54.7835,-2.2316,0,,1
+PARK,402,Lantern Park,54.7791,-2.2208,0,,1
+ART,504,Arcade Theatre,54.8213,-2.2570,0,,0
+HOS,505,North Hospital,54.8307,-2.2699,0,,1
