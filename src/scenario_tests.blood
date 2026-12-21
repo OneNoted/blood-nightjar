@@ -1,0 +1,49 @@
+namespace nightjar
+
+fn close_for_test(feed: Feed, rows: str) -> Feed fails { Invalid } {
+    let table = open_table("closures", "kind,id,reason\n$rows", [])?
+    apply_scenario(feed, mut table)?
+}
+
+test "closing a station removes boarding and through walks but leaves trains in motion" {
+    let base = interchange_feed("B,C,2,60")?
+    let closed = close_for_test(base, "stop,S,Concourse work")?
+    assert require_journey(closed, "A", "D", morning()?)?.rides == 1
+    assert require_journey(base, "A", "D", morning()?)?.rides == 2
+    assert plan(closed, "G", "C", Query { span: morning()? })? is .None
+    assert departures(closed, [2], morning()?, 5, Rider {}).len() == 0
+    let pass = close_for_test(update_feed()?, "stop,B,Platform work")?
+    assert require_journey(pass, "A", "C", morning()?)?.rides == 1
+}
+
+test "closed links never turn a minimum transfer into a shortcut" {
+    let feed = close_for_test(interchange_feed("B,C,2,60")?, "pathway,P,Bridge replacement")?
+    for reverse in [true, false] {
+        let trip = plan(feed, "A", "D", Query { span: morning()?, reverse })? ?? fail Invalid { why: "direct bus lost" }
+        assert trip.rides == 1 && trip.walk == 0
+    }
+    assert !show_changes(feed.places, "B", false)?.contains("B -> C")
+    assert snapshot_heading(feed).contains("Bridge replacement")
+}
+
+test "suspensions coexist with prediction data and take priority over a revised trip" {
+    let feed = update_feed()?
+    feed.snapshot = forecast(feed, ",\"delay\":90")?
+    for kind in ["trip,T", "route,R"] {
+        let stopped = close_for_test(feed, "$kind,Maintenance")?
+        assert departures(stopped, [0], morning()?, 1, Rider {}).len() == 0
+        assert plan(stopped, "A", "C", Query { span: morning()? })? is .None
+        assert stopped.snapshot.revisions.len() == 1
+    }
+    assert departures(feed, [0], morning()?, 1, Rider {}).len() == 1
+}
+
+test "unsupported or conflicting closures cannot partly apply" {
+    let feed = interchange_feed("")?
+    for input in ["", "route,R,Works\nroute,R,Again", "stop,N,Lost", "trip,Lost,Unknown", "line,B,Unknown", "pathway,U,Lost", "trip,T,"] {
+        assert (try close_for_test(feed, input)) is .Err
+    }
+    let dated = open_table("closures", "kind,id,reason,day\ntrip,T,Works,Monday", [])?
+    assert (try apply_scenario(feed, mut dated)) is .Err
+    assert feed.scenario.notices.len() == 0
+}

@@ -72,9 +72,13 @@ fn crossings(places: Places, source: u64, reverse: bool, step_free: bool) -> Vec
         }
         links.push(move crossing)
     }
-    if !step_free {
+    if !step_free && rules.len() > 0 && !closed_stop(places, source) {
+        let baseline = WalkTree { reverse }
+        if places.closed.stops.len() > 0 || places.closed.paths.len() > 0 {
+            baseline = original_walks(places, source, reverse)
+        }
         for target in rules.keys() {
-            if tree.reached.contains(target) { continue }
+            if tree.reached.contains(target) || baseline.reached.contains(target) || closed_stop(places, target) { continue }
             let rule = rules.get(target) ?? continue
             if rule.kind == 2 {
                 links.push(Crossing { stop: target, walk: rule.seconds, change: .Some(rule.seconds), transfer_only: true })

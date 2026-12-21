@@ -20,6 +20,8 @@ struct Stop {
 struct Places {
     stops: Vec<Stop> = []
     paths: Vec<Pathway> = []
+    path_ids: Map<str, bool> = Map.new()
+    closed: Closures = Closures {}
     index: Map<str, u64> = Map.new()
 }
 

@@ -30,11 +30,15 @@ class Graph:
     rules: dict[tuple[int, int], int | None]
     rides: list[tuple[Event, Event, str]]
 
+    blocked: frozenset[int] = frozenset()
+
     def distances(self):
         cost = [[INF] * self.size for _ in range(self.size)]
         for node in range(self.size):
             cost[node][node] = 0
-        for a, b, seconds in self.paths:
+        for i, (a, b, seconds) in enumerate(self.paths):
+            if i in self.blocked:
+                continue
             cost[a][b] = min(cost[a][b], seconds)
         for k, i, j in itertools.product(range(self.size), repeat=3):
             cost[i][j] = min(cost[i][j], cost[i][k] + cost[k][j])
@@ -46,6 +50,7 @@ class Graph:
             [(b, a, cost) for a, b, cost in self.paths],
             {(b, a): minimum for (a, b), minimum in self.rules.items()},
             [(Event(b.stop, -b.time), Event(a.stop, -a.time), trip) for a, b, trip in self.rides],
+            self.blocked,
         )
 
     def outcomes(self, src, dst, start):
@@ -123,6 +128,31 @@ def disruptions(rng, entities, trip, day, first, repeat, step, stops):
     return runs
 
 
+def apply_closures(folder, graph, trips, seed, src, dst):
+    rng = random.Random(seed ^ 0x184)
+    trip = rng.choice(trips)[0]
+    rows = [("trip", trip, "Vehicle failure")]
+    stop = None
+    blocked = set()
+    if rng.randrange(2):
+        stop = rng.choice([node for node in range(graph.size) if node not in (src, dst)])
+        rows.append(("stop", stop, "Platform works"))
+        blocked.update(i for i, (a, b, _) in enumerate(graph.paths) if stop in (a, b))
+    if graph.paths:
+        path = rng.randrange(len(graph.paths))
+        rows.append(("pathway", f"p{path}", "Closed gate"))
+        blocked.add(path)
+    write_table(folder, "closures", "kind id reason", rows)
+    before = graph.distances()
+    graph.blocked = frozenset(blocked)
+    after = graph.distances()
+    graph.rides = [(a, b, t) for a, b, t in graph.rides if t != trip and stop not in (a.stop, b.stop)]
+    for a, b in graph.rules:
+        if before[a][b] < INF and after[a][b] == INF:
+            graph.rules[a, b] = None
+    return [f"Closed {kind} {key}  {reason}" for kind, key, reason in rows]
+
+
 def build_case(folder, seed, updated):
     rng = random.Random(seed)
     size = rng.randint(3, 7)
@@ -189,7 +219,7 @@ def build_case(folder, seed, updated):
     if updated:
         message = {"header": {"gtfsRealtimeVersion": "2.0", "timestamp": "1000"}, "entity": entities}
         (folder / "updates.json").write_text(json.dumps(message))
-    return Graph(size, paths, rules, rides), src, dst, start
+    return Graph(size, paths, rules, rides), src, dst, start, trips
 
 
 def run_cli(binary, *args):
@@ -240,6 +270,7 @@ def check_result(text, graph, src, dst, start):
             at = a
             cost = 0
             for index in re.findall(r"\[p(\d+) walk\]", mode):
+                assert int(index) not in graph.blocked
                 origin, target, delay = graph.paths[int(index)]
                 assert origin == at
                 at = target
@@ -253,17 +284,21 @@ def check_result(text, graph, src, dst, start):
     return seconds(begin), cursor, n_rides, walked
 
 
-def exercise(binary, folder, seed, updated):
-    graph, src, dst, start = build_case(folder, seed, updated)
+def exercise(binary, folder, seed, updated, scenario):
+    graph, src, dst, start, trips = build_case(folder, seed, updated)
     changes = ["--updates", folder / "updates.json"] if updated else []
+    headings = ["Snapshot 1000"] if updated else []
+    if scenario:
+        changes.extend(["--scenario", folder / "closures.txt"])
+        headings.extend(apply_closures(folder, graph, trips, seed, src, dst))
     deadline = start + 1800 + seed % 27 * 60
     forward = graph.outcomes(src, dst, start)
     reverse = graph.reversed().outcomes(dst, src, -deadline)
     for at, flags, expected in [(start, [], forward), (deadline, ["--arrive-by"], reverse)]:
         text = run_cli(binary, "plan", folder, src, dst, date(at // DAY), clock(at % DAY), "--alternatives", 50, *flags, *changes)
-        if updated:
-            assert text.startswith("Snapshot 1000\n")
-            text = text.split("\n", 1)[1]
+        for expected_line in headings:
+            heading, text = text.split("\n", 1)
+            assert heading == expected_line
         try:
             actual = []
             for part in text.split("\n\n"):
@@ -283,13 +318,14 @@ def main():
     parser.add_argument("--seed", type=int, default=907)
     parser.add_argument("--cases", type=int, default=100)
     parser.add_argument("--updates", action="store_true", help="apply randomized per-run delays, cancellations and skipped stops")
+    parser.add_argument("--scenario", action="store_true", help="close a trip, a walkway and sometimes a platform")
     args = parser.parse_args()
     if args.cases < 1:
         parser.error("--cases must be positive")
     binary = subprocess.check_output(["mise", "which", "transfusion"], cwd=ROOT, text=True).strip()
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
-        found = sum(exercise(binary, Path(tmp), args.seed + i, args.updates) for i in range(args.cases))
+        found = sum(exercise(binary, Path(tmp), args.seed + i, args.updates, args.scenario) for i in range(args.cases))
     print(f"{args.cases * 2} time-expanded queries passed ({found} reachable, {args.cases * 2 - found} unreachable)")
 
 

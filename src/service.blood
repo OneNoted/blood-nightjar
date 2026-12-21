@@ -46,7 +46,7 @@ fn service_series(feed: Feed, span: Span) -> Vec<Series> {
         let base = day * DAY
         for i in 0..catalog.trips.len() {
             let trip = catalog.trips[i]
-            if !mask[trip.service] { continue }
+            if !mask[trip.service] || feed.scenario.routes.contains(trip.route) || feed.scenario.trips.contains(i) { continue }
             let departure = trip.calls[0].departure
             let duration = trip.calls[trip.calls.len() - 1].arrival - departure
             if trip.bands.len() == 0 {

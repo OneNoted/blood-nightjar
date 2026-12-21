@@ -21,6 +21,7 @@ fn allowed_trip(trip: Trip, series: Series, rider: Rider) -> bool {
 }
 
 fn allowed_call(places: Places, call: Call, rider: Rider) -> bool {
+    if closed_stop(places, call.stop) { return false }
     if rider.scheduled_only && call.estimated { return false }
     !rider.step_free || boarding_access(places, call.stop) == 1
 }

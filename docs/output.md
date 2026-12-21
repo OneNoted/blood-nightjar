@@ -60,3 +60,6 @@ timestamps show predictions. A revised run has an `update` object with
 `entity_id`, signed `departure_delay_seconds` and signed
 `arrival_delay_seconds` (null on boards). For unchanged runs, `update`
 is null.
+
+The `closures` array lists each active scenario row as `kind`, `id`
+and `reason` in file order. It is empty without a scenario.

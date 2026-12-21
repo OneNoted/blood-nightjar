@@ -18,4 +18,4 @@ run = "transfusion run --"
 
 [tasks.verify]
 depends = ["test"]
-run = ["python3 tests/examples.py", "python3 tests/oracle.py", "python3 tests/oracle.py --updates --seed 420 --cases 40"]
+run = ["python3 tests/examples.py", "python3 tests/oracle.py", "python3 tests/oracle.py --updates --seed 420 --cases 40", "python3 tests/oracle.py --updates --scenario --seed 633 --cases 30"]

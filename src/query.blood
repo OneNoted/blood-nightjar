@@ -4,7 +4,7 @@ struct Query {
     span: Span
     reverse: bool = false
     json: bool = false
-    updates: str = ""
+    files: Sources = Sources {}
     rider: Rider = Rider {}
     max_rides: u64 = 4294967295
     min_change: u64 = 0
@@ -48,8 +48,7 @@ fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
         if set_preference(mut query.rider, flag) { continue }
         if flag == "--json" { query.json = true; continue }
         if flag == "--arrive-by" { query.reverse = true; continue }
-        if flag == "--updates" {
-            query.updates = option_path(words, i, flag)?
+        if set_source(mut query.files, words, i, flag)? {
             i += 1
             continue
         }

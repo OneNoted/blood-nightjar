@@ -5,9 +5,10 @@ const VERSION: str = "0.2.0"
 fn usage() -> str {
     let help = "nightjar plan DIR FROM TO YYYYMMDD HH:MM[:SS] [--arrive-by] [--hours N]"
     help.push("\n  [--max-rides N] [--min-change SECONDS] [--step-free] [--bike] [--scheduled-only]")
-    help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS] [--json] [--updates FILE]")
+    help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS] [--json]")
+    help.push("\n  [--updates FILE] [--scenario FILE]")
     help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
-    help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json] [--updates FILE]")
+    help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json] [--updates FILE] [--scenario FILE]")
     help.push("\nnightjar walk DIR FROM TO [--step-free]")
     help.push("\nnightjar changes DIR STOP [--step-free]")
     help.push("\nnightjar validate DIR")
@@ -24,7 +25,7 @@ fn usage() -> str {
 
 fn plan_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let query = parse_query(words)?
-    let feed = operating_feed(words[1], query.updates)?
+    let feed = operating_feed(words[1], query.files)?
     let choices = journeys(feed, words[2], words[3], query)?
     if query.json { return std.json.encode(plan_document(feed, words[2], words[3], query, choices)) }
     if choices.len() == 0 {
@@ -49,7 +50,7 @@ fn board_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } 
     }
     let rider = Rider {}
     let json = false
-    let updates = ""
+    let files = Sources {}
     let seen: Map<str, bool> = Map.new()
     while i < words.len() {
         let flag = words[i]
@@ -57,14 +58,13 @@ fn board_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } 
         if seen.contains(flag) { fail Invalid { why: "duplicate option $flag" } }
         seen.insert(flag.clone(), true)
         if flag == "--json" { json = true; continue }
-        if flag == "--updates" {
-            updates = option_path(words, i, flag)?
+        if set_source(mut files, words, i, flag)? {
             i += 1
             continue
         }
         if !set_preference(mut rider, flag) { fail Invalid { why: "unknown board option '$flag'" } }
     }
-    let feed = operating_feed(words[1], updates)?
+    let feed = operating_feed(words[1], files)?
     let span = forward_span(at, DAY)
     let stops = platforms(feed.places, words[2])?
     let board = departures(feed, stops, span, limit, rider)

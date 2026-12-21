@@ -17,12 +17,11 @@ fn add_path(mut places: Places, path: Pathway) {
 
 fn parse_pathways(mut places: Places, mut table: Table) fails { Invalid } {
     require_columns(table, ["pathway_id", "from_stop_id", "to_stop_id", "pathway_mode", "is_bidirectional", "traversal_time"])?
-    let seen: Map<str, bool> = Map.new()
     loop {
         let row = next_row(mut table)? ?? break
         let id = field(row, "pathway_id")?
-        if seen.contains(id) { fail Invalid { why: "${row.source}: duplicate pathway_id $id" } }
-        seen.insert(id.clone(), true)
+        if places.path_ids.contains(id) { fail Invalid { why: "${row.source}: duplicate pathway_id $id" } }
+        places.path_ids.insert(id.clone(), true)
         let from = reference(row, "from_stop_id", places.index)?
         let to = reference(row, "to_stop_id", places.index)?
         if from == to || places.stops[from].kind == 1 || places.stops[to].kind == 1 {

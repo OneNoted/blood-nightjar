@@ -43,6 +43,14 @@ def main():
     assert change == {"entity_id": "signal-delay", "departure_delay_seconds": 60, "arrival_delay_seconds": 180}
     assert "[F0900]" not in run("board", "PIER", "20261221", "08:40", 1, "--updates", changes)
     rejected("missing file", "board", fixture, "PIER", "20261221", "08:40", "--updates")
+    lift = "examples/updates/lift.csv"
+    storm = "examples/updates/storm.csv"
+    detour = run("plan", "RID", "PARK", "20261221", "07:56", "--step-free", "--scenario", lift)
+    assert "[B0810]" in detour and "09:26:00" in detour and "lift out of service" in detour
+    board = json.loads(run("board", "PIER", "20261221", "08:40", "--updates", changes, "--scenario", storm, "--json"))
+    assert [row["id"] for row in board["closures"]] == ["CHANNEL", "OLD", "R0814"]
+    assert board["snapshot_timestamp"] == updated["snapshot_timestamp"] and not board["departures"]
+    rejected("duplicate option", "plan", fixture, "A", "B", "20261225", "07:00", "--scenario", storm, "--scenario", lift)
     daytime = run("plan", "RID", "PARK", "20261221", "07:56")
     assert "08:58:00  3 rides  240s walking" in daytime
     assert all(f"[{trip}]" in daytime for trip in ("R0800", "F0833", "L0850"))

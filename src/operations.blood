@@ -13,18 +13,30 @@ struct Prediction {
     arrival_delay_seconds: Option<i64> = .None
 }
 
-fn operating_feed(root: str, updates: str) -> Feed needs { std.sys.Fs } fails { Invalid } {
-    let feed = read_feed(root)?
-    if updates != "" {
-        let snapshot = read_snapshot(feed, updates)?
+fn operating_feed(root: str, files: Sources) -> Feed needs { std.sys.Fs } fails { Invalid } {
+    apply_sources(read_feed(root)?, files)?
+}
+
+fn apply_sources(base: Feed, files: Sources) -> Feed needs { std.sys.Fs } fails { Invalid } {
+    let feed = base.clone()
+    if files.updates != "" {
+        let snapshot = read_snapshot(feed, files.updates)?
         feed.snapshot = move snapshot
+    }
+    if files.scenario != "" {
+        let table = open_table(files.scenario, read_text(files.scenario)?, [])?
+        feed = apply_scenario(feed, mut table)?
     }
     feed
 }
 
 fn snapshot_heading(feed: Feed) -> str {
-    if feed.snapshot.timestamp is .Some(timestamp) { return "Snapshot $timestamp\n" }
-    ""
+    let text = ""
+    if feed.snapshot.timestamp is .Some(timestamp) { text.push("Snapshot $timestamp\n") }
+    for item in feed.scenario.notices {
+        text.push("Closed ${item.kind} ${item.id}  ${item.reason}\n")
+    }
+    text
 }
 
 fn include_series(mut result: Vec<Series>, snapshot: Snapshot, service: Series, duration: u64, span: Span) {

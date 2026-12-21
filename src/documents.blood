@@ -57,6 +57,7 @@ struct JourneyRecord {
 struct PlanDocument {
     version: u64 = 1
     snapshot_timestamp: Option<u64> = .None
+    closures: Vec<Incident> = []
     timezone: str
     from: str
     to: str
@@ -75,6 +76,7 @@ struct BoardRow {
 struct BoardDocument {
     version: u64 = 1
     snapshot_timestamp: Option<u64> = .None
+    closures: Vec<Incident> = []
     timezone: str
     stop_id: str
     earliest: str
@@ -148,7 +150,8 @@ fn journey_record(feed: Feed, journey: Journey) -> JourneyRecord {
 
 fn plan_document(feed: Feed, from: str, to: str, query: Query, journeys: Vec<Journey>) -> PlanDocument {
     let document = PlanDocument {
-        snapshot_timestamp: feed.snapshot.timestamp.clone(), timezone: feed.catalog.timezone.clone(), from: from.clone(), to: to.clone(), arrive_by: query.reverse,
+        snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
+        timezone: feed.catalog.timezone.clone(), from: from.clone(), to: to.clone(), arrive_by: query.reverse,
         earliest: local_time(query.span.lo), latest: local_time(query.span.hi),
     }
     for journey in journeys { document.journeys.push(journey_record(feed, journey)) }
@@ -157,7 +160,8 @@ fn plan_document(feed: Feed, from: str, to: str, query: Query, journeys: Vec<Jou
 
 fn board_document(feed: Feed, id: str, span: Span, board: Vec<Departure>) -> BoardDocument {
     let document = BoardDocument {
-        snapshot_timestamp: feed.snapshot.timestamp.clone(), timezone: feed.catalog.timezone.clone(), stop_id: id.clone(), earliest: local_time(span.lo), latest: local_time(span.hi),
+        snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
+        timezone: feed.catalog.timezone.clone(), stop_id: id.clone(), earliest: local_time(span.lo), latest: local_time(span.hi),
     }
     for row in board {
         let run = run_record(feed, row.run, row.call, .None, row.estimated)

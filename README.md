@@ -105,6 +105,11 @@ Lantern Park at 10:23. The file is read once per command. Check the
 snapshot timestamp before relying on predictions. See the [accepted
 TripUpdate profile](docs/updates.md).
 
+Try a lift outage with `--step-free --scenario examples/updates/lift.csv`
+on the original 07:56 query. The accessible route now starts on bus 6 and
+gets to Lantern Park at 09:26. The [scenario format](docs/updates.md#closures)
+can also close a stop, a trip or an entire route.
+
 ## Machine-readable results
 
 Add `--json` to `plan` or `board` for one versioned document on stdout.
@@ -122,8 +127,9 @@ The examples contain original fictional data.
 
 `mise run test` checks the package and runs the Blood suite.
 With Python 3.10 or later, `mise run verify` also exercises the CLI and
-compares 100 static networks and 40 with service changes against an
-independent time-expanded reference. To reproduce a single random case, pass its seed to
+compares 100 static networks, 40 with service updates and 30 with both
+updates and closures against an independent time-expanded reference.
+To reproduce a single static case, pass its seed to
 `python3 tests/oracle.py --seed 907 --cases 1`.
 
 ## Releases

@@ -42,6 +42,7 @@ fn walk_tree(places: Places, starts: Vec<u64>, reverse: bool, step_free: bool) -
     let tree = WalkTree { reverse }
     let heap: Vec<WalkStep> = []
     for stop in starts {
+        if closed_stop(places, stop) { continue }
         if !step_free || boarding_access(places, stop) == 1 {
             walk_push(mut heap, WalkStep { stop, seconds: 0 })
         }
@@ -56,7 +57,7 @@ fn walk_tree(places: Places, starts: Vec<u64>, reverse: bool, step_free: bool) -
         for index in edges {
             let path = places.paths[index]
             let stop = if reverse { path.from } else { path.to }
-            if tree.reached.contains(stop) { continue }
+            if tree.reached.contains(stop) || closed_stop(places, stop) || places.closed.paths.contains(path.id) { continue }
             if step_free && (path.mode == 2 || path.mode == 3 || path.mode == 4 || boarding_access(places, stop) != 1) { continue }
             walk_push(mut heap, WalkStep { stop, seconds: step.seconds + path.seconds, via: .Some(index) })
         }

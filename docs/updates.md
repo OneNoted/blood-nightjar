@@ -55,3 +55,30 @@ added trips, changed platforms and absolute arrival or departure
 timestamps are outside this profile. Use delay fields. Unknown keys
 and conflicting records are rejected. Vehicle labels and feed version
 metadata do not affect routing.
+
+## Closures
+
+```sh
+mise run run -- plan examples/bracken RID PARK 20261221 07:56 --scenario examples/updates/lift.csv --step-free
+mise run run -- board examples/bracken PIER 20261221 08:40 --scenario examples/updates/storm.csv
+```
+
+A local scenario CSV gives one closure per row in the three columns
+`kind,id,reason`. Use the original feed ID, and quote reasons containing
+commas. The scenario applies throughout the whole query across every
+service date. Use a TripUpdate cancellation for a particular run.
+You can supply both files. The snapshot is validated first and closures
+take precedence over predictions.
+
+- `route` suspends every trip on that route.
+- `trip` suspends the named trip, including all its frequency runs.
+- `stop` prevents walking through, boarding or alighting at this
+  location or any of its descendants. Vehicles can still pass through.
+- `pathway` removes the link in both directions. An existing minimum
+  transfer time cannot replace a closed link. If another route through
+  the station is open, it must satisfy the same minimum.
+
+Each reason appears in the output, including when no journey is
+available. Nightjar rejects an empty scenario, unknown IDs, duplicate
+closures and additional columns. The file models hypothetical closures
+locally and carries no information about when service resumes.
