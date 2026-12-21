@@ -5,9 +5,9 @@ const VERSION: str = "0.2.0"
 fn usage() -> str {
     let help = "nightjar plan DIR FROM TO YYYYMMDD HH:MM[:SS] [--arrive-by] [--hours N]"
     help.push("\n  [--max-rides N] [--min-change SECONDS] [--step-free] [--bike] [--scheduled-only]")
-    help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS] [--json]")
+    help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS] [--json] [--updates FILE]")
     help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
-    help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json]")
+    help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json] [--updates FILE]")
     help.push("\nnightjar walk DIR FROM TO [--step-free]")
     help.push("\nnightjar changes DIR STOP [--step-free]")
     help.push("\nnightjar validate DIR")
@@ -24,18 +24,18 @@ fn usage() -> str {
 
 fn plan_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let query = parse_query(words)?
-    let feed = read_feed(words[1])?
+    let feed = operating_feed(words[1], query.updates)?
     let choices = journeys(feed, words[2], words[3], query)?
     if query.json { return std.json.encode(plan_document(feed, words[2], words[3], query, choices)) }
     if choices.len() == 0 {
-        return "No journey from ${words[2]} to ${words[3]} within ${civil(query.span.lo)} to ${civil(query.span.hi)}"
+        return "${snapshot_heading(feed)}No journey from ${words[2]} to ${words[3]} within ${civil(query.span.lo)} to ${civil(query.span.hi)}"
     }
     let result = ""
     for choice in choices {
         if result != "" { result.push("\n\n") }
         result.push(show_journey(feed, choice))
     }
-    result
+    "${snapshot_heading(feed)}$result"
 }
 
 fn board_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
@@ -49,20 +49,27 @@ fn board_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } 
     }
     let rider = Rider {}
     let json = false
+    let updates = ""
     let seen: Map<str, bool> = Map.new()
-    for j in i..words.len() {
-        let flag = words[j]
+    while i < words.len() {
+        let flag = words[i]
+        i += 1
         if seen.contains(flag) { fail Invalid { why: "duplicate option $flag" } }
         seen.insert(flag.clone(), true)
         if flag == "--json" { json = true; continue }
+        if flag == "--updates" {
+            updates = option_path(words, i, flag)?
+            i += 1
+            continue
+        }
         if !set_preference(mut rider, flag) { fail Invalid { why: "unknown board option '$flag'" } }
     }
-    let feed = read_feed(words[1])?
+    let feed = operating_feed(words[1], updates)?
     let span = forward_span(at, DAY)
     let stops = platforms(feed.places, words[2])?
     let board = departures(feed, stops, span, limit, rider)
     if json { return std.json.encode(board_document(feed, words[2], span, board)) }
-    show_board(feed, words[2], span, board)
+    "${snapshot_heading(feed)}${show_board(feed, words[2], span, board)}"
 }
 
 fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {

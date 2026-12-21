@@ -10,6 +10,18 @@ an exact-frequency bus. The command checks each entity against the
 same static feed before showing a summary. One invalid update rejects
 the snapshot. Static tables are never modified.
 
+Use the file for a single invocation with `--updates FILE` on either
+`plan` or `board`. A changed train may become reachable even after
+the originally scheduled time, and another bus can overtake a delayed
+frequency run. The search evaluates both possibilities. A cancellation
+applies only on the service date and to the named run.
+
+In text, the snapshot timestamp appears first. Changed rides show the
+entity ID and signed changes in departure and arrival time. For example,
+`[signal-delay +60s/+180s]` means leaving one minute late and reaching
+the alighting stop three minutes late. The board shows just the
+departure offset. With `--json`, see [the structured fields](output.md).
+
 ## Accepted messages
 
 Supply JSON with lower-camel-case field names. The supported GTFS

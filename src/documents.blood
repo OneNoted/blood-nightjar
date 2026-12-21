@@ -20,6 +20,7 @@ struct RunRecord {
     estimated: bool
     wheelchair_accessible: u64
     bikes_allowed: u64
+    update: Option<Prediction> = .None
 }
 
 struct PathRecord {
@@ -55,6 +56,7 @@ struct JourneyRecord {
 
 struct PlanDocument {
     version: u64 = 1
+    snapshot_timestamp: Option<u64> = .None
     timezone: str
     from: str
     to: str
@@ -72,6 +74,7 @@ struct BoardRow {
 
 struct BoardDocument {
     version: u64 = 1
+    snapshot_timestamp: Option<u64> = .None
     timezone: str
     stop_id: str
     earliest: str
@@ -92,14 +95,17 @@ fn stop_record(places: Places, index: u64) -> StopRecord {
     }
 }
 
-fn run_record(feed: Feed, index: u64, day: u64, start: u64, sequence: u64, estimated: bool) -> RunRecord {
-    let trip = feed.catalog.trips[index]
+fn run_record(feed: Feed, run: Run, board: u64, alight: Option<u64>, estimated: bool) -> RunRecord {
+    let trip = feed.catalog.trips[run.trip]
     let route = feed.catalog.routes[trip.route]
-    RunRecord {
+    let record = RunRecord {
         trip_id: trip.id.clone(), route_id: route.id.clone(), label: route.label.clone(), mode: route.mode.clone(),
-        headsign: trip.headsign.clone(), service_date: date_name(day), start_time: stamp(start - day * DAY),
-        board_sequence: sequence, estimated, wheelchair_accessible: trip.wheelchair, bikes_allowed: trip.bikes,
+        headsign: trip.headsign.clone(), service_date: date_name(run.day), start_time: stamp(run.start - run.day * DAY),
+        board_sequence: trip.calls[board].sequence, estimated, wheelchair_accessible: trip.wheelchair, bikes_allowed: trip.bikes,
+        update: prediction(feed, run, board, alight),
     }
+    if alight is .Some(i) { record.alight_sequence = .Some(trip.calls[i].sequence) }
+    record
 }
 
 fn leg_record(feed: Feed, leg: Leg, wait: u64) -> LegRecord {
@@ -108,9 +114,7 @@ fn leg_record(feed: Feed, leg: Leg, wait: u64) -> LegRecord {
         departure: local_time(leg.start), arrival: local_time(leg.end), wait_before_seconds: wait,
     }
     if leg.ride is .Some(ride) {
-        let calls = feed.catalog.trips[ride.trip].calls
-        let run = run_record(feed, ride.trip, ride.day, ride.run, calls[ride.board].sequence, ride.estimated)
-        run.alight_sequence = .Some(calls[ride.alight].sequence)
+        let run = run_record(feed, ride.run, ride.board, .Some(ride.alight), ride.estimated)
         record.kind = "ride"
         record.run = .Some(move run)
     } else if leg.paths.len() > 0 {
@@ -144,7 +148,7 @@ fn journey_record(feed: Feed, journey: Journey) -> JourneyRecord {
 
 fn plan_document(feed: Feed, from: str, to: str, query: Query, journeys: Vec<Journey>) -> PlanDocument {
     let document = PlanDocument {
-        timezone: feed.catalog.timezone.clone(), from: from.clone(), to: to.clone(), arrive_by: query.reverse,
+        snapshot_timestamp: feed.snapshot.timestamp.clone(), timezone: feed.catalog.timezone.clone(), from: from.clone(), to: to.clone(), arrive_by: query.reverse,
         earliest: local_time(query.span.lo), latest: local_time(query.span.hi),
     }
     for journey in journeys { document.journeys.push(journey_record(feed, journey)) }
@@ -153,10 +157,10 @@ fn plan_document(feed: Feed, from: str, to: str, query: Query, journeys: Vec<Jou
 
 fn board_document(feed: Feed, id: str, span: Span, board: Vec<Departure>) -> BoardDocument {
     let document = BoardDocument {
-        timezone: feed.catalog.timezone.clone(), stop_id: id.clone(), earliest: local_time(span.lo), latest: local_time(span.hi),
+        snapshot_timestamp: feed.snapshot.timestamp.clone(), timezone: feed.catalog.timezone.clone(), stop_id: id.clone(), earliest: local_time(span.lo), latest: local_time(span.hi),
     }
     for row in board {
-        let run = run_record(feed, row.trip, row.day, row.start, row.sequence, row.estimated)
+        let run = run_record(feed, row.run, row.call, .None, row.estimated)
         document.departures.push(BoardRow { stop: stop_record(feed.places, row.stop), departure: local_time(row.at), run: move run })
     }
     document

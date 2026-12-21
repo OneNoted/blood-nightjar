@@ -1,0 +1,67 @@
+namespace nightjar
+
+test "a delay can move a previously departed trip into a search window" {
+    let feed = update_feed()?
+    let span = forward_span(instant("20261225", "08:00:30")?, 1200)
+    assert plan(feed, "A", "C", Query { span })? is .None
+    feed.snapshot = forecast(feed, ",\"delay\":90")?
+    let result = require_journey(feed, "A", "C", span)?
+    assert result.start == span.lo + 60 && result.end == span.lo + 960
+    let row = journey_record(feed, result).legs[0].run ?? fail Invalid { why: "no run" }
+    let prediction = row.update ?? fail Invalid { why: "no departure delay" }
+    assert row.start_time == "08:00:00" && prediction.departure_delay_seconds == 90
+    assert (prediction.arrival_delay_seconds ?? 0i64) == 90
+    let board = departures(feed, [0], span, 2, Rider {})
+    assert board.len() == 1 && board[0].at == result.start
+    assert plan(feed, "A", "C", due("08:16")?)? is .None
+    assert plan(feed, "A", "C", due("08:16:30")?)? is .Some { .. }
+}
+
+test "cancellations do not remove the same trip on another service date" {
+    let feed = update_feed()?
+    let day = service_day("20261225")?
+    feed.catalog.calendar.services[0].changes.insert(day + 1, true)
+    let stop = live_entity("cancel", ",\"scheduleRelationship\":\"CANCELED\"", "")
+    feed.snapshot = parse_snapshot(feed, message_with(stop))?
+    let span = forward_span(day * DAY, DAY * 2)
+    let board = departures(feed, [0], span, 5, Rider {})
+    assert board.len() == 1 && board[0].run.day == day + 1
+    assert plan(feed, "A", "C", Query { span: morning()? })? is .None
+    assert require_journey(feed, "A", "C", span)?.start == (day + 1) * DAY + 28800
+}
+
+test "skipped platforms disappear from routing and boards without breaking through travel" {
+    let feed = update_feed()?
+    feed.snapshot = forecast(feed, ",\"stopTimeUpdate\":[{\"stopSequence\":4,\"scheduleRelationship\":\"SKIPPED\"}]")?
+    assert departures(feed, [1], morning()?, 5, Rider {}).len() == 0
+    assert plan(feed, "A", "B", Query { span: morning()? })? is .None
+    assert plan(feed, "B", "C", due("08:20")?)? is .None
+    assert require_journey(feed, "A", "C", morning()?)?.end == instant("20261225", "08:15")?
+}
+
+test "a single delayed frequency instance can be overtaken by a later one" {
+    let feed = frequency_feed("T,08:00:00,09:00:00,600,1")?
+    let late = live_entity("late", ",\"startTime\":\"08:10:00\"", ",\"delay\":900")
+    let cancel = live_entity("cut", ",\"startTime\":\"08:30:00\",\"scheduleRelationship\":\"CANCELED\"", "")
+    feed.snapshot = parse_snapshot(feed, message_with("$cancel,$late"))?
+    let span = forward_span(instant("20261225", "08:01")?, DAY)
+    let board = departures(feed, [0], span, 10, Rider {})
+    assert board.len() == 4 && board[0].at == instant("20261225", "08:20")?
+    assert board[1].at == instant("20261225", "08:25")? && board[1].run.start == instant("20261225", "08:10")?
+    assert board[2].at == instant("20261225", "08:40")?
+    assert require_journey(feed, "A", "C", span)?.end == instant("20261225", "08:33")?
+    let latest = plan(feed, "A", "C", due("08:38")?)? ?? fail Invalid { why: "no updated service" }
+    assert latest.start == instant("20261225", "08:25")?
+    assert show_journey(feed, latest).contains("[late +900s/+900s]")
+}
+
+test "updated departure can be earlier than the timetable and never appears twice" {
+    let feed = update_feed()?
+    feed.snapshot = forecast(feed, ",\"delay\":-30")?
+    let start = instant("20261225", "07:59:30")?
+    let at = forward_span(start, 0)
+    let board = departures(feed, [0], at, 1, Rider {})
+    assert board.len() == 1 && board[0].at == start
+    assert departures(feed, [0], morning()?, 4, Rider {}).len() == 0
+    assert plan(feed, "A", "C", due("08:14:30")?)? is .Some { .. }
+}

@@ -5,7 +5,8 @@ fn parse_snapshot(feed: Feed, text: str) -> Snapshot fails { Invalid } {
     if message.header.gtfsRealtimeVersion != "2.0" || message.header.incrementality != "FULL_DATASET" {
         fail Invalid { why: "expected a GTFS Realtime 2.0 FULL_DATASET snapshot" }
     }
-    let snapshot = Snapshot { timestamp: update_timestamp(message.header.timestamp)? }
+    let timestamp = update_timestamp(message.header.timestamp)?
+    let snapshot = Snapshot { timestamp: .Some(timestamp) }
     let entities: Map<str, bool> = Map.new()
     let instances: Map<str, bool> = Map.new()
     for item in message.entity {
@@ -16,7 +17,7 @@ fn parse_snapshot(feed: Feed, text: str) -> Snapshot fails { Invalid } {
         if entities.contains(id) { fail Invalid { why: "duplicate entity '$id'" } }
         entities.insert(id.clone(), true)
         if item.tripUpdate.timestamp is .Some(value) {
-            if update_timestamp(value)? > snapshot.timestamp { fail Invalid { why: "$id: update newer than header" } }
+            if update_timestamp(value)? > timestamp { fail Invalid { why: "$id: update newer than header" } }
         }
         let revision = try { compile_revision(feed, item)? } catch {
             Invalid { why } => fail Invalid { why: "$id: $why" },
@@ -48,7 +49,8 @@ fn signed_seconds(value: i64) -> str {
 }
 
 fn show_snapshot(feed: Feed, snapshot: Snapshot) -> str {
-    let result = "Snapshot ${snapshot.timestamp}  ${snapshot.revisions.len()} trip updates"
+    let timestamp = snapshot.timestamp ?? 0
+    let result = "Snapshot $timestamp  ${snapshot.revisions.len()} trip updates"
     for revision in snapshot.revisions {
         let trip = feed.catalog.trips[revision.trip]
         result.push("\n${date_name(revision.day)} ${stamp(revision.start)}  ${trip.id}  [${revision.id}]")

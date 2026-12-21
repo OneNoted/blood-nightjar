@@ -10,6 +10,7 @@ struct Series {
     first: u64
     last: u64
     step: u64 = 0
+    revision: Option<u64> = .None
     estimated: bool = false
 }
 
@@ -34,7 +35,8 @@ fn relevant(series: Series, duration: u64, span: Span) -> bool {
     series.first <= span.hi && series.last + duration >= span.lo
 }
 
-fn service_series(catalog: Catalog, span: Span) -> Vec<Series> {
+fn service_series(feed: Feed, span: Span) -> Vec<Series> {
+    let catalog = feed.catalog
     let start = span.lo / DAY
     if start > 0 { start -= 1 }
     let result: Vec<Series> = []
@@ -50,14 +52,14 @@ fn service_series(catalog: Catalog, span: Span) -> Vec<Series> {
             if trip.bands.len() == 0 {
                 let first = base + departure
                 let series = Series { trip: i, day, first, last: first }
-                if relevant(series, duration, span) { result.push(move series) }
+                include_series(mut result, feed.snapshot, series, duration, span)
             } else {
                 for band in trip.bands {
                     let series = Series {
                         trip: i, day, first: base + band.start, last: base + last_start(band),
                         step: band.step, estimated: !band.exact,
                     }
-                    if relevant(series, duration, span) { result.push(move series) }
+                    include_series(mut result, feed.snapshot, series, duration, span)
                 }
             }
         }

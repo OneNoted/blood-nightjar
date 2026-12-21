@@ -1,9 +1,7 @@
 namespace nightjar
 
 struct Ride {
-    trip: u64
-    day: u64
-    run: u64
+    run: Run
     board: u64
     alight: u64
     estimated: bool
@@ -75,11 +73,12 @@ fn describe_leg(feed: Feed, leg: Leg) -> str {
     let b = feed.places.stops[leg.to]
     let line = "${civil(leg.start)} -> ${civil(leg.end)}  "
     if leg.ride is .Some(ride) {
-        let trip = feed.catalog.trips[ride.trip]
+        let trip = feed.catalog.trips[ride.run.trip]
         let route = feed.catalog.routes[trip.route]
         line.push("${route.mode} ${route.label} [${trip.id}]")
-        if ride.day != leg.start / DAY { line.push(" service ${date_name(ride.day)}") }
+        if ride.run.day != leg.start / DAY { line.push(" service ${date_name(ride.run.day)}") }
         if ride.estimated { line.push(" ~estimated") }
+        line.push(prediction_text(prediction(feed, ride.run, ride.board, .Some(ride.alight))))
     } else if leg.paths.len() == 0 {
         line.push("transfer")
     } else {

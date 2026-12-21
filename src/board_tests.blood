@@ -44,7 +44,7 @@ test "boards include yesterday's overnight service and mark its actual service d
 test "boards respect calendar edges and reorder closer departures before truncation" {
     let board: Vec<Departure> = []
     for value in [4u64, 3u64, 6u64, 2u64, 2u64, 1u64] {
-        keep_departure(mut board, Departure { at: value, start: value, sequence: 1, day: 0, trip: 1, stop: 0, estimated: false }, 3)
+        keep_departure(mut board, Departure { at: value, run: Run { start: value, day: 0, trip: 1 }, call: 0, stop: 0, estimated: false }, 3)
     }
     assert board.len() == 3 && board[0].at == 1 && board[1].at == 2 && board[2].at == 2
     assert forward_span(instant("99991231", "23:59:59")?, DAY).hi == LAST_SECOND

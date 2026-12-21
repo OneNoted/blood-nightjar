@@ -11,7 +11,7 @@ struct Revision {
 }
 
 struct Snapshot {
-    timestamp: u64 = 0
+    timestamp: Option<u64> = .None
     revisions: Vec<Revision> = []
     by_trip: Map<u64, Vec<u64>> = Map.new()
 }

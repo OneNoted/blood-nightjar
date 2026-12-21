@@ -91,6 +91,20 @@ The command returns 0 for a valid query, including an empty result.
 Malformed input returns 2 with a diagnostic on stderr. Run
 `mise run run -- --help` for all commands.
 
+## Service updates
+
+Inspect a snapshot, then pass the same file to `plan` or `board`.
+
+```sh
+mise run run -- updates examples/bracken examples/updates/channel.json
+mise run run -- plan examples/bracken RID PARK 20261221 07:56 --updates examples/updates/channel.json
+```
+
+With a delayed train and a cancelled ferry, the example now reaches
+Lantern Park at 10:23. The file is read once per command. Check the
+snapshot timestamp before relying on predictions. See the [accepted
+TripUpdate profile](docs/updates.md).
+
 ## Machine-readable results
 
 Add `--json` to `plan` or `board` for one versioned document on stdout.
@@ -108,8 +122,8 @@ The examples contain original fictional data.
 
 `mise run test` checks the package and runs the Blood suite.
 With Python 3.10 or later, `mise run verify` also exercises the CLI and
-compares 100 generated networks with an independent time-expanded
-reference. To reproduce a single random case, pass its seed to
+compares 100 static networks and 40 with service changes against an
+independent time-expanded reference. To reproduce a single random case, pass its seed to
 `python3 tests/oracle.py --seed 907 --cases 1`.
 
 ## Releases

@@ -2,6 +2,7 @@ import argparse
 import csv
 import heapq
 import itertools
+import json
 import random
 import re
 import subprocess
@@ -98,7 +99,31 @@ def write_table(folder, name, columns, rows):
         writer.writerows(rows)
 
 
-def build_case(folder, seed):
+def disruptions(rng, entities, trip, day, first, repeat, step, stops):
+    runs = []
+    for index in range(repeat):
+        start = first + index * step
+        action = rng.choice(["schedule", "delay", "skip", "cancel", "schedule"])
+        if action == "schedule":
+            runs.append((day * DAY + start, None))
+            continue
+        descriptor = {"tripId": trip, "startDate": date(day), "startTime": clock(start)}
+        change = {"trip": descriptor}
+        entities.append({"id": f"change-{trip}-{index}", "tripUpdate": change})
+        if action == "cancel":
+            descriptor["scheduleRelationship"] = "CANCELED"
+            continue
+        delay = max(-start, rng.choice([-60, 30, 120, 450]))
+        change["delay"] = delay
+        skip = None
+        if action == "skip":
+            skip = rng.randrange(stops)
+            change["stopTimeUpdate"] = [{"stopSequence": skip * 10, "scheduleRelationship": "SKIPPED"}]
+        runs.append((day * DAY + start + delay, skip))
+    return runs
+
+
+def build_case(folder, seed, updated):
     rng = random.Random(seed)
     size = rng.randint(3, 7)
     src, dst = rng.sample(range(size), 2)
@@ -117,6 +142,8 @@ def build_case(folder, seed):
     write_table(folder, "transfers", "from_stop_id to_stop_id transfer_type min_transfer_time",
                 [(a, b, 3 if m is None else 2, m) for (a, b), m in rules.items()])
     rides, trips, calls, bands = [], [], [], []
+    entities = []
+    live = random.Random(seed ^ 0xD05)
     for t in range(rng.randint(5, 14)):
         trip = f"T{t}"
         base = start + rng.randrange(-8, 24) * 60
@@ -127,13 +154,18 @@ def build_case(folder, seed):
         repeat = rng.choice([1, 1, 1, 2, 4])
         step = rng.choice([60, 120, 300, 600])
         anchor = base - day * DAY
+        exact = rng.randrange(2) if repeat > 1 else 1
+        count = rng.randint(2, 6)
+        runs = [(base + run * step, None) for run in range(repeat)]
+        if updated and exact:
+            runs = disruptions(live, entities, trip, day, anchor, repeat, step, count)
         if repeat > 1:
-            bands.append((trip, clock(anchor), clock(anchor + step * (repeat - 1) + 1), step, rng.randrange(2)))
+            bands.append((trip, clock(anchor), clock(anchor + step * (repeat - 1) + 1), step, exact))
             anchor = 0
         onboard = []
         previous = None
         elapsed = 0
-        for i in range(rng.randint(2, 6)):
+        for i in range(count):
             stop = rng.choice([s for s in range(size) if s != previous])
             previous = stop
             arrival = elapsed
@@ -143,17 +175,20 @@ def build_case(folder, seed):
             calls.append((trip, stop, i * 10, clock(anchor + arrival), clock(anchor + elapsed),
                           int(not pickup), int(not dropoff)))
             if dropoff:
-                for origin, departure in onboard:
-                    for run in range(repeat):
-                        at = base + run * step
-                        rides.append((Event(origin, at + departure), Event(stop, at + arrival), trip))
+                for origin, departure, pos in onboard:
+                    for at, skip in runs:
+                        if skip not in (pos, i):
+                            rides.append((Event(origin, at + departure), Event(stop, at + arrival), trip))
             if pickup:
-                onboard.append((stop, elapsed))
+                onboard.append((stop, elapsed, i))
             elapsed += rng.choice([0, 60, 120, 300, 600])
     rng.shuffle(calls)
     write_table(folder, "trips", "trip_id route_id service_id", trips)
     write_table(folder, "frequencies", "trip_id start_time end_time headway_secs exact_times", bands)
     write_table(folder, "stop_times", "trip_id stop_id stop_sequence arrival_time departure_time pickup_type drop_off_type", calls)
+    if updated:
+        message = {"header": {"gtfsRealtimeVersion": "2.0", "timestamp": "1000"}, "entity": entities}
+        (folder / "updates.json").write_text(json.dumps(message))
     return Graph(size, paths, rules, rides), src, dst, start
 
 
@@ -218,13 +253,17 @@ def check_result(text, graph, src, dst, start):
     return seconds(begin), cursor, n_rides, walked
 
 
-def exercise(binary, folder, seed):
-    graph, src, dst, start = build_case(folder, seed)
+def exercise(binary, folder, seed, updated):
+    graph, src, dst, start = build_case(folder, seed, updated)
+    changes = ["--updates", folder / "updates.json"] if updated else []
     deadline = start + 1800 + seed % 27 * 60
     forward = graph.outcomes(src, dst, start)
     reverse = graph.reversed().outcomes(dst, src, -deadline)
     for at, flags, expected in [(start, [], forward), (deadline, ["--arrive-by"], reverse)]:
-        text = run_cli(binary, "plan", folder, src, dst, date(at // DAY), clock(at % DAY), "--alternatives", 50, *flags)
+        text = run_cli(binary, "plan", folder, src, dst, date(at // DAY), clock(at % DAY), "--alternatives", 50, *flags, *changes)
+        if updated:
+            assert text.startswith("Snapshot 1000\n")
+            text = text.split("\n", 1)[1]
         try:
             actual = []
             for part in text.split("\n\n"):
@@ -243,13 +282,14 @@ def main():
     parser = argparse.ArgumentParser(description="Cross-check the planner against a small time-expanded graph")
     parser.add_argument("--seed", type=int, default=907)
     parser.add_argument("--cases", type=int, default=100)
+    parser.add_argument("--updates", action="store_true", help="apply randomized per-run delays, cancellations and skipped stops")
     args = parser.parse_args()
     if args.cases < 1:
         parser.error("--cases must be positive")
     binary = subprocess.check_output(["mise", "which", "transfusion"], cwd=ROOT, text=True).strip()
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
-        found = sum(exercise(binary, Path(tmp), args.seed + i) for i in range(args.cases))
+        found = sum(exercise(binary, Path(tmp), args.seed + i, args.updates) for i in range(args.cases))
     print(f"{args.cases * 2} time-expanded queries passed ({found} reachable, {args.cases * 2 - found} unreachable)")
 
 

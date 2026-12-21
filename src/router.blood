@@ -21,11 +21,11 @@ fn enters(call: Call, reverse: bool) -> bool {
 }
 
 fn timetable(feed: Feed, query: Query) -> Timetable {
-    let schedule = Timetable { query, series: service_series(feed.catalog, query.span) }
+    let schedule = Timetable { query, series: service_series(feed, query.span) }
     for _ in feed.places.stops { schedule.serving.push([]) }
     for i in 0..schedule.series.len() {
         let series = schedule.series[i]
-        let trip = feed.catalog.trips[series.trip]
+        let trip = operating_trip(feed, series)
         if !allowed_trip(trip, series, query.rider) { continue }
         for j in 0..trip.calls.len() - 1 {
             let index = if query.reverse { j + 1 } else { j }
@@ -88,8 +88,7 @@ fn spread(mut state: Search, places: Places, source: u64) {
     }
 }
 
-fn finish_ride(mut state: Search, feed: Feed, series: Series, seat: Label, i: u64) {
-    let trip = feed.catalog.trips[series.trip]
+fn finish_ride(mut state: Search, feed: Feed, series: Series, trip: Trip, seat: Label, i: u64) {
     let call = trip.calls[i]
     let anchor = trip.calls[0].departure
     let reverse = state.query.reverse
@@ -105,7 +104,7 @@ fn finish_ride(mut state: Search, feed: Feed, series: Series, seat: Label, i: u6
     let label = Label { time: at, rides: seat.rides + 1, walk: seat.walk, trace }
     if !improve(mut state.alighted, call.stop, label, reverse) { return }
     let ride = Ride {
-        trip: series.trip, day: series.day, run: seat.time, board, alight,
+        run: identify_run(feed, series, seat.time), board, alight,
         estimated: series.estimated || start.estimated || finish.estimated,
     }
     let leg = Leg {
@@ -118,7 +117,7 @@ fn finish_ride(mut state: Search, feed: Feed, series: Series, seat: Label, i: u6
 }
 
 fn scan_trip(mut state: Search, feed: Feed, series: Series, frontier: Map<u64, Vec<Label>>) {
-    let trip = feed.catalog.trips[series.trip]
+    let trip = operating_trip(feed, series)
     let seats: Vec<Label> = []
     let reverse = state.query.reverse
     for step in 0..trip.calls.len() {
@@ -126,7 +125,7 @@ fn scan_trip(mut state: Search, feed: Feed, series: Series, frontier: Map<u64, V
         let call = trip.calls[i]
         if !allowed_call(feed.places, call, state.query.rider) { continue }
         if enters(call, !reverse) {
-            for seat in seats { finish_ride(mut state, feed, series, seat, i) }
+            for seat in seats { finish_ride(mut state, feed, series, trip, seat, i) }
         }
         if !enters(call, reverse) || step + 1 == trip.calls.len() { continue }
         let waiting = frontier.get(call.stop) ?? continue

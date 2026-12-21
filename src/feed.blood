@@ -3,6 +3,7 @@ namespace nightjar
 struct Feed {
     places: Places
     catalog: Catalog
+    snapshot: Snapshot = Snapshot {}
 }
 
 fn read_feed(root: str) -> Feed needs { std.sys.Fs } fails { Invalid } {

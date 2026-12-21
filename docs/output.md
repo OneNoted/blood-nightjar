@@ -52,3 +52,11 @@ The `run` object also carries `route_id`, `label`, `mode`, `headsign`,
 `wheelchair_accessible` and `bikes_allowed`. Sequence numbers refer
 to the original stop_times rows, including gaps. Access and bicycle
 codes use 0 for unknown, 1 for yes and 2 for no.
+
+When applying an [update snapshot](updates.md), `snapshot_timestamp`
+holds its Unix timestamp. It is null for a static query. The run's
+`start_time` remains the scheduled identity. The departure and arrival
+timestamps show predictions. A revised run has an `update` object with
+`entity_id`, signed `departure_delay_seconds` and signed
+`arrival_delay_seconds` (null on boards). For unchanged runs, `update`
+is null.

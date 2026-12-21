@@ -4,6 +4,7 @@ struct Query {
     span: Span
     reverse: bool = false
     json: bool = false
+    updates: str = ""
     rider: Rider = Rider {}
     max_rides: u64 = 4294967295
     min_change: u64 = 0
@@ -26,6 +27,13 @@ fn advance(query: Query, at: u64, duration: u64) -> Option<u64> {
     .Some(at + duration)
 }
 
+fn option_path(words: Vec<str>, i: u64, flag: str) -> str fails { Invalid } {
+    if i == words.len() || words[i] == "" || words[i].starts_with("--") {
+        fail Invalid { why: "missing file for $flag" }
+    }
+    words[i].clone()
+}
+
 fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
     let at = instant(words[4], words[5])?
     let query = Query { span: Span { lo: at, hi: at } }
@@ -40,6 +48,11 @@ fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
         if set_preference(mut query.rider, flag) { continue }
         if flag == "--json" { query.json = true; continue }
         if flag == "--arrive-by" { query.reverse = true; continue }
+        if flag == "--updates" {
+            query.updates = option_path(words, i, flag)?
+            i += 1
+            continue
+        }
         if flag != "--hours" && flag != "--max-rides" && flag != "--min-change"
             && flag != "--prefer" && flag != "--alternatives" && flag != "--max-walk" {
             fail Invalid { why: "unknown plan option '$flag'" }

@@ -34,6 +34,15 @@ def main():
     assert "270s minimum  240s walking" in run("changes", "PIER")
     assert "service 20261225" in run("board", "PIER", "20261226", "00:01", 1)
     assert "~estimated" in run("board", "ART", "20261221", "12:04", 1)
+    changes = "examples/updates/channel.json"
+    assert "skip #20" in run("updates", changes)
+    updated = json.loads(run("plan", "RID", "PARK", "20261221", "07:56", "--updates", changes, "--json"))
+    assert updated["snapshot_timestamp"] == 1797839700
+    assert updated["journeys"][0]["arrival"] == "2026-12-21T10:23:00"
+    change = updated["journeys"][0]["legs"][0]["run"]["update"]
+    assert change == {"entity_id": "signal-delay", "departure_delay_seconds": 60, "arrival_delay_seconds": 180}
+    assert "[F0900]" not in run("board", "PIER", "20261221", "08:40", 1, "--updates", changes)
+    rejected("missing file", "board", fixture, "PIER", "20261221", "08:40", "--updates")
     daytime = run("plan", "RID", "PARK", "20261221", "07:56")
     assert "08:58:00  3 rides  240s walking" in daytime
     assert all(f"[{trip}]" in daytime for trip in ("R0800", "F0833", "L0850"))
