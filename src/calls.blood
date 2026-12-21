@@ -112,5 +112,6 @@ fn parse_calls(mut catalog: Catalog, places: Places, mut table: Table) fails { I
     for i in 0..catalog.trips.len() {
         let id = catalog.trips[i].id.clone()
         finish_calls(mut catalog.trips[i].calls, id)?
+        check_band_times(catalog.trips[i])?
     }
 }

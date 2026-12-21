@@ -34,6 +34,10 @@ fn show_trip(feed: Feed, id: str) -> str fails { Invalid } {
     let service = feed.catalog.calendar.services[trip.service]
     let result = "$id  ${route.mode} ${route.label}  service ${service.id}"
     if trip.headsign != "" { result.push("  to ${trip.headsign}") }
+    for band in trip.bands {
+        let kind = if band.exact { "scheduled" } else { "estimated" }
+        result.push("\nEvery ${band.step}s from ${stamp(band.start)} until ${stamp(band.end)} ($kind)")
+    }
     let rules = ["", "no", "phone", "coordinate"]
     for call in trip.calls {
         let stop = feed.places.stops[call.stop]

@@ -1,6 +1,6 @@
 namespace nightjar
 
-const USAGE: str = "nightjar clock HH:MM\nnightjar when YYYYMMDD H:MM:SS\nnightjar services DIR YYYYMMDD\nnightjar stops DIR [TERM]\nnightjar routes DIR YYYYMMDD\nnightjar validate DIR\nnightjar trip DIR TRIP_ID"
+const USAGE: str = "nightjar clock HH:MM\nnightjar when YYYYMMDD H:MM:SS\nnightjar services DIR YYYYMMDD\nnightjar stops DIR [TERM]\nnightjar routes DIR YYYYMMDD\nnightjar validate DIR\nnightjar trip DIR TRIP_ID\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]"
 
 fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words.len() == 0 || (words.len() == 1 && words[0] == "--help") { return USAGE }
@@ -19,6 +19,12 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     }
     if words[0] == "validate" && words.len() == 2 { return feed_summary(read_feed(words[1])?) }
     if words[0] == "trip" && words.len() == 3 { return show_trip(read_feed(words[1])?, words[2])? }
+    if words[0] == "board" && (words.len() == 5 || words.len() == 6) {
+        let at = instant(words[3], words[4])?
+        let limit = if words.len() == 6 { unsigned(words[5], 100, "limit")? } else { 10u64 }
+        if limit == 0 { fail Invalid { why: "limit must be positive" } }
+        return show_board(read_feed(words[1])?, words[2], forward_span(at, DAY), limit)?
+    }
     if words[0] == "stops" && (words.len() == 2 || words.len() == 3) {
         let term = if words.len() == 3 { words[2].clone() } else { "" }
         return list_stops(read_places(words[1])?, term)

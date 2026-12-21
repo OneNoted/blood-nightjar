@@ -23,3 +23,5 @@ CHANNEL,LATE,F2420,Glass Island,0,Boat2,1,1
 ISLAND,DAILY,L0850,Lantern Park,0,Loop1,1,2
 ISLAND,DAILY,L0918,Lantern Park,0,Loop1,1,2
 ISLAND,DAILY,L0040,Lantern Park,0,Loop2,1,2
+CROSS,DAILY,CPOOL,North Hospital,0,,1,2
+ISLAND,DAILY,LPOOL,Lantern Park,0,,1,2

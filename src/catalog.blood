@@ -18,6 +18,7 @@ struct Trip {
     wheelchair: u64 = 0
     bikes: u64 = 0
     calls: Vec<Call> = []
+    bands: Vec<Frequency> = []
 }
 
 struct Catalog {
@@ -114,6 +115,10 @@ fn read_catalog(root: str) -> Catalog needs { std.sys.Fs } fails { Invalid } {
     parse_routes(mut catalog, mut routes)?
     let trips = feed_table(root, "trips", [])?
     parse_trips(mut catalog, mut trips)?
+    if has_table(root, "frequencies")? {
+        let frequencies = feed_table(root, "frequencies", [])?
+        parse_frequencies(mut catalog, mut frequencies)?
+    }
     catalog
 }
 
@@ -121,7 +126,7 @@ fn list_routes(catalog: Catalog, day: u64) -> str {
     let counts: Vec<u64> = []
     for _ in catalog.routes { counts.push(0) }
     for trip in catalog.trips {
-        if active(catalog.calendar.services[trip.service], day) { counts[trip.route] += 1 }
+        if active(catalog.calendar.services[trip.service], day) { counts[trip.route] += run_count(trip) }
     }
     let result = "${weekday(day)} ${date_name(day)}  active trips by route"
     if catalog.timezone != "" { result.push("  ${catalog.timezone}") }

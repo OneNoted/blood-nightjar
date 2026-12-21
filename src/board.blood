@@ -1,0 +1,62 @@
+namespace nightjar
+
+struct Departure {
+    at: u64
+    day: u64
+    trip: u64
+    stop: u64
+    estimated: bool
+}
+
+fn keep_departure(mut board: Vec<Departure>, item: Departure, limit: u64) {
+    if board.len() == limit && board[limit - 1].at <= item.at { return }
+    let i = board.len()
+    board.push(item.clone())
+    while i > 0 && board[i - 1].at > item.at {
+        board.swap(i - 1, i)
+        i -= 1
+    }
+    if board.len() > limit { board.truncate(limit) }
+}
+
+fn departures(feed: Feed, stops: Vec<u64>, span: Span, limit: u64) -> Vec<Departure> {
+    let board: Vec<Departure> = []
+    if limit == 0 { return board }
+    for series in service_series(feed.catalog, span) {
+        let trip = feed.catalog.trips[series.trip]
+        for i in 0..trip.calls.len() - 1 {
+            let call = trip.calls[i]
+            if call.pickup != 0 || !stops.contains(call.stop) { continue }
+            let offset = call.departure - trip.calls[0].departure
+            let start = first_run(series, offset, span.lo) ?? continue
+            while start <= series.last && start + offset <= span.hi {
+                let at = start + offset
+                if board.len() == limit && board[limit - 1].at <= at { break }
+                keep_departure(mut board, Departure {
+                    at, day: series.day, trip: series.trip, stop: call.stop,
+                    estimated: series.estimated || call.estimated,
+                }, limit)
+                if series.step == 0 { break }
+                start += series.step
+            }
+        }
+    }
+    board
+}
+
+fn show_board(feed: Feed, id: str, span: Span, limit: u64) -> str fails { Invalid } {
+    let stops = platforms(feed.places, id)?
+    let board = departures(feed, stops, span, limit)
+    let result = "$id  departures from ${civil(span.lo)}"
+    if board.len() == 0 { return "$result\nNo departures through ${civil(span.hi)}" }
+    for item in board {
+        let trip = feed.catalog.trips[item.trip]
+        let route = feed.catalog.routes[trip.route]
+        let last = trip.calls[trip.calls.len() - 1]
+        let toward = if trip.headsign == "" { feed.places.stops[last.stop].name.clone() } else { trip.headsign.clone() }
+        result.push("\n${civil(item.at)}  ${feed.places.stops[item.stop].id}  ${route.label}  $toward  [${trip.id}]")
+        if item.day != item.at / DAY { result.push("  service ${date_name(item.day)}") }
+        if item.estimated { result.push("  ~estimated") }
+    }
+    result
+}

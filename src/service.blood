@@ -1,0 +1,82 @@
+namespace nightjar
+
+const LAST_SECOND: u64 = (LAST_DAY + 1) * DAY - 1
+
+struct Span { lo: u64, hi: u64 }
+
+struct Series {
+    trip: u64
+    day: u64
+    first: u64
+    last: u64
+    step: u64 = 0
+    estimated: bool = false
+}
+
+fn instant(date: str, time: str) -> u64 fails { Invalid } {
+    let day = service_day(date)?
+    let seconds = if time.len() == 5 { minutes(time)? * 60 } else { service_time(time)? }
+    let at = day * DAY + seconds
+    if at > LAST_SECOND { fail Invalid { why: "time extends past 99991231" } }
+    at
+}
+
+fn forward_span(at: u64, seconds: u64) -> Span {
+    let hi = if seconds > LAST_SECOND - at { LAST_SECOND } else { at + seconds }
+    Span { lo: at, hi }
+}
+
+fn civil(at: u64) -> str {
+    "${date_name(at / DAY)} ${stamp(at % DAY)}"
+}
+
+fn relevant(series: Series, duration: u64, span: Span) -> bool {
+    series.first <= span.hi && series.last + duration >= span.lo
+}
+
+fn service_series(catalog: Catalog, span: Span) -> Vec<Series> {
+    let start = span.lo / DAY
+    if start > 0 { start -= 1 }
+    let result: Vec<Series> = []
+    for day in start..span.hi / DAY + 1 {
+        let mask: Vec<bool> = []
+        for service in catalog.calendar.services { mask.push(active(service, day)) }
+        let base = day * DAY
+        for i in 0..catalog.trips.len() {
+            let trip = catalog.trips[i]
+            if !mask[trip.service] { continue }
+            let departure = trip.calls[0].departure
+            let duration = trip.calls[trip.calls.len() - 1].arrival - departure
+            if trip.bands.len() == 0 {
+                let first = base + departure
+                let series = Series { trip: i, day, first, last: first }
+                if relevant(series, duration, span) { result.push(move series) }
+            } else {
+                for band in trip.bands {
+                    let series = Series {
+                        trip: i, day, first: base + band.start, last: base + last_start(band),
+                        step: band.step, estimated: !band.exact,
+                    }
+                    if relevant(series, duration, span) { result.push(move series) }
+                }
+            }
+        }
+    }
+    result
+}
+
+fn first_run(series: Series, offset: u64, ready: u64) -> Option<u64> {
+    let earliest = series.first + offset
+    if ready <= earliest { return .Some(series.first) }
+    if ready > series.last + offset || series.step == 0 { return .None }
+    let steps = (ready - earliest + series.step - 1) / series.step
+    .Some(series.first + steps * series.step)
+}
+
+fn platforms(places: Places, id: str) -> Vec<u64> fails { Invalid } {
+    let index = places.index.get(id) ?? fail Invalid { why: "unknown stop_id '$id'" }
+    let stop = places.stops[index]
+    if stop.kind == 0 { return [index] }
+    if stop.kind == 1 && stop.platforms.len() > 0 { return stop.platforms.clone() }
+    fail Invalid { why: "$id has no boarding platforms" }
+}
