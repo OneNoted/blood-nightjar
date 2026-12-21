@@ -1,0 +1,64 @@
+namespace nightjar
+
+fn parse_snapshot(feed: Feed, text: str) -> Snapshot fails { Invalid } {
+    let message = decode_updates(text)?
+    if message.header.gtfsRealtimeVersion != "2.0" || message.header.incrementality != "FULL_DATASET" {
+        fail Invalid { why: "expected a GTFS Realtime 2.0 FULL_DATASET snapshot" }
+    }
+    let snapshot = Snapshot { timestamp: update_timestamp(message.header.timestamp)? }
+    let entities: Map<str, bool> = Map.new()
+    let instances: Map<str, bool> = Map.new()
+    for item in message.entity {
+        let id = item.id
+        if id.trim() == "" || id.contains("\n") || id.contains("\r") || id.contains("\u{1b}") {
+            fail Invalid { why: "expected a printable entity ID" }
+        }
+        if entities.contains(id) { fail Invalid { why: "duplicate entity '$id'" } }
+        entities.insert(id.clone(), true)
+        if item.tripUpdate.timestamp is .Some(value) {
+            if update_timestamp(value)? > snapshot.timestamp { fail Invalid { why: "$id: update newer than header" } }
+        }
+        let revision = try { compile_revision(feed, item)? } catch {
+            Invalid { why } => fail Invalid { why: "$id: $why" },
+        }
+        let key = "${revision.trip}/${revision.day}/${revision.start}"
+        if instances.contains(key) { fail Invalid { why: "$id: more than one update for the same trip instance" } }
+        instances.insert(move key, true)
+        snapshot.revisions.push(move revision)
+    }
+    snapshot.revisions.sort_by_key(|revision: Revision| -> u64 { revision.start })
+    for i in 0..snapshot.revisions.len() {
+        let index = snapshot.revisions[i].trip
+        let group: Vec<u64> = snapshot.by_trip.get(index) ?? []
+        group.push(i)
+        snapshot.by_trip.insert(index, move group)
+    }
+    snapshot
+}
+
+fn read_snapshot(feed: Feed, file: str) -> Snapshot needs { std.sys.Fs } fails { Invalid } {
+    let text = read_text(file)?
+    try { parse_snapshot(feed, text)? } catch {
+        Invalid { why } => fail Invalid { why: "$file: $why" },
+    }
+}
+
+fn signed_seconds(value: i64) -> str {
+    if value > 0 { "+${value}s" } else { "${value}s" }
+}
+
+fn show_snapshot(feed: Feed, snapshot: Snapshot) -> str {
+    let result = "Snapshot ${snapshot.timestamp}  ${snapshot.revisions.len()} trip updates"
+    for revision in snapshot.revisions {
+        let trip = feed.catalog.trips[revision.trip]
+        result.push("\n${date_name(revision.day)} ${stamp(revision.start)}  ${trip.id}  [${revision.id}]")
+        if revision.canceled { result.push("  canceled"); continue }
+        let last = trip.calls.len() - 1
+        let planned_end = revision.start + trip.calls[last].arrival - trip.calls[0].departure
+        let first = revision.calls[0].departure.to_i64() - revision.start.to_i64()
+        let final = revision.calls[last].arrival.to_i64() - planned_end.to_i64()
+        result.push("  departure ${signed_seconds(first)}  arrival ${signed_seconds(final)}")
+        for seq in revision.skipped { result.push("  skip #$seq") }
+    }
+    result
+}

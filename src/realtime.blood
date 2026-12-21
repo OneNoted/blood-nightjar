@@ -1,0 +1,90 @@
+namespace nightjar
+
+struct RealtimeHeader {
+    gtfsRealtimeVersion: str
+    incrementality: str = "FULL_DATASET"
+    timestamp: std.json.Value
+}
+
+struct Descriptor {
+    tripId: str
+    startDate: str
+    startTime: str = ""
+    routeId: str = ""
+    directionId: Option<u64> = .None
+    scheduleRelationship: str = "SCHEDULED"
+}
+
+struct DelayEvent { delay: i64, uncertainty: u64 = 0 }
+
+struct StopUpdate {
+    stopSequence: Option<u64> = .None
+    stopId: str = ""
+    scheduleRelationship: str = "SCHEDULED"
+    arrival: Option<DelayEvent> = .None
+    departure: Option<DelayEvent> = .None
+}
+
+struct TripUpdate {
+    trip: Descriptor
+    delay: Option<i64> = .None
+    stopTimeUpdate: Vec<StopUpdate> = []
+    timestamp: Option<std.json.Value> = .None
+}
+
+struct UpdateEntity {
+    id: str
+    isDeleted: bool = false
+    tripUpdate: TripUpdate
+}
+
+struct RealtimeMessage {
+    header: RealtimeHeader
+    entity: Vec<UpdateEntity>
+}
+
+fn update_keys(section: str) -> Vec<str> {
+    if section == "feed" { return ["header", "entity"] }
+    if section == "header" { return ["gtfsRealtimeVersion", "incrementality", "timestamp", "feedVersion"] }
+    if section == "entity" { return ["id", "isDeleted", "tripUpdate"] }
+    if section == "tripUpdate" { return ["trip", "timestamp", "delay", "stopTimeUpdate", "vehicle"] }
+    if section == "trip" { return ["tripId", "routeId", "directionId", "startDate", "startTime", "scheduleRelationship"] }
+    if section == "stopTimeUpdate" { return ["stopSequence", "stopId", "scheduleRelationship", "arrival", "departure"] }
+    if section == "arrival" || section == "departure" { return ["delay", "uncertainty"] }
+    if section == "vehicle" { return ["id", "label", "licensePlate", "wheelchairAccessible"] }
+    []
+}
+
+fn check_update_keys(value: std.json.Value, section: str) fails { Invalid } {
+    if value is .Object { keys, values } {
+        let allowed = update_keys(section)
+        let seen: Map<str, bool> = Map.new()
+        for i in 0..keys.len() {
+            let name = keys[i]
+            if !allowed.contains(name) { fail Invalid { why: "unsupported $section field '$name'" } }
+            if seen.contains(name) { fail Invalid { why: "duplicate $section field '$name'" } }
+            seen.insert(name.clone(), true)
+            check_update_keys(values[i], name)?
+        }
+    } else if value is .List(items) {
+        for item in items { check_update_keys(item, section)? }
+    } else if value is .Null {
+        fail Invalid { why: "unexpected null in $section" }
+    }
+}
+
+fn decode_updates(text: str) -> RealtimeMessage fails { Invalid } {
+    try {
+        let raw = std.json.decode<std.json.Value>(text)?
+        check_update_keys(raw, "feed")?
+        std.json.decode<RealtimeMessage>(text)?
+    } catch {
+        std.json.Bad { at, field, message } => fail Invalid { why: "update JSON at byte $at $field: $message" },
+        Invalid { why } => fail Invalid { why },
+    }
+}
+
+fn update_timestamp(value: std.json.Value) -> u64 fails { Invalid } {
+    let text = if value is .Str(raw) { raw.clone() } else { std.json.encode(value) }
+    unsigned(text, 253402300799, "timestamp")?
+}

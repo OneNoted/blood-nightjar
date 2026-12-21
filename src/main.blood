@@ -11,6 +11,7 @@ fn usage() -> str {
     help.push("\nnightjar walk DIR FROM TO [--step-free]")
     help.push("\nnightjar changes DIR STOP [--step-free]")
     help.push("\nnightjar validate DIR")
+    help.push("\nnightjar updates DIR FILE")
     help.push("\nnightjar stops DIR [TERM]")
     help.push("\nnightjar routes DIR YYYYMMDD")
     help.push("\nnightjar services DIR YYYYMMDD")
@@ -80,6 +81,10 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words[0] == "routes" && words.len() == 3 {
         let day = service_day(words[2])?
         return list_routes(read_catalog(words[1])?, day)
+    }
+    if words[0] == "updates" && words.len() == 3 {
+        let feed = read_feed(words[1])?
+        return show_snapshot(feed, read_snapshot(feed, words[2])?)
     }
     if words[0] == "validate" && words.len() == 2 { return feed_summary(read_feed(words[1])?) }
     if words[0] == "trip" && words.len() == 3 { return show_trip(read_feed(words[1])?, words[2])? }

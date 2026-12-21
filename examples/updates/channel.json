@@ -1,0 +1,33 @@
+{
+  "header": {
+    "gtfsRealtimeVersion": "2.0",
+    "incrementality": "FULL_DATASET",
+    "timestamp": "1797839700"
+  },
+  "entity": [
+    {
+      "id": "signal-delay",
+      "tripUpdate": {
+        "trip": {"tripId": "R0800", "startDate": "20261221", "routeId": "RIDGE"},
+        "delay": 60,
+        "stopTimeUpdate": [
+          {"stopSequence": 20, "stopId": "MIL", "scheduleRelationship": "SKIPPED"},
+          {"stopId": "JR", "arrival": {"delay": 120}, "departure": {"delay": 180}}
+        ]
+      }
+    },
+    {
+      "id": "boat-maintenance",
+      "tripUpdate": {
+        "trip": {"tripId": "F0900", "startDate": "20261221", "scheduleRelationship": "CANCELED"}
+      }
+    },
+    {
+      "id": "shuttle-hold",
+      "tripUpdate": {
+        "trip": {"tripId": "CPOOL", "startDate": "20261221", "startTime": "09:15:00"},
+        "delay": 240
+      }
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+namespace nightjar
+
+struct Revision {
+    id: str
+    trip: u64
+    day: u64
+    start: u64
+    canceled: bool = false
+    calls: Vec<Call> = []
+    skipped: Vec<u64> = []
+}
+
+struct Snapshot {
+    timestamp: u64 = 0
+    revisions: Vec<Revision> = []
+    by_trip: Map<u64, Vec<u64>> = Map.new()
+}
+
+fn scheduled_start(trip: Trip, descriptor: Descriptor) -> u64 fails { Invalid } {
+    let first = trip.calls[0].departure
+    if trip.bands.len() == 0 {
+        if descriptor.startTime != "" && service_time(descriptor.startTime)? != first {
+            fail Invalid { why: "startTime disagrees with scheduled departure ${stamp(first)}" }
+        }
+        return first
+    }
+    if descriptor.startTime == "" { fail Invalid { why: "frequency trip requires startTime" } }
+    let time = service_time(descriptor.startTime)?
+    for band in trip.bands {
+        if time >= band.start && time < band.end && (time - band.start) % band.step == 0 {
+            if !band.exact { fail Invalid { why: "cannot address a non-exact frequency run" } }
+            return time
+        }
+    }
+    fail Invalid { why: "startTime is outside the scheduled headways" }
+}
+
+fn stop_updates(places: Places, trip: Trip, changes: Vec<StopUpdate>) -> Map<u64, StopUpdate> fails { Invalid } {
+    let updates: Map<u64, StopUpdate> = Map.new()
+    if changes.len() == 0 { return updates }
+    let indices: Map<u64, u64> = Map.new()
+    let positions: Map<str, u64> = Map.new()
+    for i in 0..trip.calls.len() {
+        let call = trip.calls[i]
+        let id = places.stops[call.stop].id
+        indices.insert(call.sequence, i)
+        let position = if positions.contains(id) { trip.calls.len() } else { i }
+        positions.insert(id.clone(), position)
+    }
+    for change in changes {
+        let i: u64 = 0
+        if change.stopSequence is .Some(seq) {
+            i = indices.get(seq) ?? fail Invalid { why: "unknown stopSequence $seq" }
+            if change.stopId != "" && places.stops[trip.calls[i].stop].id != change.stopId {
+                fail Invalid { why: "stopId disagrees with stopSequence $seq" }
+            }
+        } else {
+            i = positions.get(change.stopId) ?? fail Invalid { why: "expected a known stopId or stopSequence" }
+            if i == trip.calls.len() { fail Invalid { why: "repeated stop ${change.stopId} needs stopSequence" } }
+        }
+        if updates.contains(i) { fail Invalid { why: "multiple updates for stop_sequence ${trip.calls[i].sequence}" } }
+        let kind = change.scheduleRelationship
+        let timed = !(change.arrival is .None && change.departure is .None)
+        if kind == "SCHEDULED" {
+            if !timed { fail Invalid { why: "scheduled stop update requires an arrival or departure delay" } }
+        } else if kind == "SKIPPED" || kind == "NO_DATA" {
+            if timed { fail Invalid { why: "$kind cannot also specify a delay" } }
+        } else { fail Invalid { why: "unsupported stop relationship $kind" } }
+        updates.insert(i, change.clone())
+    }
+    updates
+}
+
+fn shifted(time: u64, delay: i64, sequence: u64) -> u64 fails { Invalid } {
+    if delay < -86400i64 || delay > 86400i64 { fail Invalid { why: "delay exceeds one day at sequence $sequence" } }
+    let value = time.to_i64() + delay
+    if value < 0 || value >= 172800 { fail Invalid { why: "sequence $sequence leaves the 48-hour service clock" } }
+    value.to_u64()
+}
+
+fn predict_calls(mut revision: Revision, trip: Trip, changes: Map<u64, StopUpdate>, initial: i64) fails { Invalid } {
+    let anchor = trip.calls[0].departure
+    if initial < -86400i64 || initial > 86400i64 { fail Invalid { why: "trip delay exceeds one day" } }
+    let delay = initial
+    let uncertain = false
+    let previous: u64 = 0
+    for i in 0..trip.calls.len() {
+        let call = trip.calls[i].clone()
+        let arrival = revision.start + call.arrival - anchor
+        let departure = revision.start + call.departure - anchor
+        let update = changes.get(i) ?? StopUpdate {}
+        if update.scheduleRelationship == "SKIPPED" {
+            call.pickup = 1
+            call.dropoff = 1
+            revision.skipped.push(call.sequence)
+        }
+        if update.scheduleRelationship == "NO_DATA" { delay = 0; uncertain = false }
+        if update.arrival is .Some(event) {
+            delay = event.delay
+            uncertain = event.uncertainty > 0
+        }
+        call.estimated = call.estimated || uncertain
+        call.arrival = shifted(arrival, delay, call.sequence)?
+        if update.departure is .Some(event) {
+            delay = event.delay
+            uncertain = event.uncertainty > 0
+        }
+        call.estimated = call.estimated || uncertain
+        call.departure = shifted(departure, delay, call.sequence)?
+        if call.arrival < previous || call.departure < call.arrival {
+            fail Invalid { why: "non-monotone prediction at stop_sequence ${call.sequence}" }
+        }
+        previous = call.departure
+        revision.calls.push(move call)
+    }
+}
+
+fn compile_revision(feed: Feed, entity: UpdateEntity) -> Revision fails { Invalid } {
+    if entity.isDeleted { fail Invalid { why: "deletion requires an incremental feed" } }
+    let update = entity.tripUpdate
+    let descriptor = update.trip
+    let index = feed.catalog.trip_ids.get(descriptor.tripId) ?? fail Invalid { why: "unknown tripId '${descriptor.tripId}'" }
+    let trip = feed.catalog.trips[index]
+    let day = service_day(descriptor.startDate)?
+    if !active(feed.catalog.calendar.services[trip.service], day) { fail Invalid { why: "trip inactive on ${descriptor.startDate}" } }
+    if descriptor.routeId != "" && descriptor.routeId != feed.catalog.routes[trip.route].id {
+        fail Invalid { why: "routeId does not match trip" }
+    }
+    if descriptor.directionId is .Some(direction) {
+        if direction > 1 || direction != trip.direction { fail Invalid { why: "directionId does not match trip" } }
+    }
+    let start = scheduled_start(trip, descriptor)?
+    let revision = Revision { id: entity.id.clone(), trip: index, day, start }
+    let changes_time = update.delay is .Some { .. } || update.stopTimeUpdate.len() > 0
+    if descriptor.scheduleRelationship == "CANCELED" {
+        if changes_time { fail Invalid { why: "canceled trip also contains timing changes" } }
+        revision.canceled = true
+    } else if descriptor.scheduleRelationship == "SCHEDULED" {
+        if !changes_time { fail Invalid { why: "scheduled trip update contains no changes" } }
+        let changes = stop_updates(feed.places, trip, update.stopTimeUpdate)?
+        predict_calls(mut revision, trip, changes, update.delay ?? 0i64)?
+    } else { fail Invalid { why: "unsupported trip relationship ${descriptor.scheduleRelationship}" } }
+    revision
+}
