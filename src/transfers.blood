@@ -58,6 +58,14 @@ fn read_interchanges(root: str) -> Places needs { std.sys.Fs } fails { Invalid }
     places
 }
 
+fn transfer_minimum(walk: u64, rule: Transfer) -> u64 {
+    if rule.seconds > walk { rule.seconds } else { walk }
+}
+
+fn rider_minimum(query: Query, required: u64) -> u64 {
+    if query.min_change > required { query.min_change } else { required }
+}
+
 fn crossings(places: Places, source: u64, reverse: bool, step_free: bool) -> Vec<Crossing> {
     let tree = walk_tree(places, [source], reverse, step_free)
     let stop = places.stops[source]
@@ -67,8 +75,7 @@ fn crossings(places: Places, source: u64, reverse: bool, step_free: bool) -> Vec
         let rule = rules.get(step.index) ?? Transfer {}
         let crossing = Crossing { stop: step.index, walk: step.seconds, paths: walk_edges(places, tree, step) }
         if rule.kind != 3 {
-            let time = if rule.seconds > step.seconds { rule.seconds } else { step.seconds }
-            crossing.change = .Some(time)
+            crossing.change = .Some(transfer_minimum(step.seconds, rule))
         }
         links.push(move crossing)
     }

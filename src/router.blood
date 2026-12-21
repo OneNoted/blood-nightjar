@@ -83,8 +83,11 @@ fn spread(mut state: Search, places: Places, source: u64) {
             let _ = improve(mut state.arrivals, link.stop, label, state.query.reverse)
         }
         if places.stops[link.stop].kind != 0 || base.rides >= state.query.max_rides { continue }
-        let delay = if base.rides == 0 { link.walk } else { link.change ?? continue }
-        if base.rides > 0 && delay < state.query.min_change { delay = state.query.min_change }
+        let delay = link.walk
+        if base.rides > 0 {
+            let change = link.change ?? continue
+            delay = rider_minimum(state.query, change) + state.query.buffer
+        }
         label.time = advance(state.query, base.at, delay) ?? continue
         if improve(mut state.ready, link.stop, label, state.query.reverse) {
             let _ = improve(mut state.next, link.stop, label, state.query.reverse)
@@ -172,7 +175,7 @@ fn journeys(feed: Feed, from: str, to: str, query: Query) -> Vec<Journey> fails 
     let state = search(feed, schedule, roots)
     let result: Vec<Journey> = []
     for label in ranked(state, goals) {
-        result.push(reconstruct(state.traces, label.trace, query.reverse))
+        result.push(reconstruct(feed.places, state, label.trace))
         if result.len() >= query.alternatives { break }
     }
     result

@@ -95,6 +95,13 @@ def main():
     assert "[R0800]" not in run("plan", "RID", "JB", "20261221", "07:56", "--max-walk", 119)
     accessible = run("plan", "RID", "PARK", "20261221", "07:56", "--step-free")
     assert "[DL lift]" in accessible and "wait 30s at PIER" in accessible
+    buffered = ("plan", "RID", "PARK", "20261221", "07:56", "--step-free", "--buffer")
+    boundary = json.loads(run(*buffered, 30, "--json"))["journeys"][0]
+    assert boundary["legs"][2]["connection_before"] == {
+        "interval_seconds": 300, "minimum_seconds": 270, "walk_seconds": 270, "buffer_seconds": 30, "spare_seconds": 0,
+    }
+    assert boundary["legs"][3]["connection_before"]["spare_seconds"] == 30
+    assert "[F0900]" in run(*buffered, 31)
     assert "R0814" not in run("board", "RID", "20261221", "08:00", 3, "--step-free", "--bike")
     assert "No journey" in run("plan", "RID", "PARK", "20261221", "07:56", "--max-rides", 2)
     rejected("unknown board option", "board", fixture, "PIER", "20261221", "08:00", "--arrive-by")

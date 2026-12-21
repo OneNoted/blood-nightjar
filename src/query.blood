@@ -10,6 +10,7 @@ struct Query {
     rider: Rider = Rider {}
     max_rides: u64 = 4294967295
     min_change: u64 = 0
+    buffer: u64 = 0
     max_walk: u64 = 7 * DAY
     alternatives: u64 = 1
     prefer: str = "time"
@@ -102,7 +103,7 @@ fn parse_routing(words: Vec<str>) -> RoutingRequest fails { Invalid } {
         if reach && (flag == "--hours" || flag == "--alternatives") {
             fail Invalid { why: "${words[0]} does not take $flag" }
         }
-        if flag != "--hours" && flag != "--max-rides" && flag != "--min-change"
+        if flag != "--hours" && flag != "--max-rides" && flag != "--min-change" && flag != "--buffer"
             && flag != "--prefer" && flag != "--alternatives" && flag != "--max-walk" {
             fail Invalid { why: "unknown ${words[0]} option '$flag'" }
         }
@@ -112,6 +113,7 @@ fn parse_routing(words: Vec<str>) -> RoutingRequest fails { Invalid } {
             if horizon == 0 { fail Invalid { why: "$flag must be positive" } }
         } else if flag == "--max-rides" { query.max_rides = unsigned(words[i], 4294967295, flag)? }
         else if flag == "--min-change" { query.min_change = unsigned(words[i], DAY, flag)? }
+        else if flag == "--buffer" { query.buffer = unsigned(words[i], DAY, flag)? }
         else if flag == "--max-walk" { query.max_walk = unsigned(words[i], 7 * DAY, flag)? }
         else if flag == "--alternatives" {
             query.alternatives = unsigned(words[i], 50, flag)?

@@ -28,6 +28,8 @@ def compare_plan(run, *args):
         assert (props["journey"], props["leg"]) == (i, j)
         for key in ["kind", "departure", "arrival", "wait_before_seconds"]:
             assert props[key] == leg[key]
+        change = leg["connection_before"]
+        assert props["connection_spare_seconds"] == (change["spare_seconds"] if change else None)
         assert geom["type"] == "LineString" and len(geom["coordinates"]) >= 2
         for key, index in [("from", 0), ("to", -1)]:
             p = leg[key]["point"]

@@ -23,6 +23,14 @@ class Event(NamedTuple):
     time: int
 
 
+@dataclass(frozen=True)
+class Constraints:
+    minimum: int = 0
+    buffer: int = 0
+    rides: int = INF
+    walk: int = INF
+
+
 @dataclass
 class Graph:
     size: int
@@ -31,6 +39,7 @@ class Graph:
     rides: list[tuple[Event, Event, str]]
 
     blocked: frozenset[int] = frozenset()
+    limits: Constraints = Constraints()
 
     def distances(self):
         cost = [[INF] * self.size for _ in range(self.size)]
@@ -51,6 +60,7 @@ class Graph:
             {(b, a): minimum for (a, b), minimum in self.rules.items()},
             [(Event(b.stop, -b.time), Event(a.stop, -a.time), trip) for a, b, trip in self.rides],
             self.blocked,
+            self.limits,
         )
 
     def outcomes(self, src, dst, start, require_ride=False):
@@ -65,8 +75,10 @@ class Graph:
                 continue
             least_walked[key] = walked
             home = walk[event.stop][dst]
-            if (rides or not require_ride) and event.time + home <= start + DAY:
+            if (rides or not require_ride) and event.time + home <= start + DAY and walked + home <= self.limits.walk:
                 candidates.add((event.time + home, rides, walked + home))
+            if rides >= self.limits.rides:
+                continue
             for board, alight, _ in self.rides:
                 distance = duration = walk[event.stop][board.stop]
                 if rides and (event.stop, board.stop) in self.rules:
@@ -76,7 +88,9 @@ class Graph:
                     if distance == INF:
                         distance = minimum
                     duration = max(distance, minimum)
-                if event.time + duration <= board.time:
+                if rides:
+                    duration = max(duration, self.limits.minimum) + self.limits.buffer
+                if event.time + duration <= board.time and walked + distance <= self.limits.walk:
                     heapq.heappush(heap, (rides + 1, walked + distance, alight))
         best = []
         for label in sorted(candidates):
@@ -95,7 +109,7 @@ class Graph:
                 if outcomes and outcomes[0][0] < earliest:
                     earliest = outcomes[0][0]
                     pairs.append((departure, earliest))
-        return list(reversed(pairs)), walk[dst] if walk[dst] <= end - start else None
+        return list(reversed(pairs)), walk[dst] if walk[dst] <= min(end - start, self.limits.walk) else None
 
 
 def date(day):
@@ -254,10 +268,15 @@ def check_result(text, graph, src, dst, start):
     begin, end, rides, walk = match.groups()
     cursor, location = start, src
     n_rides = walked = 0
-    alighted = None
+    alighted = margin = None
+    prior_walk = 0
     first = True
     for line in details:
         if line.startswith("  wait "):
+            continue
+        if line.startswith("  change "):
+            assert margin is None and alighted
+            margin = tuple(map(int, re.findall(r"(\d+)s", line)))
             continue
         leg = re.match(rf"  {stamp} -> {stamp}  (.*?)  (\d+) \(.*\) -> (\d+) \(.*\)$", line)
         if not leg:
@@ -273,7 +292,13 @@ def check_result(text, graph, src, dst, start):
             assert (Event(a, departure), Event(b, arrival), trip[1]) in graph.rides
             if alighted:
                 minimum = graph.rules.get((alighted.stop, a), 0)
-                assert minimum is not None and departure >= alighted.time + minimum
+                assert minimum is not None
+                interval = departure - alighted.time
+                minimum = max(minimum, walked - prior_walk, graph.limits.minimum)
+                spare = interval - minimum - graph.limits.buffer
+                assert spare >= 0 and margin == (interval, minimum, graph.limits.buffer, spare)
+                margin = None
+            prior_walk = walked
             alighted = Event(b, arrival)
             n_rides += 1
         elif mode == "transfer":
@@ -293,6 +318,7 @@ def check_result(text, graph, src, dst, start):
         cursor, location = arrival, b
     assert (location, cursor) == (dst, seconds(end))
     assert (n_rides, walked) == (int(rides), int(walk))
+    assert margin is None and walked <= graph.limits.walk and n_rides <= graph.limits.rides
     assert cursor <= start + DAY
     return seconds(begin), cursor, n_rides, walked
 
@@ -337,13 +363,21 @@ def check_profile(binary, folder, graph, src, dst, start, changes, seed):
     assert pairs == expected, (seed, pairs, expected)
 
 
-def exercise(binary, folder, seed, updated, scenario, reach, profile):
+def exercise(binary, folder, seed, options):
+    updated, scenario, reach, profile = options.updates, options.scenario, options.reach, options.profile
     graph, src, dst, start, trips = build_case(folder, seed, updated)
     changes = ["--updates", folder / "updates.json"] if updated else []
     headings = ["Snapshot 1000"] if updated else []
     if scenario:
         changes.extend(["--scenario", folder / "closures.txt"])
         headings.extend(apply_closures(folder, graph, trips, seed, src, dst))
+    if options.constraints:
+        rng = random.Random(seed ^ 0xD36)
+        limits = Constraints(rng.choice([0, 30, 120]), rng.choice([0, 15, 60, 120]),
+                             rng.choice([0, 1, 2, 4, 10, 10]), rng.choice([0, 90, 300, 1800]))
+        graph.limits = limits
+        changes.extend(["--buffer", limits.buffer, "--min-change", limits.minimum,
+                        "--max-walk", limits.walk, "--max-rides", limits.rides])
     if profile:
         check_profile(binary, folder, graph, src, dst, start, changes, seed)
     deadline = start + 1800 + seed % 27 * 60
@@ -378,13 +412,14 @@ def main():
     parser.add_argument("--scenario", action="store_true", help="close a trip, a walkway and sometimes a platform")
     parser.add_argument("--reach", action="store_true", help="also check every reachable platform in both directions")
     parser.add_argument("--profile", action="store_true", help="compare against every feasible first boarding time")
+    parser.add_argument("--constraints", action="store_true", help="vary transfer, buffer, walk and boarding limits")
     args = parser.parse_args()
     if args.cases < 1:
         parser.error("--cases must be positive")
     binary = subprocess.check_output(["mise", "which", "transfusion"], cwd=ROOT, text=True).strip()
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
-        found = sum(exercise(binary, Path(tmp), args.seed + i, args.updates, args.scenario, args.reach, args.profile) for i in range(args.cases))
+        found = sum(exercise(binary, Path(tmp), args.seed + i, args) for i in range(args.cases))
     print(f"{args.cases * 2} time-expanded queries passed ({found} reachable, {args.cases * 2 - found} unreachable)")
     if args.reach:
         print(f"{args.cases * 2} complete reachability comparisons passed")

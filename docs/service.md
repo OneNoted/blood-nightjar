@@ -1,5 +1,22 @@
 # Service analysis
 
+## Leave time for a connection
+
+```sh
+mise run run -- plan examples/bracken RID PARK 20261221 07:56 --step-free --buffer 30
+```
+
+The train and ferry are five minutes apart. Taking the lift consumes
+270 seconds and reserving 30 more leaves zero seconds spare. The ferry
+and island bus are three minutes apart. Their same-stop transfer has a
+two-minute minimum, leaving 30 seconds spare after the same buffer.
+A later train prediction can still break either connection.
+
+A buffer is additional time at every change of vehicle. It does not
+apply to the initial walk or the final walk. A total minimum such as
+`--min-change 180` can be combined with the buffer. See the [reported
+connection fields](output.md#plans) for how the two interact.
+
 ## Departure profiles
 
 ```sh

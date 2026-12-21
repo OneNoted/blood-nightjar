@@ -52,6 +52,7 @@ struct LegProperties {
     departure: str
     arrival: str
     wait_before_seconds: u64
+    connection_spare_seconds: Option<u64> = .None
     geometry_source: str = "none"
     label: str = ""
     mode: str = ""
@@ -126,6 +127,7 @@ fn leg_feature(feed: Feed, leg: Leg, journey: u64, number: u64, wait: u64) -> Le
         from_stop_id: feed.places.stops[leg.from].id.clone(), to_stop_id: feed.places.stops[leg.to].id.clone(),
         departure: local_time(leg.start), arrival: local_time(leg.end),
     }
+    if leg.connection_before is .Some(change) { props.connection_spare_seconds = .Some(change.spare_seconds) }
     let stops: Vec<u64> = []
     if leg.ride is .Some(ride) {
         let trip = feed.catalog.trips[ride.run.trip]

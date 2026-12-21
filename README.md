@@ -136,11 +136,15 @@ lift and reach the ferry with 30 seconds to spare.
   or alighting times. It still permits riding through untimed stops.
 - `--min-change SECONDS` sets a floor on the total time between two
   rides. It includes the walk and any transfer time in the feed.
+- `--buffer SECONDS` reserves extra time after the walking and transfer
+  requirements. With `--step-free` on the first trip, a 30-second buffer
+  still catches the 08:33 ferry. A 31-second buffer means waiting for
+  the 09:00 sailing.
 - `--max-rides N` limits boardings. Zero allows walking only.
 - `--max-walk SECONDS` sets a total budget across the entire journey.
 
-The last three options apply to `plan`. None of the access flags establish
-current equipment availability.
+The last four options apply to journeys, profiles and network reach.
+None of the access flags establish current equipment availability.
 
 The command returns 0 for a valid query, including an empty result.
 Malformed input returns 2 with a diagnostic on stderr. Run

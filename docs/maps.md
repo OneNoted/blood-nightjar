@@ -38,7 +38,8 @@ mode. Use the one-based `journey` and `leg` properties to group the
 results of `--alternatives`. Each feature includes the original stop
 IDs, local times and wait before the leg. Ride features carry route
 and trip IDs, service date, scheduled first departure, label, mode
-and estimate flag. Walk features give pathway IDs in order.
+and estimate flag. Connecting rides include the remaining margin as
+`connection_spare_seconds`. Walk features give pathway IDs in order.
 
 Check `geometry_source` before using a line.
 

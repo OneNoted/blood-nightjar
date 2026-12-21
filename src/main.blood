@@ -4,11 +4,11 @@ const VERSION: str = "0.4.0"
 
 fn usage() -> str {
     let help = "nightjar plan DIR FROM TO YYYYMMDD HH:MM[:SS] [--arrive-by] [--hours N]"
-    help.push("\n  [--max-rides N] [--min-change SECONDS] [--step-free] [--bike] [--scheduled-only]")
+    help.push("\n  [--max-rides N] [--min-change SECONDS] [--buffer SECONDS] [--step-free] [--bike] [--scheduled-only]")
     help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS] [--json|--geojson]")
     help.push("\n  [--updates FILE] [--scenario FILE]")
     help.push("\nnightjar profile DIR FROM TO YYYYMMDD HH:MM[:SS] MINUTES [--limit N] [--offset SECONDS]")
-    help.push("\n  [--step-free] [--bike] [--scheduled-only] [--max-rides N] [--min-change SECONDS] [--max-walk SECONDS]")
+    help.push("\n  [--step-free] [--bike] [--scheduled-only] [--max-rides N] [--min-change SECONDS] [--buffer SECONDS] [--max-walk SECONDS]")
     help.push("\n  [--updates FILE] [--scenario FILE] [--json]")
     help.push("\nnightjar reach DIR STOP YYYYMMDD HH:MM[:SS] MINUTES [plan options except --hours and --alternatives]")
     help.push("\nnightjar coverage DIR STOP YYYYMMDD HH:MM[:SS] MINUTES [reach options including --updates or --scenario]")

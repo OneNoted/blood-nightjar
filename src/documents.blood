@@ -38,6 +38,7 @@ struct LegRecord {
     departure: str
     arrival: str
     wait_before_seconds: u64
+    connection_before: Option<Connection> = .None
     run: Option<RunRecord> = .None
     pathways: Vec<PathRecord> = []
 }
@@ -114,6 +115,7 @@ fn leg_record(feed: Feed, leg: Leg, wait: u64) -> LegRecord {
     let record = LegRecord {
         kind: "transfer", from: stop_record(feed.places, leg.from), to: stop_record(feed.places, leg.to),
         departure: local_time(leg.start), arrival: local_time(leg.end), wait_before_seconds: wait,
+        connection_before: leg.connection_before.clone(),
     }
     if leg.ride is .Some(ride) {
         let run = run_record(feed, ride.run, ride.board, .Some(ride.alight), ride.estimated)

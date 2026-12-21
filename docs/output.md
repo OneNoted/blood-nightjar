@@ -31,6 +31,16 @@ objects, `departure`, `arrival` and `wait_before_seconds`.
   minimum-transfer rule. Both the run and the pathway list are empty.
   The duration counts toward the walking budget.
 
+Every ride after the first has a `connection_before` object. The
+`interval_seconds` run from the previous vehicle's arrival to this
+departure. The `minimum_seconds` are the largest of the intervening
+`walk_seconds`, the transfer rule and the rider's `--min-change` floor.
+Deduct that minimum and the requested `buffer_seconds` from the interval
+to get `spare_seconds`. This is the remaining margin after all constraints.
+A zero means an exact fit. The object is null on the first ride and
+on walking and transfer legs. Wait before the leg can exceed the
+remaining margin.
+
 ## Boards
 
 The top level identifies the requested `stop_id`. Each entry in
