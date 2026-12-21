@@ -1,0 +1,17 @@
+namespace nightjar
+
+fn read_text(path: str) -> str needs { std.sys.Fs } fails { Invalid } {
+    let info = std.sys.Fs.stat(path) ?? fail Invalid { why: "cannot stat $path" }
+    if !(info.kind is .File) { fail Invalid { why: "expected a regular file: $path" } }
+    std.sys.Fs.read_text(path) ?? fail Invalid { why: "cannot read $path as UTF-8" }
+}
+
+fn feed_table(root: str, name: str, columns: Vec<str>) -> Table needs { std.sys.Fs } fails { Invalid } {
+    let path = "$root/$name.txt"
+    open_table("$name.txt", read_text(path)?, columns)?
+}
+
+fn has_table(root: str, name: str) -> bool needs { std.sys.Fs } fails { Invalid } {
+    let path = "$root/$name.txt"
+    std.sys.Fs.exists(path) ?? fail Invalid { why: "cannot inspect $path" }
+}
