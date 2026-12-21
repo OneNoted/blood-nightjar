@@ -1,0 +1,69 @@
+namespace nightjar
+
+test "interleaved frequencies count coincident vehicles as one departure opportunity" {
+    let a = DepartureBand { first: 10, last: 50, step: 10 }
+    let b = DepartureBand { first: 20, last: 50, step: 15, estimated: true }
+    let c = DepartureBand { first: 25, last: 25, step: 0 }
+    let stats = headway_stats([b, c, a], Span { lo: 0, hi: 70 })
+    assert stats.departures == 9 && stats.opportunities == 7 && stats.estimated == 3
+    assert (stats.first ?? 0) == 10 && (stats.last ?? 0) == 50
+    assert stats.gap.lo == 50 && stats.gap.hi == 70
+    assert stats.squared_wait_intervals == 400
+}
+
+test "dense bands consume the full run count without an expanded board" {
+    let stats = headway_stats([DepartureBand { first: 0, last: 604800, step: 1 }], Span { lo: 0, hi: 604800 })
+    assert stats.departures == 604801 && stats.opportunities == 604801
+    assert stats.gap.lo == 0 && stats.gap.hi == 1
+    assert stats.squared_wait_intervals == 604800
+}
+
+test "window boundaries include the last departure and isolate the unserved tail" {
+    let feed = frequency_feed("T,08:00:00,09:00:00,600,1")?
+    let span = morning()?
+    let row = headway_report(feed, feed, "A", span, Rider {})?.groups[0]
+    assert row.departures == 6 && row.unserved_tail_seconds == 600
+    assert (row.mean_headway_seconds ?? 0.0) == 600.0 && (row.mean_wait_seconds ?? 0.0) == 300.0
+    assert row.gap_start == "2026-12-25T08:00:00" && row.gap_end == "2026-12-25T08:10:00"
+    let prefix = forward_span(span.lo, 1200)
+    assert headway_report(feed, feed, "A", prefix, Rider {})?.groups[0].departures == 3
+    let tiny = forward_span(span.lo + 1, 598)
+    assert headway_report(feed, feed, "A", tiny, Rider {})?.groups.len() == 0
+    assert departures(feed, [0], tiny, 1, Rider {}).len() == 0
+}
+
+test "conditional wait remains undefined with only a departure at the start" {
+    let feed = update_feed()?
+    let one = headway_report(feed, feed, "A", morning()?, Rider {})?.groups[0]
+    assert one.mean_wait_seconds is .None && one.mean_headway_seconds is .None
+    assert one.unserved_tail_seconds == 3600 && one.departures == 1
+    let span = forward_span(morning()?.lo - 240, 450)
+    let later = headway_report(feed, feed, "A", span, Rider {})?.groups[0]
+    assert (later.mean_wait_seconds ?? 0.0) == 120.0 && later.unserved_tail_seconds == 210
+    assert later.longest_gap_seconds == 240
+}
+
+test "suspended groups keep scheduled counts while delays can create new service in a window" {
+    let feed = update_feed()?
+    let closed = close_for_test(feed, "trip,T,Unavailable")?
+    let row = headway_report(feed, closed, "A", morning()?, Rider {})?.groups[0]
+    assert row.scheduled_departures == 1 && row.departures == 0 && row.distinct_times == 0
+    assert row.first is .None && row.last is .None && row.longest_gap_seconds == 3600
+    let late = feed.clone()
+    late.snapshot = forecast(feed, ",\"delay\":90")?
+    let span = forward_span(morning()?.lo + 30, 60)
+    let added = headway_report(feed, late, "A", span, Rider {})?.groups[0]
+    assert added.scheduled_departures == 0 && added.departures == 1
+    assert (added.mean_wait_seconds ?? 0.0) == 30.0 && added.unserved_tail_seconds == 0
+}
+
+test "station headways separate platforms and apply scheduled-only before counting" {
+    let feed = interchange_feed("")?
+    let report = headway_report(feed, feed, "S", morning()?, Rider {})?
+    assert report.groups.len() == 1 && report.groups[0].stop_id == "C"
+    let buses = frequency_feed("T,08:00:00,08:30:00,600,1\nT,08:30:00,09:00:00,900,0")?
+    let all = headway_report(buses, buses, "A", morning()?, Rider {})?.groups[0]
+    assert all.estimated_departures == 2 && all.departures == 5
+    let strict = headway_report(buses, buses, "A", morning()?, Rider { scheduled_only: true })?.groups[0]
+    assert strict.departures == 3 && strict.estimated_departures == 0
+}

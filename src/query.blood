@@ -35,15 +35,18 @@ fn option_path(words: Vec<str>, i: u64, flag: str) -> str fails { Invalid } {
     words[i].clone()
 }
 
+fn minute_budget(text: str) -> u64 fails { Invalid } {
+    let duration = unsigned(text, 10080, "minutes")? * 60
+    if duration == 0 { fail Invalid { why: "minutes must be positive" } }
+    duration
+}
+
 fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
     let reach = words[0] == "reach" || words[0] == "coverage"
     let at = if reach { instant(words[3], words[4])? } else { instant(words[4], words[5])? }
     let query = Query { span: Span { lo: at, hi: at } }
     let horizon = DAY
-    if reach {
-        horizon = unsigned(words[5], 10080, "minutes")? * 60
-        if horizon == 0 { fail Invalid { why: "minutes must be positive" } }
-    }
+    if reach { horizon = minute_budget(words[5])? }
     let seen: Map<str, bool> = Map.new()
     let i: u64 = 6
     while i < words.len() {

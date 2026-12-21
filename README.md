@@ -51,6 +51,17 @@ H:MM:SS. Extended service hours are valid up to 47:59:59. An estimate
 appears as `~estimated` in text. Times describe the timetable, with
 no timezone conversion or daylight-saving adjustment.
 
+### Check gaps in service
+
+```sh
+mise run run -- headways examples/bracken PIER 20261221 08:30 90 --updates examples/updates/channel.json
+```
+
+The cancelled 09:00 ferry leaves a 62-minute gap between sailings.
+The [service report](docs/service.md) groups departures by platform,
+route and direction. It includes a time-weighted average wait and
+reports the part of the window after the final departure separately.
+
 ### Find every stop in reach
 
 ```sh
@@ -175,6 +186,7 @@ The examples contain original fictional data.
 With Python 3.10 or later, `mise run verify` also exercises the CLI and
 compares 100 static networks, 40 with service updates and 30 with both
 updates and closures against an independent time-expanded reference.
+The suite independently expands headways in 48 schedules.
 The mixed cases also compare every reachable platform, and the CLI
 examples cross-check GeoJSON layers against the corresponding JSON.
 To reproduce a single static case, pass its seed to

@@ -19,9 +19,18 @@ fn keep_departure(mut board: Vec<Departure>, item: Departure, limit: u64) {
     if board.len() > limit { board.truncate(limit) }
 }
 
-fn departures(feed: Feed, stops: Vec<u64>, span: Span, limit: u64, rider: Rider) -> Vec<Departure> {
-    let board: Vec<Departure> = []
-    if limit == 0 { return board }
+struct BoardingWindow {
+    series: Series
+    call: u64
+    stop: u64
+    offset: u64
+    first: u64
+    last: u64
+    estimated: bool
+}
+
+fn boarding_windows(feed: Feed, stops: Vec<u64>, span: Span, rider: Rider) -> Vec<BoardingWindow> {
+    let result: Vec<BoardingWindow> = []
     for series in service_series(feed, span) {
         let trip = operating_trip(feed, series)
         if !allowed_trip(trip, series, rider) { continue }
@@ -29,17 +38,31 @@ fn departures(feed: Feed, stops: Vec<u64>, span: Span, limit: u64, rider: Rider)
             let call = trip.calls[i]
             if call.pickup != 0 || !stops.contains(call.stop) || !allowed_call(feed.places, call, rider) { continue }
             let offset = call.departure - trip.calls[0].departure
-            let start = first_run(series, offset, span.lo) ?? continue
-            while start <= series.last && start + offset <= span.hi {
-                let at = start + offset
-                if board.len() == limit && board[limit - 1].at <= at { break }
-                keep_departure(mut board, Departure {
-                    at, run: identify_run(feed, series, start), call: i, stop: call.stop,
-                    estimated: series.estimated || call.estimated,
-                }, limit)
-                if series.step == 0 { break }
-                start += series.step
-            }
+            let first = first_run(series, offset, span.lo) ?? continue
+            let last = last_run(series, offset, span.hi) ?? continue
+            if first > last { continue }
+            result.push(BoardingWindow {
+                series, call: i, stop: call.stop, offset, first: first + offset, last: last + offset,
+                estimated: series.estimated || call.estimated,
+            })
+        }
+    }
+    result
+}
+
+fn departures(feed: Feed, stops: Vec<u64>, span: Span, limit: u64, rider: Rider) -> Vec<Departure> {
+    let board: Vec<Departure> = []
+    if limit == 0 { return board }
+    for window in boarding_windows(feed, stops, span, rider) {
+        let at = window.first
+        loop {
+            if board.len() == limit && board[limit - 1].at <= at { break }
+            keep_departure(mut board, Departure {
+                at, run: identify_run(feed, window.series, at - window.offset), call: window.call,
+                stop: window.stop, estimated: window.estimated,
+            }, limit)
+            if at == window.last { break }
+            at += window.series.step
         }
     }
     board
@@ -59,4 +82,53 @@ fn show_board(feed: Feed, id: str, span: Span, board: Vec<Departure>) -> str {
         result.push(prediction_text(prediction(feed, item.run, item.call, .None)))
     }
     result
+}
+
+struct BoardRequest {
+    span: Span
+    limit: u64
+    rider: Rider
+    files: Sources
+    json: bool
+}
+
+fn board_request(words: Vec<str>) -> BoardRequest fails { Invalid } {
+    let at = instant(words[3], words[4])?
+    let limit: u64 = 10
+    let i: u64 = 5
+    let horizon = DAY
+    if words[0] == "headways" {
+        horizon = minute_budget(words[i])?
+        i += 1
+    } else if i < words.len() && !words[i].starts_with("--") {
+        limit = unsigned(words[i], 100, "limit")?
+        if limit == 0 { fail Invalid { why: "limit must be positive" } }
+        i += 1
+    }
+    let rider = Rider {}
+    let json = false
+    let files = Sources {}
+    let seen: Map<str, bool> = Map.new()
+    while i < words.len() {
+        let flag = words[i]
+        i += 1
+        if seen.contains(flag) { fail Invalid { why: "duplicate option $flag" } }
+        seen.insert(flag.clone(), true)
+        if flag == "--json" { json = true; continue }
+        if set_source(mut files, words, i, flag)? {
+            i += 1
+            continue
+        }
+        if !set_preference(mut rider, flag) { fail Invalid { why: "unknown ${words[0]} option '$flag'" } }
+    }
+    BoardRequest { span: forward_span(at, horizon), limit, rider, files: move files, json }
+}
+
+fn board_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    let request = board_request(words)?
+    let feed = operating_feed(words[1], request.files)?
+    let stops = platforms(feed.places, words[2])?
+    let board = departures(feed, stops, request.span, request.limit, request.rider)
+    if request.json { return std.json.encode(board_document(feed, words[2], request.span, board)) }
+    "${snapshot_heading(feed)}${show_board(feed, words[2], request.span, board)}"
 }

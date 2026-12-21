@@ -64,8 +64,8 @@ fn crossings(places: Places, source: u64, reverse: bool, step_free: bool) -> Vec
     let rules = if reverse { stop.reverse_changes.clone() } else { stop.changes.clone() }
     let links: Vec<Crossing> = []
     for step in tree.order {
-        let rule = rules.get(step.stop) ?? Transfer {}
-        let crossing = Crossing { stop: step.stop, walk: step.seconds, paths: walk_edges(places, tree, step) }
+        let rule = rules.get(step.index) ?? Transfer {}
+        let crossing = Crossing { stop: step.index, walk: step.seconds, paths: walk_edges(places, tree, step) }
         if rule.kind != 3 {
             let time = if rule.seconds > step.seconds { rule.seconds } else { step.seconds }
             crossing.change = .Some(time)

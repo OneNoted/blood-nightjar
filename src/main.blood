@@ -12,6 +12,7 @@ fn usage() -> str {
     help.push("\nnightjar impact DIR FROM TO YYYYMMDD HH:MM[:SS] [--updates FILE|--scenario FILE] [plan options except --geojson]")
     help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
     help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json] [--updates FILE] [--scenario FILE]")
+    help.push("\nnightjar headways DIR STOP YYYYMMDD HH:MM[:SS] MINUTES [board options]")
     help.push("\nnightjar walk DIR FROM TO [--step-free]")
     help.push("\nnightjar changes DIR STOP [--step-free]")
     help.push("\nnightjar validate DIR")
@@ -50,39 +51,6 @@ fn show_choices(feed: Feed, from: str, to: str, span: Span, choices: Vec<Journey
     "${snapshot_heading(feed)}$result"
 }
 
-fn board_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
-    let at = instant(words[3], words[4])?
-    let limit: u64 = 10
-    let i: u64 = 5
-    if i < words.len() && !words[i].starts_with("--") {
-        limit = unsigned(words[i], 100, "limit")?
-        if limit == 0 { fail Invalid { why: "limit must be positive" } }
-        i += 1
-    }
-    let rider = Rider {}
-    let json = false
-    let files = Sources {}
-    let seen: Map<str, bool> = Map.new()
-    while i < words.len() {
-        let flag = words[i]
-        i += 1
-        if seen.contains(flag) { fail Invalid { why: "duplicate option $flag" } }
-        seen.insert(flag.clone(), true)
-        if flag == "--json" { json = true; continue }
-        if set_source(mut files, words, i, flag)? {
-            i += 1
-            continue
-        }
-        if !set_preference(mut rider, flag) { fail Invalid { why: "unknown board option '$flag'" } }
-    }
-    let feed = operating_feed(words[1], files)?
-    let span = forward_span(at, DAY)
-    let stops = platforms(feed.places, words[2])?
-    let board = departures(feed, stops, span, limit, rider)
-    if json { return std.json.encode(board_document(feed, words[2], span, board)) }
-    "${snapshot_heading(feed)}${show_board(feed, words[2], span, board)}"
-}
-
 fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words.len() == 0 || (words.len() == 1 && words[0] == "--help") { return usage() }
     if words[0] == "--version" && words.len() == 1 { return "nightjar $VERSION" }
@@ -119,6 +87,7 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words[0] == "walk" && (words.len() == 4 || (words.len() == 5 && words[4] == "--step-free")) {
         return show_walk(read_paths(words[1])?, words[2], words[3], words.len() == 5)?
     }
+    if words[0] == "headways" && words.len() >= 6 { return headways_command(words)? }
     if words[0] == "board" && words.len() >= 5 { return board_command(words)? }
     if words[0] == "stops" && (words.len() == 2 || words.len() == 3) {
         let term = if words.len() == 3 { words[2].clone() } else { "" }

@@ -55,6 +55,11 @@ def main():
     assert "First choice  departure" in run("impact", "RID", "DR", "20261221", "08:40",
                                               "--updates", changes, "--arrive-by")
     rejected("impact requires", "impact", fixture, "RID", "PARK", "20261221", "07:56")
+    headways = json.loads(run("headways", "PIER", "20261221", "08:30", 90, "--updates", changes, "--json"))
+    ferry_service, = headways["groups"]
+    assert ferry_service["departures"] == 2 and ferry_service["scheduled_departures"] == 3
+    assert ferry_service["longest_gap_seconds"] == 3720 and ferry_service["unserved_tail_seconds"] == 1500
+    rejected("unknown headways option", "headways", fixture, "PIER", "20261221", "08:30", 90, "--arrive-by")
     lift = "examples/updates/lift.csv"
     storm = "examples/updates/storm.csv"
     detour = run("plan", "RID", "PARK", "20261221", "07:56", "--step-free", "--scenario", lift)
