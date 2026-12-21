@@ -62,6 +62,12 @@ def main():
     assert [row["id"] for row in board["closures"]] == ["CHANNEL", "OLD", "R0814"]
     assert board["snapshot_timestamp"] == updated["snapshot_timestamp"] and not board["departures"]
     rejected("duplicate option", "plan", fixture, "A", "B", "20261225", "07:00", "--scenario", storm, "--scenario", lift)
+    reach = json.loads(run("reach", "RID", "20261221", "07:56", 62, "--json"))
+    assert len(reach["stops"]) == 12 and reach["stops"][-1]["stop"]["stop_id"] == "PARK"
+    assert reach["stops"][-1]["elapsed_seconds"] == 62 * 60 and reach["stops"][1]["estimated"]
+    assert "PARK" not in run("reach", "RID", "20261221", "07:56", 62, "--step-free", "--scenario", lift)
+    assert "RID" in run("reach", "PARK", "20261221", "09:00", 60, "--arrive-by")
+    rejected("minutes", "reach", fixture, "RID", "20261221", "07:56", 0)
     daytime = run("plan", "RID", "PARK", "20261221", "07:56")
     assert "08:58:00  3 rides  240s walking" in daytime
     assert all(f"[{trip}]" in daytime for trip in ("R0800", "F0833", "L0850"))

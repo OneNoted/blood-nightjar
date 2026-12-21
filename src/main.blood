@@ -7,6 +7,7 @@ fn usage() -> str {
     help.push("\n  [--max-rides N] [--min-change SECONDS] [--step-free] [--bike] [--scheduled-only]")
     help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS] [--json]")
     help.push("\n  [--updates FILE] [--scenario FILE]")
+    help.push("\nnightjar reach DIR STOP YYYYMMDD HH:MM[:SS] MINUTES [plan options except --hours and --alternatives]")
     help.push("\nnightjar impact DIR FROM TO YYYYMMDD HH:MM[:SS] [plan options, including --updates or --scenario]")
     help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
     help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json] [--updates FILE] [--scenario FILE]")
@@ -81,6 +82,7 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words.len() == 0 || (words.len() == 1 && words[0] == "--help") { return usage() }
     if words[0] == "--version" && words.len() == 1 { return "nightjar $VERSION" }
     if words[0] == "plan" && words.len() >= 6 { return plan_command(words)? }
+    if words[0] == "reach" && words.len() >= 6 { return reach_command(words)? }
     if words[0] == "impact" && words.len() >= 6 { return impact_command(words)? }
     if words[0] == "clock" && words.len() == 2 {
         let time = minutes(words[1])?

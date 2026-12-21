@@ -5,7 +5,7 @@ mise run run -- board examples/bracken PIER 20261226 00:01 1 --json
 mise run run -- plan examples/bracken RID PARK 20261226 00:48 --arrive-by --json
 ```
 
-Both commands return one UTF-8 JSON object with `version` 1. Treat new
+These commands return one UTF-8 JSON object with `version` 1. Treat new
 fields as optional additions. The `timezone` field comes from agency.txt
 or is empty. Timestamps such as `2026-12-26T00:20:00` describe local
 calendar dates and times, without a UTC offset. The inclusive `earliest`
@@ -38,6 +38,20 @@ The top level identifies the requested `stop_id`. Each entry in
 `run`. A stop object holds the original stop ID and name, effective
 wheelchair boarding code and a `point` containing latitude and longitude
 or null when no coordinates are available.
+
+## Reach
+
+A reach document has a `stop_id` for the requested anchor, an
+`arrive_by` flag and an array of `stops` in order of increasing
+`elapsed_seconds`. Each row includes a `stop` object, `rides`,
+`walk_seconds` and an `estimated` flag for the selected journey.
+Only boarding locations are listed. Parents and concourse nodes
+may still be used by the search.
+
+For a forward search the row's `time` is the arrival and elapsed
+time runs from the requested start. In reverse it is the departure
+and elapsed time runs up to the requested deadline. This includes
+waiting before the first ride or spare time after the last ride.
 
 ## Matching vehicle runs
 

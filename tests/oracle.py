@@ -284,7 +284,27 @@ def check_result(text, graph, src, dst, start):
     return seconds(begin), cursor, n_rides, walked
 
 
-def exercise(binary, folder, seed, updated, scenario):
+def check_reach(binary, folder, graph, root, at, flags, changes):
+    text = run_cli(binary, "reach", folder, root, date(at // DAY), clock(at % DAY), 1440, "--json", *flags, *changes)
+    rows = json.loads(text)["stops"]
+    start = -at if flags else at
+    expected = {}
+    for goal in range(graph.size):
+        labels = graph.outcomes(root, goal, start)
+        if labels:
+            time, rides, walk = labels[0]
+            expected[goal] = time - start, rides, walk
+    actual = {}
+    for row in rows:
+        stop = int(row["stop"]["stop_id"])
+        assert stop not in actual
+        actual[stop] = row["elapsed_seconds"], row["rides"], row["walk_seconds"]
+        instant = int((datetime.fromisoformat(row["time"]) - MIDNIGHT).total_seconds())
+        assert row["elapsed_seconds"] == (at - instant if flags else instant - at)
+    assert actual == expected, (actual, expected)
+
+
+def exercise(binary, folder, seed, updated, scenario, reach):
     graph, src, dst, start, trips = build_case(folder, seed, updated)
     changes = ["--updates", folder / "updates.json"] if updated else []
     headings = ["Snapshot 1000"] if updated else []
@@ -300,6 +320,8 @@ def exercise(binary, folder, seed, updated, scenario):
             heading, text = text.split("\n", 1)
             assert heading == expected_line
         try:
+            if reach:
+                check_reach(binary, folder, graph.reversed() if flags else graph, dst if flags else src, at, flags, changes)
             actual = []
             for part in text.split("\n\n"):
                 journey = check_result(part, graph, src, dst, at - DAY if flags else at)
@@ -319,14 +341,17 @@ def main():
     parser.add_argument("--cases", type=int, default=100)
     parser.add_argument("--updates", action="store_true", help="apply randomized per-run delays, cancellations and skipped stops")
     parser.add_argument("--scenario", action="store_true", help="close a trip, a walkway and sometimes a platform")
+    parser.add_argument("--reach", action="store_true", help="also check every reachable platform in both directions")
     args = parser.parse_args()
     if args.cases < 1:
         parser.error("--cases must be positive")
     binary = subprocess.check_output(["mise", "which", "transfusion"], cwd=ROOT, text=True).strip()
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
-        found = sum(exercise(binary, Path(tmp), args.seed + i, args.updates, args.scenario) for i in range(args.cases))
+        found = sum(exercise(binary, Path(tmp), args.seed + i, args.updates, args.scenario, args.reach) for i in range(args.cases))
     print(f"{args.cases * 2} time-expanded queries passed ({found} reachable, {args.cases * 2 - found} unreachable)")
+    if args.reach:
+        print(f"{args.cases * 2} complete reachability comparisons passed")
 
 
 if __name__ == "__main__":

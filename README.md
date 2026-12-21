@@ -51,6 +51,25 @@ H:MM:SS. Extended service hours are valid up to 47:59:59. An estimate
 appears as `~estimated` in text. Times describe the timetable, with
 no timezone conversion or daylight-saving adjustment.
 
+### Find every stop in reach
+
+```sh
+mise run run -- reach examples/bracken RID 20261221 07:56 35
+mise run run -- reach examples/bracken PARK 20261221 09:00 60 --arrive-by
+```
+
+The first query gives all six boarding locations within 35 minutes
+of Ridge Gardens, including the origin. The second finds all places
+where leaving at or after 08:00 can get you to Lantern Park by 09:00.
+It lists each possible origin with its latest departure. The minute
+budget includes waiting. The search covers a single platform, station
+or entrance and runs once across the network.
+
+Use a budget of 1 to 10,080 minutes. Rider preferences, updates,
+closures and `--prefer` work as in `plan`. One choice per platform is
+shown. The origin or destination station itself can contribute
+multiple zero-minute platforms.
+
 ### Compare alternatives
 
 ```sh
@@ -122,7 +141,7 @@ disappear from the shorter search window.
 
 ## Machine-readable results
 
-Add `--json` to `plan`, `board` or `impact` for one versioned document on stdout.
+Add `--json` to `plan`, `reach`, `board` or `impact` for one versioned document on stdout.
 Local timestamps include the calendar date. Each vehicle run also has
 its service date and extended first-stop time. See the [output fields](docs/output.md).
 

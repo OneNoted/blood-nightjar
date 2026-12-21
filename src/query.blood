@@ -35,9 +35,14 @@ fn option_path(words: Vec<str>, i: u64, flag: str) -> str fails { Invalid } {
 }
 
 fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
-    let at = instant(words[4], words[5])?
+    let reach = words[0] == "reach"
+    let at = if reach { instant(words[3], words[4])? } else { instant(words[4], words[5])? }
     let query = Query { span: Span { lo: at, hi: at } }
     let horizon = DAY
+    if reach {
+        horizon = unsigned(words[5], 10080, "minutes")? * 60
+        if horizon == 0 { fail Invalid { why: "minutes must be positive" } }
+    }
     let seen: Map<str, bool> = Map.new()
     let i: u64 = 6
     while i < words.len() {
@@ -52,9 +57,12 @@ fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
             i += 1
             continue
         }
+        if reach && (flag == "--hours" || flag == "--alternatives") {
+            fail Invalid { why: "reach does not take $flag" }
+        }
         if flag != "--hours" && flag != "--max-rides" && flag != "--min-change"
             && flag != "--prefer" && flag != "--alternatives" && flag != "--max-walk" {
-            fail Invalid { why: "unknown plan option '$flag'" }
+            fail Invalid { why: "unknown ${words[0]} option '$flag'" }
         }
         if i == words.len() { fail Invalid { why: "missing value for $flag" } }
         if flag == "--hours" {
