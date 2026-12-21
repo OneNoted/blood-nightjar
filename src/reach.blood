@@ -104,6 +104,7 @@ fn reach_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } 
     let query = parse_query(words)?
     let feed = operating_feed(words[1], query.files)?
     let rows = reachable(feed, words[2], query)?
+    if query.geojson { return std.json.encode(reach_map(feed, words[2], query, rows)) }
     if query.json { return std.json.encode(reach_document(feed, words[2], query, rows)) }
     show_reach(feed, words[2], query, rows)
 }

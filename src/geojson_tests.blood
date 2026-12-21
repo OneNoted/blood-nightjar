@@ -1,0 +1,57 @@
+namespace nightjar
+
+fn located_feed() -> Feed fails { Invalid } {
+    let feed = interchange_feed("B,C,2,120")?
+    feed.places.stops[0].point = .Some(Point { lat: 31.0, lon: -8.0 })
+    feed.places.stops[1].point = .Some(Point { lat: 31.1, lon: -8.2 })
+    feed.places.stops[2].point = .Some(Point { lat: 31.2, lon: -8.3 })
+    feed.places.stops[3].point = .Some(Point { lat: 31.3, lon: -8.4 })
+    feed
+}
+
+test "map legs retain travel order and the full set of ranked choices" {
+    let feed = located_feed()?
+    let q = Query { span: morning()?, alternatives: 3, reverse: true }
+    let map = plan_map(feed, "A", "D", q, journeys(feed, "A", "D", q)?)
+    let doc = std.json.decode<PlanMap>(std.json.encode(map)) ?? fail Invalid { why: "invalid map JSON" }
+    assert doc.journey_count == 2 && doc.features.len() == 4 && doc.context.arrive_by
+    let walk = doc.features[1]
+    assert walk.properties.kind == "walk" && walk.properties.pathway_ids[0] == "P"
+    assert walk.properties.journey == 1 && walk.properties.leg == 2
+    let line = walk.geometry ?? fail Invalid { why: "missing pathway line" }
+    assert line.coordinates[0][0] == -8.2 && line.coordinates[1][1] == 31.2
+    assert doc.features[3].properties.journey == 2 && doc.features[3].properties.mode == "bus"
+}
+
+test "an unlocated intermediate call never creates an invented shortcut" {
+    let feed = update_feed()?
+    feed.places.stops[0].point = .Some(Point { lat: 10.1, lon: 9.0 })
+    feed.places.stops[2].point = .Some(Point { lat: 10.2, lon: 9.1 })
+    let q = Query { span: morning()? }
+    let choices = journeys(feed, "A", "C", q)?
+    let result = plan_map(feed, "A", "C", q, choices)
+    assert result.features[0].geometry is .None && result.features[0].properties.geometry_source == "none"
+    feed.places.stops[1].point = .Some(Point { lat: 10.7, lon: 9.5 })
+    let complete = plan_map(feed, "A", "C", q, choices)
+    let line = complete.features[0].geometry ?? fail Invalid { why: "no geometry" }
+    assert line.coordinates.len() == 3 && line.coordinates[1][0] == 9.5
+}
+
+test "missing stop coordinates keep the geographic result row and costs" {
+    let feed = located_feed()?
+    feed.places.stops[1].point = .None
+    let q = Query { span: morning()? }
+    let map = reach_map(feed, "A", q, reachable(feed, "A", q)?)
+    assert map.features.len() == 4 && map.features[1].geometry is .None
+    assert map.features[1].properties.elapsed_seconds == 600
+    let point = map.features[0].geometry ?? fail Invalid { why: "missing point" }
+    assert point.coordinates[0] == -8.0 && point.coordinates[1] == 31.0
+    assert plan_map(feed, "A", "A", q, journeys(feed, "A", "A", q)?).journey_count == 1
+    assert plan_map(feed, "A", "E", q, journeys(feed, "A", "E", q)?).journey_count == 0
+}
+
+test "map options cannot silently replace a requested JSON document" {
+    assert (try parse_query(["plan", "dir", "A", "B", "20261225", "08:00", "--json", "--geojson"])) is .Err
+    assert (try parse_query(["reach", "dir", "A", "20261225", "08:00", "30", "--geojson", "--json"])) is .Err
+    assert (try parse_query(["impact", "dir", "A", "B", "20261225", "08:00", "--geojson"])) is .Err
+}

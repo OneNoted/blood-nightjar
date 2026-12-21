@@ -5,10 +5,10 @@ const VERSION: str = "0.3.0"
 fn usage() -> str {
     let help = "nightjar plan DIR FROM TO YYYYMMDD HH:MM[:SS] [--arrive-by] [--hours N]"
     help.push("\n  [--max-rides N] [--min-change SECONDS] [--step-free] [--bike] [--scheduled-only]")
-    help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS] [--json]")
+    help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS] [--json|--geojson]")
     help.push("\n  [--updates FILE] [--scenario FILE]")
     help.push("\nnightjar reach DIR STOP YYYYMMDD HH:MM[:SS] MINUTES [plan options except --hours and --alternatives]")
-    help.push("\nnightjar impact DIR FROM TO YYYYMMDD HH:MM[:SS] [plan options, including --updates or --scenario]")
+    help.push("\nnightjar impact DIR FROM TO YYYYMMDD HH:MM[:SS] [--updates FILE|--scenario FILE] [plan options except --geojson]")
     help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
     help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json] [--updates FILE] [--scenario FILE]")
     help.push("\nnightjar walk DIR FROM TO [--step-free]")
@@ -29,6 +29,7 @@ fn plan_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let query = parse_query(words)?
     let feed = operating_feed(words[1], query.files)?
     let choices = journeys(feed, words[2], words[3], query)?
+    if query.geojson { return std.json.encode(plan_map(feed, words[2], words[3], query, choices)) }
     if query.json { return std.json.encode(plan_document(feed, words[2], words[3], query, choices)) }
     show_choices(feed, words[2], words[3], query.span, choices)
 }

@@ -145,6 +145,10 @@ Add `--json` to `plan`, `reach`, `board` or `impact` for one versioned document 
 Local timestamps include the calendar date. Each vehicle run also has
 its service date and extended first-stop time. See the [output fields](docs/output.md).
 
+Use `--geojson` with `plan` or `reach` for [journey lines or reachable
+stop points](docs/maps.md). Each leg and stop retains its place in the
+results even if the feed has no coordinates.
+
 ## Use your own feed
 
 Extract the text files into a directory, then run

@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from maps import check_maps
 from oracle import ROOT, run_cli
 
 
@@ -118,7 +119,8 @@ def main():
         rejected("as UTF-8", "validate", folder)
         times.unlink()
         rejected("stop_times.txt", "validate", folder)
-    print("Bracken journeys, boards and invalid input diagnostics passed")
+    check_maps(run)
+    print("Bracken journeys, boards, map layers and invalid input diagnostics passed")
 
 
 if __name__ == "__main__":

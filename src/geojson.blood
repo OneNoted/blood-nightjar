@@ -1,0 +1,168 @@
+namespace nightjar
+
+struct MapContext {
+    timezone: str
+    earliest: str
+    latest: str
+    arrive_by: bool
+    snapshot_timestamp: Option<u64>
+    closures: Vec<Incident>
+}
+
+struct MapPoint {
+    type: str = "Point"
+    coordinates: Vec<f64>
+}
+
+struct MapLine {
+    type: str = "LineString"
+    coordinates: Vec<Vec<f64>> = []
+}
+
+struct StopProperties {
+    stop_id: str
+    name: str
+    wheelchair_boarding: u64
+    time: str
+    elapsed_seconds: u64
+    rides: u64
+    walk_seconds: u64
+    estimated: bool
+}
+
+struct StopFeature {
+    type: str = "Feature"
+    geometry: Option<MapPoint> = .None
+    properties: StopProperties
+}
+
+struct ReachMap {
+    type: str = "FeatureCollection"
+    context: MapContext
+    stop_id: str
+    features: Vec<StopFeature> = []
+}
+
+struct LegProperties {
+    journey: u64
+    leg: u64
+    kind: str = "transfer"
+    from_stop_id: str
+    to_stop_id: str
+    departure: str
+    arrival: str
+    wait_before_seconds: u64
+    geometry_source: str = "none"
+    label: str = ""
+    mode: str = ""
+    route_id: str = ""
+    trip_id: str = ""
+    service_date: str = ""
+    start_time: str = ""
+    estimated: bool = false
+    pathway_ids: Vec<str> = []
+}
+
+struct LegFeature {
+    type: str = "Feature"
+    geometry: Option<MapLine> = .None
+    properties: LegProperties
+}
+
+struct PlanMap {
+    type: str = "FeatureCollection"
+    context: MapContext
+    from: str
+    to: str
+    journey_count: u64
+    features: Vec<LegFeature> = []
+}
+
+fn map_context(feed: Feed, query: Query) -> MapContext {
+    MapContext {
+        timezone: feed.catalog.timezone.clone(), earliest: local_time(query.span.lo),
+        latest: local_time(query.span.hi), arrive_by: query.reverse,
+        snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
+    }
+}
+
+fn position(point: Point) -> Vec<f64> {
+    [point.lon, point.lat]
+}
+
+fn reach_map(feed: Feed, id: str, query: Query, rows: Vec<Reach>) -> ReachMap {
+    let result = ReachMap { context: map_context(feed, query), stop_id: id.clone() }
+    for row in rows {
+        let stop = feed.places.stops[row.stop]
+        let properties = StopProperties {
+            stop_id: stop.id.clone(), name: stop.name.clone(), wheelchair_boarding: boarding_access(feed.places, row.stop),
+            time: local_time(row.time), elapsed_seconds: row.elapsed, rides: row.rides, walk_seconds: row.walk,
+            estimated: row.estimated,
+        }
+        let feature = StopFeature { properties: move properties }
+        if stop.point is .Some(point) { feature.geometry = .Some(MapPoint { coordinates: position(point) }) }
+        result.features.push(move feature)
+    }
+    result
+}
+
+fn schematic_line(places: Places, stops: Vec<u64>) -> Option<MapLine> {
+    if stops.len() < 2 { return .None }
+    let line = MapLine {}
+    for index in stops {
+        let point = places.stops[index].point ?? return .None
+        line.coordinates.push(position(point))
+    }
+    .Some(move line)
+}
+
+fn leg_feature(feed: Feed, leg: Leg, journey: u64, number: u64, wait: u64) -> LegFeature {
+    let props = LegProperties {
+        journey, leg: number, wait_before_seconds: wait,
+        from_stop_id: feed.places.stops[leg.from].id.clone(), to_stop_id: feed.places.stops[leg.to].id.clone(),
+        departure: local_time(leg.start), arrival: local_time(leg.end),
+    }
+    let stops: Vec<u64> = []
+    if leg.ride is .Some(ride) {
+        let trip = feed.catalog.trips[ride.run.trip]
+        let route = feed.catalog.routes[trip.route]
+        props.kind = "ride"
+        props.mode = route.mode.clone()
+        props.label = route.label.clone()
+        props.route_id = route.id.clone()
+        props.trip_id = trip.id.clone()
+        props.service_date = date_name(ride.run.day)
+        props.start_time = stamp(ride.run.start - ride.run.day * DAY)
+        props.estimated = ride.estimated
+        props.geometry_source = "calls"
+        for i in ride.board..ride.alight + 1 { stops.push(trip.calls[i].stop) }
+    } else if leg.paths.len() > 0 {
+        props.kind = "walk"
+        props.geometry_source = "pathways"
+        stops.push(leg.from)
+        for i in leg.paths {
+            let path = feed.places.paths[i]
+            props.pathway_ids.push(path.id.clone())
+            stops.push(path.to)
+        }
+    }
+    let geometry = schematic_line(feed.places, stops)
+    if geometry is .None { props.geometry_source = "none" }
+    LegFeature { properties: move props, geometry: move geometry }
+}
+
+fn plan_map(feed: Feed, from: str, to: str, query: Query, choices: Vec<Journey>) -> PlanMap {
+    let result = PlanMap {
+        context: map_context(feed, query), from: from.clone(), to: to.clone(), journey_count: choices.len(),
+    }
+    for i in 0..choices.len() {
+        let journey = choices[i]
+        let previous = journey.start
+        for j in 0..journey.legs.len() {
+            let leg = journey.legs[j]
+            result.features.push(leg_feature(feed, leg, i + 1, j + 1, leg.start - previous))
+            previous = leg.end
+        }
+    }
+    result
+}
