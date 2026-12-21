@@ -1,0 +1,25 @@
+route_id,service_id,trip_id,trip_headsign,direction_id,block_id,wheelchair_accessible,bikes_allowed
+RIDGE,WORK,R0710,Dock Rail,0,Train1,1,1
+RIDGE,WORK,R0745,Ridge Gardens,1,Train1,1,1
+RIDGE,DAILY,R0800,Dock Rail,0,Train2,1,1
+RIDGE,WORK,R0814,Dock Express,0,Train1,2,1
+RIDGE,DAILY,R0835,Ridge Gardens,1,Train2,1,1
+RIDGE,WEEKEND,R0840,Dock Rail,0,Train3,1,1
+RIDGE,WORK,R0900,Dock Rail,0,Train4,1,1
+RIDGE,LATE,R2350,Dock Rail,0,Train7,1,1
+STEPS,WORK,B0755,Dock Street,0,Bus1,1,2
+STEPS,DAILY,B0810,Dock Street,0,Bus2,1,2
+STEPS,DAILY,B0845,Ridge Gardens,1,Bus1,1,2
+STEPS,MARKET,BMKT,Holiday Market,0,Bus8,0,2
+CROSS,DAILY,C0825,North Hospital,0,Bus3,1,2
+CROSS,DAILY,C0850,Bracken Junction,1,Bus3,1,2
+CHANNEL,WORK,F0750,Glass Island,0,Boat1,1,1
+CHANNEL,WORK,F0810,Bracken Ferry,1,Boat1,1,1
+CHANNEL,DAILY,F0833,Glass Island,0,Boat1,1,1
+CHANNEL,DAILY,F0852,Bracken Ferry,1,Boat1,1,1
+CHANNEL,DAILY,F0900,Glass Island,0,Boat2,1,1
+CHANNEL,DAILY,F0935,Glass Island,0,Boat1,1,1
+CHANNEL,LATE,F2420,Glass Island,0,Boat2,1,1
+ISLAND,DAILY,L0850,Lantern Park,0,Loop1,1,2
+ISLAND,DAILY,L0918,Lantern Park,0,Loop1,1,2
+ISLAND,DAILY,L0010,Lantern Park,0,Loop2,1,2

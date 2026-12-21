@@ -1,0 +1,133 @@
+namespace nightjar
+
+struct Route {
+    id: str
+    label: str
+    name: str
+    mode: str
+    agency: str
+}
+
+struct Trip {
+    id: str
+    route: u64
+    service: u64
+    headsign: str = ""
+    direction: u64 = 2
+    block: str = ""
+    wheelchair: u64 = 0
+    bikes: u64 = 0
+}
+
+struct Catalog {
+    calendar: Calendar
+    timezone: str = ""
+    agencies: Map<str, str> = Map.new()
+    routes: Vec<Route> = []
+    route_ids: Map<str, u64> = Map.new()
+    trips: Vec<Trip> = []
+    trip_ids: Map<str, u64> = Map.new()
+}
+
+fn reference(row: Row, name: str, index: Map<str, u64>) -> u64 fails { Invalid } {
+    let id = field(row, name)?
+    index.get(id) ?? fail Invalid { why: "${row.source}: unknown $name '$id'" }
+}
+
+fn route_mode(row: Row) -> str fails { Invalid } {
+    let value = field(row, "route_type")?
+    let n = unsigned(value, 12, "${row.source}: route_type")?
+    let modes = ["tram", "metro", "rail", "bus", "ferry", "cable tram", "aerial lift", "funicular"]
+    if n < modes.len() { return modes[n].clone() }
+    if n == 11 { return "trolleybus" }
+    if n == 12 { return "monorail" }
+    fail Invalid { why: "${row.source}: unsupported route_type $value" }
+}
+
+fn parse_agencies(mut catalog: Catalog, mut table: Table) fails { Invalid } {
+    require_columns(table, ["agency_name", "agency_timezone"])?
+    loop {
+        let row = next_row(mut table)? ?? break
+        let id = cell(row, "agency_id")
+        if catalog.agencies.contains(id) { fail Invalid { why: "${row.source}: duplicate agency_id '$id'" } }
+        if catalog.agencies.len() > 0 && (id == "" || catalog.agencies.contains("")) {
+            fail Invalid { why: "${row.source}: multiple agencies need agency_id" }
+        }
+        let zone = field(row, "agency_timezone")?
+        if catalog.timezone != "" && catalog.timezone != zone {
+            fail Invalid { why: "${row.source}: agencies must use the same time zone" }
+        }
+        catalog.timezone = move zone
+        catalog.agencies.insert(move id, field(row, "agency_name")?)
+    }
+    if catalog.agencies.len() == 0 { fail Invalid { why: "${table.file}: no agencies" } }
+}
+
+fn parse_routes(mut catalog: Catalog, mut table: Table) fails { Invalid } {
+    require_columns(table, ["route_id", "route_type"])?
+    loop {
+        let row = next_row(mut table)? ?? break
+        let id = field(row, "route_id")?
+        if catalog.route_ids.contains(id) { fail Invalid { why: "${row.source}: duplicate route_id $id" } }
+        let agency = cell(row, "agency_id")
+        if agency == "" && catalog.agencies.len() == 1 { agency = catalog.agencies.keys()[0].clone() }
+        if catalog.agencies.len() > 0 && !catalog.agencies.contains(agency) {
+            fail Invalid { why: "${row.source}: missing or unknown agency_id '$agency'" }
+        }
+        let label = cell(row, "route_short_name")
+        let name = cell(row, "route_long_name")
+        if label.trim() == "" { label = field(row, "route_long_name")? }
+        let mode = route_mode(row)?
+        catalog.route_ids.insert(id.clone(), catalog.routes.len())
+        catalog.routes.push(Route { id: move id, label: move label, name: move name, mode: move mode, agency: move agency })
+    }
+    if catalog.routes.len() == 0 { fail Invalid { why: "${table.file}: no routes" } }
+}
+
+fn parse_trips(mut catalog: Catalog, mut table: Table) fails { Invalid } {
+    require_columns(table, ["route_id", "service_id", "trip_id"])?
+    loop {
+        let row = next_row(mut table)? ?? break
+        let id = field(row, "trip_id")?
+        if catalog.trip_ids.contains(id) { fail Invalid { why: "${row.source}: duplicate trip_id $id" } }
+        let trip = Trip {
+            id: id.clone(), route: reference(row, "route_id", catalog.route_ids)?,
+            service: reference(row, "service_id", catalog.calendar.index)?,
+            headsign: cell(row, "trip_headsign"), direction: code(row, "direction_id", 1, 2)?,
+            block: cell(row, "block_id"), wheelchair: code(row, "wheelchair_accessible", 2, 0)?,
+            bikes: code(row, "bikes_allowed", 2, 0)?,
+        }
+        catalog.trip_ids.insert(move id, catalog.trips.len())
+        catalog.trips.push(move trip)
+    }
+    if catalog.trips.len() == 0 { fail Invalid { why: "${table.file}: no trips" } }
+}
+
+fn read_catalog(root: str) -> Catalog needs { std.sys.Fs } fails { Invalid } {
+    let catalog = Catalog { calendar: read_calendar(root)? }
+    if has_table(root, "agency")? {
+        let agencies = feed_table(root, "agency", [])?
+        parse_agencies(mut catalog, mut agencies)?
+    }
+    let routes = feed_table(root, "routes", [])?
+    parse_routes(mut catalog, mut routes)?
+    let trips = feed_table(root, "trips", [])?
+    parse_trips(mut catalog, mut trips)?
+    catalog
+}
+
+fn list_routes(catalog: Catalog, day: u64) -> str {
+    let counts: Vec<u64> = []
+    for _ in catalog.routes { counts.push(0) }
+    for trip in catalog.trips {
+        if active(catalog.calendar.services[trip.service], day) { counts[trip.route] += 1 }
+    }
+    let result = "${weekday(day)} ${date_name(day)}  active trips by route"
+    if catalog.timezone != "" { result.push("  ${catalog.timezone}") }
+    for i in 0..catalog.routes.len() {
+        let route = catalog.routes[i]
+        result.push("\n${route.id}  ${route.mode}  ${counts[i]}  ${route.label}")
+        if route.name != "" && route.name != route.label { result.push("  ${route.name}") }
+    }
+    result
+}

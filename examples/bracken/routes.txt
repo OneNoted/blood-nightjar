@@ -1,0 +1,6 @@
+route_id,agency_id,route_short_name,route_long_name,route_type
+RIDGE,B,R,Ridge and Dock Railway,2
+STEPS,B,6,Old Steps local,3
+CROSS,B,9,Hospital Crosstown,3
+CHANNEL,W,F,Glass Island Ferry,4
+ISLAND,B,L,Lantern Island Loop,3
