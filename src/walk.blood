@@ -1,0 +1,94 @@
+namespace nightjar
+
+struct WalkStep {
+    stop: u64
+    seconds: u64
+    via: Option<u64> = .None
+}
+
+struct WalkTree {
+    reverse: bool
+    reached: Map<u64, WalkStep> = Map.new()
+    order: Vec<WalkStep> = []
+}
+
+fn walk_push(mut heap: Vec<WalkStep>, item: WalkStep) {
+    let i = heap.len()
+    heap.push(item.clone())
+    while i > 0 {
+        let parent = (i - 1) / 2
+        if heap[parent].seconds <= item.seconds { break }
+        heap.swap(i, parent)
+        i = parent
+    }
+}
+
+fn walk_pop(mut heap: Vec<WalkStep>) -> Option<WalkStep> {
+    if heap.len() == 0 { return .None }
+    heap.swap(0, heap.len() - 1)
+    let top = heap.pop() ?? return .None
+    let i: u64 = 0
+    while i * 2 + 1 < heap.len() {
+        let child = i * 2 + 1
+        if child + 1 < heap.len() && heap[child + 1].seconds < heap[child].seconds { child += 1 }
+        if heap[i].seconds <= heap[child].seconds { break }
+        heap.swap(i, child)
+        i = child
+    }
+    .Some(move top)
+}
+
+fn walk_tree(places: Places, starts: Vec<u64>, reverse: bool, step_free: bool) -> WalkTree {
+    let tree = WalkTree { reverse }
+    let heap: Vec<WalkStep> = []
+    for stop in starts {
+        if !step_free || boarding_access(places, stop) == 1 {
+            walk_push(mut heap, WalkStep { stop, seconds: 0 })
+        }
+    }
+    loop {
+        let step = walk_pop(mut heap) ?? break
+        if tree.reached.contains(step.stop) { continue }
+        tree.reached.insert(step.stop, step.clone())
+        tree.order.push(step.clone())
+        let here = places.stops[step.stop]
+        let edges = if reverse { here.incoming.clone() } else { here.outgoing.clone() }
+        for index in edges {
+            let path = places.paths[index]
+            let stop = if reverse { path.from } else { path.to }
+            if tree.reached.contains(stop) { continue }
+            if step_free && (path.mode == 2 || path.mode == 3 || path.mode == 4 || boarding_access(places, stop) != 1) { continue }
+            walk_push(mut heap, WalkStep { stop, seconds: step.seconds + path.seconds, via: .Some(index) })
+        }
+    }
+    tree
+}
+
+fn walk_edges(places: Places, tree: WalkTree, end: WalkStep) -> Vec<u64> {
+    let result: Vec<u64> = []
+    let step = end.clone()
+    while step.via is .Some(index) {
+        result.push(index)
+        let edge = places.paths[index]
+        let prev = if tree.reverse { edge.to } else { edge.from }
+        step = tree.reached.get(prev) ?? break
+    }
+    if !tree.reverse { result.reverse() }
+    result
+}
+
+fn show_walk(places: Places, from: str, to: str, step_free: bool) -> str fails { Invalid } {
+    let starts = entry_nodes(places, from)?
+    let ends = entry_nodes(places, to)?
+    let tree = walk_tree(places, starts, false, step_free)
+    for step in tree.order {
+        if !ends.contains(step.stop) { continue }
+        let result = "$from to $to  ${step.seconds}s"
+        for index in walk_edges(places, tree, step) {
+            let edge = places.paths[index]
+            result.push("\n${places.stops[edge.from].id} -> ${places.stops[edge.to].id}  ${path_mode(edge.mode)}  ${edge.seconds}s  [${edge.id}]")
+        }
+        return result
+    }
+    "No walking path from $from to $to"
+}

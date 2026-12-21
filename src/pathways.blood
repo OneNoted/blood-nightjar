@@ -1,0 +1,58 @@
+namespace nightjar
+
+struct Pathway {
+    id: str
+    from: u64
+    to: u64
+    seconds: u64
+    mode: u64
+}
+
+fn add_path(mut places: Places, path: Pathway) {
+    let index = places.paths.len()
+    places.stops[path.from].outgoing.push(index)
+    places.stops[path.to].incoming.push(index)
+    places.paths.push(path.clone())
+}
+
+fn parse_pathways(mut places: Places, mut table: Table) fails { Invalid } {
+    require_columns(table, ["pathway_id", "from_stop_id", "to_stop_id", "pathway_mode", "is_bidirectional", "traversal_time"])?
+    let seen: Map<str, bool> = Map.new()
+    loop {
+        let row = next_row(mut table)? ?? break
+        let id = field(row, "pathway_id")?
+        if seen.contains(id) { fail Invalid { why: "${row.source}: duplicate pathway_id $id" } }
+        seen.insert(id.clone(), true)
+        let from = reference(row, "from_stop_id", places.index)?
+        let to = reference(row, "to_stop_id", places.index)?
+        if from == to || places.stops[from].kind == 1 || places.stops[to].kind == 1 {
+            fail Invalid { why: "${row.source}: link distinct locations within a station, not the station ID" }
+        }
+        let mode = unsigned(field(row, "pathway_mode")?, 7, "${row.source}: pathway_mode")?
+        let both = unsigned(field(row, "is_bidirectional")?, 1, "${row.source}: is_bidirectional")? == 1
+        let seconds = unsigned(field(row, "traversal_time")?, DAY, "${row.source}: traversal_time")?
+        if mode == 0 || (mode == 7 && both) { fail Invalid { why: "${row.source}: invalid pathway mode or exit direction" } }
+        add_path(mut places, Pathway { id: id.clone(), from, to, seconds, mode })
+        if both { add_path(mut places, Pathway { id: move id, from: to, to: from, seconds, mode }) }
+    }
+}
+
+fn read_paths(root: str) -> Places needs { std.sys.Fs } fails { Invalid } {
+    let places = read_places(root)?
+    if has_table(root, "pathways")? {
+        let paths = feed_table(root, "pathways", [])?
+        parse_pathways(mut places, mut paths)?
+    }
+    places
+}
+
+fn path_mode(mode: u64) -> str {
+    let names = ["", "walk", "stairs", "moving walkway", "escalator", "lift", "fare gate", "exit"]
+    names[mode].clone()
+}
+
+fn entry_nodes(places: Places, id: str) -> Vec<u64> fails { Invalid } {
+    let index = places.index.get(id) ?? fail Invalid { why: "unknown stop_id '$id'" }
+    if places.stops[index].kind == 1 { return platforms(places, id)? }
+    [index]
+}

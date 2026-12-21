@@ -13,3 +13,5 @@ ISL,401,Glass Island,54.7835,-2.2316,0,,1
 PARK,402,Lantern Park,54.7791,-2.2208,0,,1
 ART,504,Arcade Theatre,54.8213,-2.2570,0,,0
 HOS,505,North Hospital,54.8307,-2.2699,0,,1
+DH,,Dock Hall,54.8046,-2.2751,3,DOC,
+DE,,Market Gate,54.8049,-2.2745,2,DOC,1

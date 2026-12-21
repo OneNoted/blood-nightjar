@@ -1,0 +1,37 @@
+namespace nightjar
+
+fn test_paths(rows: str) -> Places fails { Invalid } {
+    let places = test_places("A,Rail,,S,1,,,\nB,Hall,3,S,,,,\nC,Ferry,,S,1,,,\nS,Port,1,,1,,,\nD,Gate,2,S,0,,,")?
+    let table = open_table("pathways.txt", "pathway_id,from_stop_id,to_stop_id,pathway_mode,is_bidirectional,traversal_time\n$rows", [])?
+    parse_pathways(mut places, mut table)?
+    places
+}
+
+test "walking paths choose a faster chain, avoid cycles and respect one-way exits" {
+    let places = test_paths("long,A,C,1,1,200\nstairs,A,B,2,1,20\nlift,A,B,5,1,70\npier,B,C,1,1,50\nexit,B,D,7,0,10")?
+    let normal = show_walk(places, "A", "C", false)?
+    assert normal == "A to C  70s\nA -> B  stairs  20s  [stairs]\nB -> C  walk  50s  [pier]"
+    let accessible = show_walk(places, "A", "C", true)?
+    assert accessible.contains("120s") && accessible.contains("[lift]")
+    assert show_walk(places, "S", "D", false)?.contains("30s")
+    assert show_walk(places, "D", "B", false)?.starts_with("No walking path")
+    assert show_walk(places, "B", "B", false)? == "B to B  0s"
+}
+
+test "backward traversal recovers forward edge order even for zero-cost links" {
+    let places = test_paths("gate,A,B,6,0,0\npier,B,C,1,0,60")?
+    let tree = walk_tree(places, [2], true, false)
+    let step = tree.reached.get(0) ?? fail Invalid { why: "rail platform unreachable" }
+    assert step.seconds == 60
+    let edges = walk_edges(places, tree, step)
+    assert edges.len() == 2 && edges[0] == 0 && edges[1] == 1
+    assert show_walk(places, "C", "A", false)?.starts_with("No walking path")
+}
+
+test "incomplete and ambiguous pathways give locations in errors" {
+    for row in ["x,A,A,1,1,1", "x,A,S,1,1,1", "x,A,X,1,1,1", "x,A,C,7,1,20", "x,A,C,1,1,",
+                "x,A,C,1,1,-1", "x,A,C,8,1,1", "x,A,C,1,1,1\nx,B,C,1,0,1"] {
+        let why = try { let _ = test_paths(row)?; "" } catch { Invalid { why } => why }
+        assert why.starts_with("pathways.txt:")
+    }
+}

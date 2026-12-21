@@ -11,10 +11,13 @@ struct Stop {
     point: Option<Point> = .None
     parent: Option<u64> = .None
     platforms: Vec<u64> = []
+    outgoing: Vec<u64> = []
+    incoming: Vec<u64> = []
 }
 
 struct Places {
     stops: Vec<Stop> = []
+    paths: Vec<Pathway> = []
     index: Map<str, u64> = Map.new()
 }
 

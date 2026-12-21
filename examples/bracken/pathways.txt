@@ -1,0 +1,8 @@
+pathway_id,from_stop_id,to_stop_id,pathway_mode,is_bidirectional,traversal_time
+JBR,JR,JB,1,1,120
+DS,DR,DH,2,1,60
+DL,DR,DH,5,1,90
+DF,DH,PIER,1,1,180
+DBH,DB,DH,1,1,120
+EXIT,DH,DE,7,0,25
+ENTRY,DE,DH,6,0,45
