@@ -51,6 +51,23 @@ H:MM:SS. Extended service hours are valid up to 47:59:59. An estimate
 appears as `~estimated` in text. Times describe the timetable, with
 no timezone conversion or daylight-saving adjustment.
 
+### Compare alternatives
+
+```sh
+mise run run -- plan examples/bracken RID JB 20261221 07:56 --alternatives 4
+```
+
+The train and a two-minute walk reach Junction Bus at 08:20. The
+direct bus arrives at 08:27 without any walking. These are the two
+trade-offs here. Nightjar keeps one journey per distinct combination
+of time, boardings and walking that no other journey matches or
+beats on every measure. Arrive-by queries favor later departures.
+
+`--alternatives N` returns up to 50 choices. `--prefer rides` ranks
+the fewest boardings first, and `--prefer walk` prioritizes the least
+walking. `--prefer time` is the default. Ties use time, then boardings,
+then walking seconds.
+
 ### Rider preferences
 
 Add `--step-free` to `plan` or `board` to require affirmative wheelchair
@@ -65,8 +82,9 @@ lift and reach the ferry with 30 seconds to spare.
 - `--min-change SECONDS` sets a floor on the total time between two
   rides. It includes the walk and any transfer time in the feed.
 - `--max-rides N` limits boardings. Zero allows walking only.
+- `--max-walk SECONDS` sets a total budget across the entire journey.
 
-The last two options apply to `plan`. None of the access flags establish
+The last three options apply to `plan`. None of the access flags establish
 current equipment availability.
 
 The command returns 0 for a valid query, including an empty result.

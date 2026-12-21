@@ -3,6 +3,7 @@ namespace nightjar
 fn usage() -> str {
     let help = "nightjar plan DIR FROM TO YYYYMMDD HH:MM[:SS] [--arrive-by] [--hours N]"
     help.push("\n  [--max-rides N] [--min-change SECONDS] [--step-free] [--bike] [--scheduled-only]")
+    help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS]")
     help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
     help.push("\n  [--step-free] [--bike] [--scheduled-only]")
     help.push("\nnightjar walk DIR FROM TO [--step-free]")
@@ -20,9 +21,16 @@ fn usage() -> str {
 fn plan_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let query = parse_query(words)?
     let feed = read_feed(words[1])?
-    let result = plan(feed, words[2], words[3], query)?
-    let journey = result ?? return "No journey from ${words[2]} to ${words[3]} within ${civil(query.span.lo)} to ${civil(query.span.hi)}"
-    show_journey(feed, journey)
+    let choices = journeys(feed, words[2], words[3], query)?
+    if choices.len() == 0 {
+        return "No journey from ${words[2]} to ${words[3]} within ${civil(query.span.lo)} to ${civil(query.span.hi)}"
+    }
+    let result = ""
+    for choice in choices {
+        if result != "" { result.push("\n\n") }
+        result.push(show_journey(feed, choice))
+    }
+    result
 }
 
 fn board_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {

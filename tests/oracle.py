@@ -39,40 +39,44 @@ class Graph:
             cost[i][j] = min(cost[i][j], cost[i][k] + cost[k][j])
         return cost
 
-    def latest(self, src, dst, deadline):
-        lo, hi = deadline - DAY, deadline
-        best = None
-        while lo <= hi:
-            start = (lo + hi) // 2
-            arrival = self.earliest(src, dst, start)
-            if arrival is not None and arrival <= deadline:
-                best = start
-                lo = start + 1
-            else:
-                hi = start - 1
-        return best
+    def reversed(self):
+        return Graph(
+            self.size,
+            [(b, a, cost) for a, b, cost in self.paths],
+            {(b, a): minimum for (a, b), minimum in self.rules.items()},
+            [(Event(b.stop, -b.time), Event(a.stop, -a.time), trip) for a, b, trip in self.rides],
+        )
 
-    def earliest(self, src, dst, start):
+    def outcomes(self, src, dst, start):
         walk = self.distances()
-        best = start + walk[src][dst]
-        heap = [(start, src, True)]
-        settled = set()
+        candidates = set()
+        heap = [(0, 0, Event(src, start))]
+        least_walked = {}
         while heap:
-            time, stop, initial = heapq.heappop(heap)
-            if (time, stop, initial) in settled or time >= best:
+            rides, walked, event = heapq.heappop(heap)
+            key = event, rides == 0
+            if least_walked.get(key, INF) <= walked:
                 continue
-            settled.add((time, stop, initial))
-            best = min(best, time + walk[stop][dst])
+            least_walked[key] = walked
+            home = walk[event.stop][dst]
+            if event.time + home <= start + DAY:
+                candidates.add((event.time + home, rides, walked + home))
             for board, alight, _ in self.rides:
-                crossing = walk[stop][board.stop]
-                if not initial and (stop, board.stop) in self.rules:
-                    minimum = self.rules[stop, board.stop]
+                distance = duration = walk[event.stop][board.stop]
+                if rides and (event.stop, board.stop) in self.rules:
+                    minimum = self.rules[event.stop, board.stop]
                     if minimum is None:
                         continue
-                    crossing = minimum if crossing == INF else max(crossing, minimum)
-                if time + crossing <= board.time:
-                    heapq.heappush(heap, (alight.time, alight.stop, False))
-        return best if best <= start + DAY else None
+                    if distance == INF:
+                        distance = minimum
+                    duration = max(distance, minimum)
+                if event.time + duration <= board.time:
+                    heapq.heappush(heap, (rides + 1, walked + distance, alight))
+        best = []
+        for label in sorted(candidates):
+            if not any(n <= label[1] and w <= label[2] for _, n, w in best):
+                best.append(label)
+        return best
 
 
 def date(day):
@@ -211,24 +215,28 @@ def check_result(text, graph, src, dst, start):
     assert (location, cursor) == (dst, seconds(end))
     assert (n_rides, walked) == (int(rides), int(walk))
     assert cursor <= start + DAY
-    return seconds(begin), cursor
+    return seconds(begin), cursor, n_rides, walked
 
 
 def exercise(binary, folder, seed):
     graph, src, dst, start = build_case(folder, seed)
     deadline = start + 1800 + seed % 27 * 60
-    forward = graph.earliest(src, dst, start)
-    reverse = graph.latest(src, dst, deadline)
+    forward = graph.outcomes(src, dst, start)
+    reverse = graph.reversed().outcomes(dst, src, -deadline)
     for at, flags, expected in [(start, [], forward), (deadline, ["--arrive-by"], reverse)]:
-        text = run_cli(binary, "plan", folder, src, dst, date(at // DAY), clock(at % DAY), *flags)
+        text = run_cli(binary, "plan", folder, src, dst, date(at // DAY), clock(at % DAY), "--alternatives", 50, *flags)
         try:
-            actual = check_result(text, graph, src, dst, at - DAY if flags else at)
-            value = actual[0 if flags else 1] if actual else None
-            if value != expected:
-                raise AssertionError(f"expected {expected}, got {value}")
+            actual = []
+            for part in text.split("\n\n"):
+                journey = check_result(part, graph, src, dst, at - DAY if flags else at)
+                if journey:
+                    begin, end, rides, walked = journey
+                    actual.append((-begin if flags else end, rides, walked))
+            if actual != expected[:50]:
+                raise AssertionError(f"expected {expected}, got {actual}")
         except AssertionError as error:
             raise AssertionError(f"case {seed}, {src} to {dst} at {clock(at)} {flags}: {error}\n{text}") from error
-    return (forward is not None) + (reverse is not None)
+    return bool(forward) + bool(reverse)
 
 
 def main():

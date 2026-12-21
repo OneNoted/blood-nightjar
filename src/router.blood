@@ -6,16 +6,13 @@ struct Timetable {
     serving: Vec<Vec<u64>> = []
 }
 
-struct Ready { time: u64, trace: u64 }
-struct Onboard { start: u64, call: u64, trace: u64 }
-
 struct Search {
     query: Query
     traces: Vec<Trace> = []
-    arrivals: Map<u64, u64> = Map.new()
-    alighted: Map<u64, u64> = Map.new()
-    ready: Map<u64, u64> = Map.new()
-    next: Map<u64, Ready> = Map.new()
+    arrivals: Map<u64, Vec<Label>> = Map.new()
+    alighted: Map<u64, Vec<Label>> = Map.new()
+    ready: Map<u64, Vec<Label>> = Map.new()
+    next: Map<u64, Vec<Label>> = Map.new()
     links: Map<u64, Vec<Crossing>> = Map.new()
 }
 
@@ -41,7 +38,7 @@ fn timetable(feed: Feed, query: Query) -> Timetable {
     schedule
 }
 
-fn marked_series(schedule: Timetable, frontier: Map<u64, Ready>) -> Vec<u64> {
+fn marked_series(schedule: Timetable, frontier: Map<u64, Vec<Label>>) -> Vec<u64> {
     let marked: Map<u64, bool> = Map.new()
     for stop in frontier.keys() {
         for index in schedule.serving[stop] { marked.insert(index, true) }
@@ -49,12 +46,6 @@ fn marked_series(schedule: Timetable, frontier: Map<u64, Ready>) -> Vec<u64> {
     let indices = marked.keys()
     indices.sort()
     indices
-}
-
-fn preferred(reverse: bool, a: Trace, b: Trace) -> bool {
-    if a.at != b.at { return preferred_time(reverse, a.at, b.at) }
-    if a.rides != b.rides { return a.rides < b.rides }
-    a.walk < b.walk
 }
 
 fn extend_walk(mut state: Search, index: u64, link: Crossing, at: u64) -> u64 {
@@ -79,28 +70,25 @@ fn spread(mut state: Search, places: Places, source: u64) {
     let links = state.links.get(base.stop) ?? return
     for link in links {
         if link.transfer_only && base.rides == 0 { continue }
+        let walk = base.walk + link.walk
+        if walk > state.query.max_walk { continue }
         let at = advance(state.query, base.at, link.walk) ?? continue
         let trace = extend_walk(mut state, source, link, at)
+        let label = Label { time: at, rides: base.rides, walk, trace }
         if !link.transfer_only {
-            let improve = true
-            if state.arrivals.get_view(link.stop) is .Some(old) {
-                improve = preferred(state.query.reverse, state.traces[trace], state.traces[old])
-            }
-            if improve { state.arrivals.insert(link.stop, trace) }
+            let _ = improve(mut state.arrivals, link.stop, label, state.query.reverse)
         }
         if places.stops[link.stop].kind != 0 || base.rides >= state.query.max_rides { continue }
         let delay = if base.rides == 0 { link.walk } else { link.change ?? continue }
         if base.rides > 0 && delay < state.query.min_change { delay = state.query.min_change }
-        let time = advance(state.query, base.at, delay) ?? continue
-        if state.ready.get_view(link.stop) is .Some(old) {
-            if !preferred_time(state.query.reverse, time, old) { continue }
+        label.time = advance(state.query, base.at, delay) ?? continue
+        if improve(mut state.ready, link.stop, label, state.query.reverse) {
+            let _ = improve(mut state.next, link.stop, label, state.query.reverse)
         }
-        state.ready.insert(link.stop, time)
-        state.next.insert(link.stop, Ready { time, trace })
     }
 }
 
-fn finish_ride(mut state: Search, feed: Feed, series: Series, seat: Onboard, i: u64) {
+fn finish_ride(mut state: Search, feed: Feed, series: Series, seat: Label, i: u64) {
     let trip = feed.catalog.trips[series.trip]
     let call = trip.calls[i]
     let anchor = trip.calls[0].departure
@@ -109,51 +97,48 @@ fn finish_ride(mut state: Search, feed: Feed, series: Series, seat: Onboard, i: 
     let alight = if reverse { seat.call } else { i }
     let start = trip.calls[board]
     let finish = trip.calls[alight]
-    let departure = seat.start + start.departure - anchor
-    let arrival = seat.start + finish.arrival - anchor
+    let departure = seat.time + start.departure - anchor
+    let arrival = seat.time + finish.arrival - anchor
     if departure < state.query.span.lo || arrival > state.query.span.hi { return }
     let at = if reverse { departure } else { arrival }
-    if state.alighted.get_view(call.stop) is .Some(old) {
-        if !preferred_time(reverse, at, old) { return }
-    }
+    let trace = state.traces.len()
+    let label = Label { time: at, rides: seat.rides + 1, walk: seat.walk, trace }
+    if !improve(mut state.alighted, call.stop, label, reverse) { return }
     let ride = Ride {
-        trip: series.trip, day: series.day, run: seat.start, board, alight,
+        trip: series.trip, day: series.day, run: seat.time, board, alight,
         estimated: series.estimated || start.estimated || finish.estimated,
     }
     let leg = Leg {
         from: start.stop, to: finish.stop, start: departure, end: arrival, ride: .Some(move ride),
     }
-    let base = state.traces[seat.trace]
-    let trace = state.traces.len()
     state.traces.push(Trace {
-        stop: call.stop, at, rides: base.rides + 1, walk: base.walk, prev: seat.trace, leg: .Some(move leg),
+        stop: call.stop, at, rides: label.rides, walk: seat.walk, prev: seat.trace, leg: .Some(move leg),
     })
-    state.alighted.insert(call.stop, at)
     spread(mut state, feed.places, trace)
 }
 
-fn scan_trip(mut state: Search, feed: Feed, series: Series, frontier: Map<u64, Ready>) {
+fn scan_trip(mut state: Search, feed: Feed, series: Series, frontier: Map<u64, Vec<Label>>) {
     let trip = feed.catalog.trips[series.trip]
-    let seat: Option<Onboard> = .None
+    let seats: Vec<Label> = []
     let reverse = state.query.reverse
     for step in 0..trip.calls.len() {
         let i = if reverse { trip.calls.len() - 1 - step } else { step }
         let call = trip.calls[i]
         if !allowed_call(feed.places, call, state.query.rider) { continue }
-        if enters(call, !reverse) && seat is .Some(rider) {
-            finish_ride(mut state, feed, series, rider, i)
+        if enters(call, !reverse) {
+            for seat in seats { finish_ride(mut state, feed, series, seat, i) }
         }
         if !enters(call, reverse) || step + 1 == trip.calls.len() { continue }
-        let ready = frontier.get(call.stop) ?? continue
+        let waiting = frontier.get(call.stop) ?? continue
         let time = if reverse { call.arrival } else { call.departure }
         let offset = time - trip.calls[0].departure
-        let run = if reverse { last_run(series, offset, ready.time) } else { first_run(series, offset, ready.time) }
-        let start = run ?? continue
-        if start + offset > state.query.span.hi || start + offset < state.query.span.lo { continue }
-        if seat is .Some(previous) {
-            if !preferred_time(reverse, start, previous.start) { continue }
+        for ready in waiting {
+            let run = if reverse { last_run(series, offset, ready.time) } else { first_run(series, offset, ready.time) }
+            let start = run ?? continue
+            if start + offset > state.query.span.hi || start + offset < state.query.span.lo { continue }
+            let seat = Label { time: start, call: i, walk: ready.walk, rides: ready.rides, trace: ready.trace }
+            let _ = retain_label(mut seats, seat, reverse)
         }
-        seat = .Some(Onboard { start, call: i, trace: ready.trace })
     }
 }
 
@@ -175,23 +160,21 @@ fn search(feed: Feed, schedule: Timetable, origins: Vec<u64>) -> Search {
     state
 }
 
-fn best_journey(state: Search, ends: Vec<u64>) -> Option<Journey> {
-    let best: Option<u64> = .None
-    for stop in ends {
-        let index = state.arrivals.get(stop) ?? continue
-        if best is .Some(old) {
-            if !preferred(state.query.reverse, state.traces[index], state.traces[old]) { continue }
-        }
-        best = .Some(index)
-    }
-    let index = best ?? return .None
-    .Some(reconstruct(state.traces, index, state.query.reverse))
-}
-
-fn plan(feed: Feed, from: str, to: str, query: Query) -> Option<Journey> fails { Invalid } {
+fn journeys(feed: Feed, from: str, to: str, query: Query) -> Vec<Journey> fails { Invalid } {
     let origins = entry_nodes(feed.places, from)?
     let ends = entry_nodes(feed.places, to)?
     let schedule = timetable(feed, query)
-    if query.reverse { return best_journey(search(feed, schedule, ends), origins) }
-    best_journey(search(feed, schedule, origins), ends)
+    let roots = if query.reverse { ends.clone() } else { origins.clone() }
+    let goals = if query.reverse { origins.clone() } else { ends.clone() }
+    let state = search(feed, schedule, roots)
+    let result: Vec<Journey> = []
+    for label in ranked(state, goals) {
+        result.push(reconstruct(state.traces, label.trace, query.reverse))
+        if result.len() >= query.alternatives { break }
+    }
+    result
+}
+
+fn plan(feed: Feed, from: str, to: str, query: Query) -> Option<Journey> fails { Invalid } {
+    journeys(feed, from, to, query)?.first()
 }

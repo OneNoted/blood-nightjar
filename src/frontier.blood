@@ -1,0 +1,60 @@
+namespace nightjar
+
+struct Label {
+    time: u64
+    rides: u64
+    walk: u64
+    trace: u64
+    call: u64 = 0
+}
+
+fn dominates(reverse: bool, a: Label, b: Label) -> bool {
+    !preferred_time(reverse, b.time, a.time) && a.rides <= b.rides && a.walk <= b.walk
+}
+
+fn retain_label(mut labels: Vec<Label>, candidate: Label, reverse: bool) -> bool {
+    for old in labels {
+        if dominates(reverse, old, candidate) { return false }
+    }
+    let kept: u64 = 0
+    for i in 0..labels.len() {
+        if !dominates(reverse, candidate, labels[i]) {
+            if kept != i { labels[kept] = labels[i].clone() }
+            kept += 1
+        }
+    }
+    labels.truncate(kept)
+    labels.push(candidate.clone())
+    true
+}
+
+fn improve(mut frontier: Map<u64, Vec<Label>>, stop: u64, candidate: Label, reverse: bool) -> bool {
+    let labels: Vec<Label> = frontier.get(stop) ?? []
+    if !retain_label(mut labels, candidate, reverse) { return false }
+    frontier.insert(stop, move labels)
+    true
+}
+
+fn preferred(query: Query, a: Label, b: Label) -> bool {
+    if query.prefer == "rides" && a.rides != b.rides { return a.rides < b.rides }
+    if query.prefer == "walk" && a.walk != b.walk { return a.walk < b.walk }
+    if a.time != b.time { return preferred_time(query.reverse, a.time, b.time) }
+    if a.rides != b.rides { return a.rides < b.rides }
+    a.walk < b.walk
+}
+
+fn ranked(state: Search, ends: Vec<u64>) -> Vec<Label> {
+    let choices: Vec<Label> = []
+    for stop in ends {
+        let labels = state.arrivals.get(stop) ?? continue
+        for label in labels {
+            if !retain_label(mut choices, label, state.query.reverse) { continue }
+            let i = choices.len() - 1
+            while i > 0 && preferred(state.query, choices[i], choices[i - 1]) {
+                choices.swap(i, i - 1)
+                i -= 1
+            }
+        }
+    }
+    choices
+}
