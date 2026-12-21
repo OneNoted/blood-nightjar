@@ -1,0 +1,96 @@
+namespace nightjar
+
+struct Service {
+    id: str
+    first: u64 = 0
+    last: u64 = 0
+    week: Vec<bool> = []
+    changes: Map<u64, bool> = Map.new()
+}
+
+struct Calendar {
+    services: Vec<Service> = []
+    index: Map<str, u64> = Map.new()
+}
+
+fn date_field(row: Row, name: str) -> u64 fails { Invalid } {
+    let value = field(row, name)?
+    try { service_day(value)? } catch {
+        Invalid { why } => fail Invalid { why: "${row.source}: $name: $why" },
+    }
+}
+
+fn add_weeks(mut calendar: Calendar, mut table: Table) fails { Invalid } {
+    let days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    require_columns(table, ["service_id", "start_date", "end_date"])?
+    require_columns(table, days)?
+    loop {
+        let row = next_row(mut table)? ?? break
+        let id = field(row, "service_id")?
+        if calendar.index.contains(id) { fail Invalid { why: "${row.source}: duplicate service_id $id" } }
+        let first = date_field(row, "start_date")?
+        let last = date_field(row, "end_date")?
+        if first > last { fail Invalid { why: "${row.source}: start_date after end_date" } }
+        let week: Vec<bool> = []
+        for day in days {
+            let value = field(row, day)?
+            if value != "0" && value != "1" { fail Invalid { why: "${row.source}: expected 0 or 1 for $day" } }
+            week.push(value == "1")
+        }
+        calendar.index.insert(id.clone(), calendar.services.len())
+        calendar.services.push(Service { id: move id, first, last, week: move week })
+    }
+}
+
+fn add_exceptions(mut calendar: Calendar, mut table: Table) fails { Invalid } {
+    require_columns(table, ["service_id", "date", "exception_type"])?
+    loop {
+        let row = next_row(mut table)? ?? break
+        let id = field(row, "service_id")?
+        let day = date_field(row, "date")?
+        let kind = field(row, "exception_type")?
+        if kind != "1" && kind != "2" { fail Invalid { why: "${row.source}: expected exception_type 1 or 2" } }
+        let index = calendar.index.get(id) ?? calendar.services.len()
+        if index == calendar.services.len() {
+            calendar.index.insert(id.clone(), index)
+            calendar.services.push(Service { id: id.clone() })
+        }
+        if calendar.services[index].changes.contains(day) {
+            fail Invalid { why: "${row.source}: repeated exception for $id on ${date_name(day)}" }
+        }
+        calendar.services[index].changes.insert(day, kind == "1")
+    }
+}
+
+fn active(service: Service, day: u64) -> bool {
+    if service.changes.get_view(day) is .Some(value) { return value }
+    service.week.len() > 0 && day >= service.first && day <= service.last && service.week[day % 7]
+}
+
+fn list_services(calendar: Calendar, day: u64) -> str {
+    let names: Vec<str> = []
+    for service in calendar.services {
+        if active(service, day) {
+            let reason = if service.changes.contains(day) { "added" } else { "weekly" }
+            names.push("${service.id}  $reason")
+        }
+    }
+    names.sort()
+    let result = "${weekday(day)} ${date_name(day)}  ${names.len()} active"
+    for line in names { result.push("\n$line") }
+    result
+}
+
+fn read_calendar(root: str) -> Calendar needs { std.sys.Fs } fails { Invalid } {
+    let calendar = Calendar {}
+    if has_table(root, "calendar")? {
+        let weeks = feed_table(root, "calendar", [])?
+        add_weeks(mut calendar, mut weeks)?
+    }
+    if has_table(root, "calendar_dates")? {
+        let dates = feed_table(root, "calendar_dates", [])?
+        add_exceptions(mut calendar, mut dates)?
+    }
+    if calendar.services.len() == 0 { fail Invalid { why: "$root: need service in calendar.txt or calendar_dates.txt" } }
+    calendar
+}

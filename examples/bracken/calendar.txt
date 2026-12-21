@@ -1,0 +1,5 @@
+service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date
+WORK,1,1,1,1,1,0,0,20260101,20271231
+DAILY,1,1,1,1,1,1,1,20260101,20271231
+WEEKEND,0,0,0,0,0,1,1,20260101,20271231
+LATE,0,0,0,0,1,1,0,20260101,20271231

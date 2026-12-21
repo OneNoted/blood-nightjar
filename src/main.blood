@@ -1,26 +1,30 @@
 namespace nightjar
 
-const USAGE: str = "nightjar clock HH:MM\nnightjar when YYYYMMDD H:MM:SS"
+const USAGE: str = "nightjar clock HH:MM\nnightjar when YYYYMMDD H:MM:SS\nnightjar services DIR YYYYMMDD"
 
-fn clock_command(words: Vec<str>) -> str fails { Invalid } {
+fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words.len() == 0 || (words.len() == 1 && words[0] == "--help") { return USAGE }
     if words[0] == "clock" && words.len() == 2 {
         let time = minutes(words[1])?
         return "${clock(time)} is $time minutes after service midnight"
     }
     if words[0] == "when" && words.len() == 3 { return when(words[1], words[2])? }
+    if words[0] == "services" && words.len() == 3 {
+        let day = service_day(words[2])?
+        return list_services(read_calendar(words[1])?, day)
+    }
     fail Invalid { why: "usage:\n$USAGE" }
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemEnv, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
         let words: Vec<str> = []
         loop {
             let word = std.sys.Env.arg(words.len()) ?? break
             words.push(move word)
         }
         try {
-            std.sys.Stdio.println(clock_command(words)?)
+            std.sys.Stdio.println(command(words)?)
             0u8
         } catch {
             Invalid { why } => { std.sys.Stdio.eprintln("nightjar: $why"); 2u8 },

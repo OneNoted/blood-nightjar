@@ -74,10 +74,14 @@ fn open_table(file: str, text: str, required: Vec<str>) -> Table fails { Invalid
         }
         table.columns.insert(move name, i)
     }
-    for name in required {
-        if !table.columns.contains(name) { fail Invalid { why: "$file: missing column $name" } }
-    }
+    require_columns(table, required)?
     table
+}
+
+fn require_columns(table: Table, required: Vec<str>) fails { Invalid } {
+    for name in required {
+        if !table.columns.contains(name) { fail Invalid { why: "${table.file}: missing column $name" } }
+    }
 }
 
 fn next_row(mut table: Table) -> Option<Row> fails { Invalid } {
