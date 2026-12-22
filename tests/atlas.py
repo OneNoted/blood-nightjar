@@ -30,8 +30,11 @@ def audit(data, panel):
         ride = departure["ride"]
         assert data["trips"][ride["trip"]]["stops"][ride["board"]] == departure["stop"]
         assert 0 <= departure["at"] <= data["duration"]
+    walks = {(item["from"], item["to"]): item["seconds"] for item in panel["walks"]}
     for row in panel["journeys"]:
         current, time = row["from"], row["start"]
+        direct = walks.get((current, row["to"]))
+        assert direct is None or direct > min(row["walk"], row["end"] - time)
         assert current in stops and row["to"] in stops and row["to"] != current
         assert 0 <= time <= row["end"] <= data["duration"]
         walk = rides = 0

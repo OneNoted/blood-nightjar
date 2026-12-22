@@ -99,3 +99,20 @@ test "index boundaries include revised departures and the next day of service" {
     assert index.board[0].run.revision is .Some && index.board[1].run.revision is .None
     assert index.board[0].run.start == span.lo - 90
 }
+
+test "walking beats a pointless round trip at every possible departure time" {
+    let calls = "T,A,1,8:01:00,8:01:00,,\nT,B,2,8:05:00,8:05:00,,\nT,A,3,8:09:00,8:09:00,,"
+    calls.push("\nU,A,1,8:01:00,8:01:00,,\nU,D,2,8:09:00,8:09:00,,")
+    let feed = tiny_feed("T,R,D,1,\nU,B,D,1,", calls, "P,A,C,1,0,45\nQ,A,D,1,0,60", "")?
+    let index = build_index(feed, [0, 2, 3], morning()?, Rider {}, IndexLimits {})?
+    assert index.journeys.len() == 1
+    assert index.journeys[0].to == 3 && index.journeys[0].walk == 0
+    for reverse in [false, true] {
+        let query = Query { span: morning()?, reverse, alternatives: 50 }
+        verify_index(feed, index, 0, 3, query)?
+        query.span.hi = query.span.lo + 45
+        verify_index(feed, index, 0, 2, query)?
+        query.span.hi -= 1
+        verify_index(feed, index, 0, 2, query)?
+    }
+}

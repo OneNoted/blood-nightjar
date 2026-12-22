@@ -94,7 +94,7 @@ fn sweep_origin(mut index: JourneyIndex, feed: Feed, timetable: Timetable, origi
             if to == origin.stop { continue }
             let labels = state.arrivals.get(to) ?? continue
             for label in labels {
-                if !improve(mut later, to, label, false) { continue }
+                if label.rides == 0 || !improve(mut later, to, label, false) { continue }
                 if index.journeys.len() >= limit { fail Invalid { why: "too many journeys to index, select fewer stops" } }
                 let journey = reconstruct(feed, state, label.trace)
                 if journey.start != start { fail Invalid { why: "inconsistent first boarding at ${feed.places.stops[origin.stop].id}" } }
@@ -105,7 +105,7 @@ fn sweep_origin(mut index: JourneyIndex, feed: Feed, timetable: Timetable, origi
 }
 
 fn build_index(feed: Feed, stops: Vec<u64>, span: Span, rider: Rider, limits: IndexLimits) -> JourneyIndex fails { Invalid } {
-    let query = Query { span, rider, require_ride: true }
+    let query = Query { span, rider }
     let result = JourneyIndex {}
     let selected: Map<u64, bool> = Map.new()
     for stop in stops {
