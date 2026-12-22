@@ -28,3 +28,6 @@ run = [
   "python3 tests/oracle.py --updates --scenario --reach --profile --constraints --seed 633 --cases 30",
   "python3 tests/oracle.py --updates --scenario --scoped --reach --seed 229 --cases 35",
 ]
+
+[tasks.demo]
+run = "transfusion run -- atlas examples/bracken 20261221 07:00 300 build/bracken.html --variants examples/guide.csv --include-step-free --guide web --replace"
