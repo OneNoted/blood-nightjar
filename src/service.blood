@@ -75,6 +75,10 @@ fn service_day_series(feed: Feed, day: u64) -> Vec<Series> {
     result
 }
 
+fn band_size(first: u64, last: u64, step: u64) -> u64 {
+    if step == 0 { 1 } else { 1 + (last - first) / step }
+}
+
 fn first_run(series: Series, offset: u64, ready: u64) -> Option<u64> {
     let earliest = series.first + offset
     if ready <= earliest { return .Some(series.first) }

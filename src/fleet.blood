@@ -1,0 +1,134 @@
+namespace nightjar
+
+struct VehicleClass {
+    agency_id: str
+    mode: str
+    vehicles: u64 = 0
+    runs: u64 = 0
+    occupied_seconds: u64 = 0
+    movement_seconds: u64 = 0
+    spare_seconds: u64 = 0
+}
+
+struct VehicleDuty {
+    number: u64
+    runs: Vec<DutyRun> = []
+}
+
+struct FleetReport {
+    version: u64 = 1
+    service_date: str
+    timezone: str
+    snapshot_timestamp: Option<u64>
+    closures: Vec<Incident>
+    turnaround_seconds: u64
+    movement_count: u64
+    vehicles: u64 = 0
+    runs: u64
+    excluded_estimates: u64
+    classes: Vec<VehicleClass> = []
+    duties: Vec<VehicleDuty> = []
+}
+
+fn vehicle_class(mut classes: Vec<VehicleClass>, mut index: Map<str, u64>, route: Route) -> u64 {
+    let key = "${route.mode}/${route.agency}"
+    let group = index.get(key) ?? classes.len()
+    if group == classes.len() {
+        index.insert(move key, group)
+        classes.push(VehicleClass { agency_id: route.agency.clone(), mode: route.mode.clone() })
+    }
+    group
+}
+
+fn build_duty(feed: Feed, options: VehicleOptions, jobs: Vec<VehicleJob>, matching: Matching,
+              root: u64, number: u64, mut group: VehicleClass) -> VehicleDuty fails { Invalid } {
+    let duty = VehicleDuty { number }
+    group.vehicles += 1
+    let current = root
+    while current < jobs.len() {
+        let job = jobs[current]
+        group.runs += 1
+        group.occupied_seconds += job.end - job.start
+        let incoming: Option<Turn> = .None
+        if current != root {
+            let previous = matching.previous[current]
+            if previous >= current || matching.next[previous] != current {
+                fail Invalid { why: "inconsistent duty chain" }
+            }
+            let turn = between_jobs(feed, jobs[previous], job, options)
+            if turn.status != "ready" { fail Invalid { why: "infeasible vehicle assignment: ${turn.status}" } }
+            group.movement_seconds += turn.movement_seconds ?? 0
+            let spare = turn.margin_seconds ?? 0i64
+            group.spare_seconds += spare.to_u64()
+            incoming = .Some(move turn)
+        }
+        if !options.summary {
+            let record = duty_run(feed, job)
+            record.turn_before = move incoming
+            duty.runs.push(move record)
+        }
+        current = matching.next[current]
+    }
+    duty
+}
+
+fn fleet_report(feed: Feed, options: VehicleOptions) -> FleetReport fails { Invalid } {
+    let work = vehicle_work(feed, options.day, false)
+    work.jobs.sort_by_key(|job: VehicleJob| -> u64 { job.start })
+    let report = FleetReport {
+        service_date: date_name(options.day), timezone: feed.catalog.timezone.clone(),
+        snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
+        turnaround_seconds: options.turnaround, movement_count: options.moves.count,
+        runs: work.jobs.len(), excluded_estimates: work.excluded_estimates,
+    }
+    let matching = match_vehicles(feed.catalog, work.jobs, options)
+    let index: Map<str, u64> = Map.new()
+    for i in 0..work.jobs.len() {
+        if matching.previous[i] != work.jobs.len() { continue }
+        let route = vehicle_route(feed.catalog, work.jobs[i])
+        let group = vehicle_class(mut report.classes, mut index, route)
+        report.vehicles += 1
+        let duty = build_duty(feed, options, work.jobs, matching, i, report.vehicles, mut report.classes[group])?
+        if !options.summary { report.duties.push(move duty) }
+    }
+    let assigned: u64 = 0
+    for group in report.classes { assigned += group.runs }
+    if assigned != report.runs { fail Invalid { why: "some runs are missing from the vehicle schedule" } }
+    report
+}
+
+fn show_fleet(feed: Feed, report: FleetReport) -> str {
+    let vehicles = count_label(report.vehicles, "vehicle")
+    let runs = count_label(report.runs, "run")
+    let text = "${snapshot_heading(feed)}Service ${report.service_date}  $vehicles for $runs  turnaround ${report.turnaround_seconds}s"
+    text.push("\n${report.excluded_estimates} estimates excluded  ${report.movement_count} moves available")
+    for group in report.classes {
+        text.push("\n${group.mode}")
+        if group.agency_id != "" { text.push(" [${group.agency_id}]") }
+        text.push("  vehicles ${group.vehicles}  runs ${group.runs}")
+        text.push("  occupied ${stamp(group.occupied_seconds)}  moving empty ${stamp(group.movement_seconds)}  spare ${stamp(group.spare_seconds)}")
+    }
+    for duty in report.duties {
+        let count = count_label(duty.runs.len(), "run")
+        text.push("\nV${duty.number}  $count")
+        for run in duty.runs {
+            text.push("\n  ${run.occupied_from} -> ${run.occupied_until}  [${run.trip_id}] ${run.from_stop_id} -> ${run.to_stop_id}")
+            if run.estimated { text.push("~") }
+            if run.turn_before is .Some(turn) {
+                let seconds = turn.movement_seconds ?? 0
+                if seconds > 0 { text.push("  move ${seconds}s") }
+                if turn.margin_seconds is .Some(margin) { text.push("  spare ${margin}s") }
+            }
+        }
+    }
+    text
+}
+
+fn fleet_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    let options = vehicle_options(words)?
+    let feed = operating_feed(words[1], options.files)?
+    options.moves = read_movements(feed, options.moves_file)?
+    let report = fleet_report(feed, options)?
+    if options.json { return std.json.encode(report) }
+    show_fleet(feed, report)
+}

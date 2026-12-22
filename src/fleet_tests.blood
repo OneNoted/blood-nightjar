@@ -1,0 +1,74 @@
+namespace nightjar
+
+fn branching_jobs() -> Feed fails { Invalid } {
+    let calls = "IN1,A,1,8:00:00,8:00:00,,\nIN1,B,2,8:05:00,8:05:00,,"
+    calls.push("\nIN2,A,1,8:00:00,8:00:00,,\nIN2,C,2,8:05:00,8:05:00,,")
+    calls.push("\nOUT1,B,1,8:10:00,8:10:00,,\nOUT1,A,2,8:15:00,8:15:00,,")
+    calls.push("\nOUT2,D,1,8:10:00,8:10:00,,\nOUT2,A,2,8:15:00,8:15:00,,")
+    tiny_feed("IN1,R,D,1,1\nIN2,R,D,1,1\nOUT1,R,D,1,1\nOUT2,R,D,1,1", calls, "", "")?
+}
+
+test "a greedy same-platform turn is reassigned to free a second vehicle" {
+    let feed = branching_jobs()?
+    let options = VehicleOptions { day: service_day("20261225")?, turnaround: 120 }
+    assert fleet_report(feed, options)?.vehicles == 3
+    options.moves = test_moves(feed, "rail,B,D,180\nrail,C,B,180")?
+    let result = fleet_report(feed, options)?
+    assert result.vehicles == 2 && result.runs == 4 && result.duties.len() == 2
+    assert result.duties[0].runs[1].trip_id == "OUT2" && result.duties[1].runs[1].trip_id == "OUT1"
+    assert result.classes[0].movement_seconds == 360 && result.classes[0].spare_seconds == 0
+    assert result.classes[0].occupied_seconds == 1200
+    options.turnaround = 121
+    assert fleet_report(feed, options)?.vehicles == 3
+}
+
+test "fleet respects modes and the assigned blocks do not constrain a proposed plan" {
+    let feed = turn_feed()?
+    let options = VehicleOptions { day: service_day("20261225")?, turnaround: 240 }
+    feed.catalog.trips[0].block = "separate"
+    assert block_report(feed, options).block_count == 2
+    assert fleet_report(feed, options)?.vehicles == 1
+    feed.catalog.trips[0].route = 1
+    let report = fleet_report(feed, options)?
+    assert report.classes.len() == 2 && report.vehicles == 2
+    feed.catalog.routes[1].mode = "rail"
+    feed.catalog.routes[1].agency = "second"
+    assert fleet_report(feed, options)?.vehicles == 2
+}
+
+test "exact frequency services use individual run times after a cancellation" {
+    let feed = frequency_feed("T,08:00:00,09:00:00,1200,1\nT,09:00:00,10:00:00,900,0")?
+    let options = VehicleOptions { day: service_day("20261225")?, turnaround: 60,
+        moves: test_moves(feed, "rail,C,A,360")? }
+    let report = fleet_report(feed, options)?
+    assert report.vehicles == 1 && report.runs == 3 && report.excluded_estimates == 4
+    assert report.duties[0].runs[2].start_time == "08:40:00"
+    let cut = live_entity("cut", ",\"startTime\":\"08:20:00\",\"scheduleRelationship\":\"CANCELED\"", "")
+    feed.snapshot = parse_snapshot(feed, message_with(cut))?
+    let changed = fleet_report(feed, options)?
+    assert changed.runs == 2 && changed.classes[0].spare_seconds == 1200
+    options.summary = true
+    let summary = fleet_report(feed, options)?
+    assert summary.duties.len() == 0 && summary.runs == changed.runs
+    options.day += 1
+    assert fleet_report(feed, options)?.vehicles == 0
+}
+
+test "equal release and departure time permits a turn without creating a matching cycle" {
+    let calls = "A1,A,1,8:00:00,8:00:00,,\nA1,B,2,8:00:00,8:00:00,,"
+    calls.push("\nB1,B,1,8:00:00,8:00:00,,\nB1,A,2,8:00:00,8:00:00,,")
+    let feed = tiny_feed("A1,B,D,1,1\nB1,B,D,1,1", calls, "", "")?
+    let options = VehicleOptions { day: service_day("20261225")? }
+    assert fleet_report(feed, options)?.vehicles == 1
+    options.turnaround = 1
+    assert fleet_report(feed, options)?.vehicles == 2
+}
+
+test "a closed route removes its work and a platform closure leaves through vehicle work intact" {
+    let base = turn_feed()?
+    let options = VehicleOptions { day: service_day("20261225")? }
+    assert fleet_report(close_for_test(base, "stop,B,Works")?, options)?.runs == 2
+    assert fleet_report(close_for_test(base, "route,R,Works")?, options)?.runs == 0
+    assert (try vehicle_options(["fleet", "dir", "20261225", "--issues-only"])) is .Err
+    assert (try vehicle_options(["blocks", "dir", "20261225", "--summary"])) is .Err
+}

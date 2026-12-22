@@ -80,6 +80,15 @@ def main():
     assert moved["movement_count"] == 5 and not moved["blocks"] and not moved["issues"]
     delayed = json.loads(run(*block_args, "--moves", moves, "--updates", changes))
     assert delayed["blocks"] == [train]
+    fleet_args = ("fleet", "20261221", "--turnaround", 300, "--json")
+    assert json.loads(run(*fleet_args, "--summary"))["vehicles"] == 36
+    fleet = json.loads(run(*fleet_args, "--moves", moves))
+    assert fleet["vehicles"] == 8 and fleet["runs"] == 46 and fleet["excluded_estimates"] == 12
+    assert {group["mode"]: group["vehicles"] for group in fleet["classes"]} == {"rail": 2, "bus": 4, "ferry": 2}
+    jobs = [job for duty in fleet["duties"] for job in duty["runs"]]
+    assert len({(job["trip_id"], job["start_time"]) for job in jobs}) == 46
+    updated_fleet = json.loads(run(*fleet_args, "--moves", moves, "--updates", changes, "--summary"))
+    assert not updated_fleet["duties"] and updated_fleet["vehicles"] == 9 and updated_fleet["runs"] == 45
     headways = json.loads(run("headways", "PIER", "20261221", "08:30", 90, "--updates", changes, "--json"))
     ferry_service, = headways["groups"]
     assert ferry_service["departures"] == 2 and ferry_service["scheduled_departures"] == 3

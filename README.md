@@ -76,6 +76,18 @@ that finishes at a different stop from its next assignment. Add
 `--moves examples/operations/moves.csv` to allow a timed empty bus
 movement between those stops.
 
+### Plan a fleet
+
+```sh
+mise run run -- fleet examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --summary
+```
+
+Nightjar finds [vehicle duties](docs/vehicles.md#plan-a-fleet) for all
+46 fixed-time runs, including individual exact frequency departures.
+With these movement times the minimum is four buses, two trains and
+two ferries. Twelve modeled departures without exact times are excluded.
+Omit `--summary` to see each chain of trips.
+
 ### Check gaps in service
 
 ```sh
@@ -215,7 +227,8 @@ The examples contain original fictional data.
 With Python 3.10 or later, `mise run verify` also exercises the CLI and
 compares 100 static networks, 40 with service updates and 30 with both
 updates and closures against an independent time-expanded reference.
-The suite independently expands headways in 48 schedules.
+The suite independently expands headways in 48 schedules and checks
+64 small fleet plans against exhaustive vehicle assignment.
 The mixed cases compare every reachable platform and enumerate possible
 first boarding times to check departure profiles. CLI examples cross-check
 GeoJSON layers against the corresponding JSON.

@@ -8,6 +8,7 @@ struct VehicleOptions {
     files: Sources = Sources {}
     json: bool = false
     issues_only: bool = false
+    summary: bool = false
 }
 
 struct VehicleJob {
@@ -59,6 +60,7 @@ fn vehicle_options(words: Vec<str>) -> VehicleOptions fails { Invalid } {
         if seen.contains(flag) { fail Invalid { why: "duplicate option $flag" } }
         seen.insert(flag.clone(), true)
         if flag == "--json" { request.json = true; continue }
+        if flag == "--summary" && words[0] == "fleet" { request.summary = true; continue }
         if flag == "--issues-only" && words[0] == "blocks" { request.issues_only = true; continue }
         if set_source(mut request.files, words, i, flag)? { i += 1; continue }
         if flag == "--moves" {

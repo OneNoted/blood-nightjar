@@ -59,7 +59,7 @@ inferred through a chain of movements, from a walking path or from
 a shared station parent. A vehicle in the same location needs zero
 movement time. Turnaround applies on top of any movement.
 
-## Scope of the counts
+## Scope of block counts
 
 Trips without a block are unassigned. Exact frequency runs are
 counted individually as unassigned, even if a template has a block
@@ -75,3 +75,61 @@ the scheduled identity. The occupation times reflect any predictions.
 The first run of a duty has no turn. A null margin means the movement
 is unknown or the vehicles are incompatible. `--issues-only` suppresses
 clean blocks while keeping the totals for all blocks.
+
+## Plan a fleet
+
+```sh
+mise run run -- fleet examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --summary
+mise run run -- fleet examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --updates examples/updates/channel.json --json
+```
+
+The optimizer assigns all fixed and exact-frequency work afresh,
+independent of published block IDs. It minimizes vehicle count for
+the chosen service date. A vehicle can continue on another route
+with the same agency and mode. Its previous run must finish early
+enough to make the specified move and turnaround before the next
+occupation starts. A movement table is often important for routes
+where only one direction carries passengers.
+
+At Bracken, the 46 fixed-time runs need 36 vehicles if every
+continuation must start where its predecessor finishes. This exposes
+the effect of missing return trips on the island and hospital routes.
+Add the five empty movements in the sample and eight vehicles suffice.
+Under the prediction snapshot the new minimum is nine. The late
+railway and shuttle departures each require one more vehicle, while
+the ferry cancellation frees one. Both results exclude 12 modeled
+departures without exact times. They cannot establish the fleet
+needed for the entire operating day.
+
+### How the minimum is found
+
+Each run has a release and a start. Matching a release to a later
+start joins two jobs into one duty and saves one vehicle. Every
+release and start can be matched at most once. Links always point
+forward in start order, so following them cannot produce cycles.
+Simultaneous zero-duration work follows feed order.
+
+The scheduler indexes possible starts by agency, mode and location.
+For a release and a possible destination, a binary search finds the
+first eligible start. The entire suffix is available without storing
+every possible pair. At a single terminal the scheduler pairs earlier
+releases with earlier feasible starts. With additional moves, a search
+for alternating paths can reassign earlier matches to connect another
+pair. A maximum matching gives the minimum number of duties under these
+constraints. The schedule minimizes neither idle time nor empty running.
+
+### Read the result
+
+The `classes` in the version 1 JSON document count vehicles and runs
+per agency and mode. Occupation includes terminal dwell. Movement
+time covers empty trips. Spare time covers the intervals between
+jobs after deducting movement and turnaround. Before the first job
+and after the last, no depot movement or waiting is charged.
+`duties` gives the numbered sequences with the same run and turn
+fields as the audit. `--summary` returns the totals with an empty
+duty list.
+
+This is a planning model. It assumes vehicles within each class are
+interchangeable. Check depot access, vehicle equipment, capacity,
+fuel or charge, crew rules, simultaneous platform use and adjacent
+service dates separately. No stock or staff roster is inferred.

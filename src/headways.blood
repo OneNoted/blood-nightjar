@@ -25,10 +25,6 @@ struct HeadwayStats {
     squared_wait_intervals: u64 = 0
 }
 
-fn band_size(first: u64, last: u64, step: u64) -> u64 {
-    if step == 0 { 1 } else { 1 + (last - first) / step }
-}
-
 fn service_group(mut groups: Vec<ServiceGroup>, mut index: Map<str, u64>, catalog: Catalog, window: BoardingWindow) -> u64 {
     let trip = catalog.trips[window.series.trip]
     let key = "${window.stop}/${trip.route}/${trip.direction}"
