@@ -72,7 +72,9 @@ mise run run -- blocks examples/bracken 20261221 --turnaround 300 --issues-only 
 
 The [block audit](docs/vehicles.md) shows that the delayed train is
 one minute short of its five-minute turnaround. It also finds a bus
-that finishes at a different stop from its next assignment.
+that finishes at a different stop from its next assignment. Add
+`--moves examples/operations/moves.csv` to allow a timed empty bus
+movement between those stops.
 
 ### Check gaps in service
 

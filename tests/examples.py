@@ -75,6 +75,11 @@ def main():
     train, bus = blocks["blocks"]
     assert train["id"] == "Train2" and train["runs"][1]["turn_before"]["margin_seconds"] == -60
     assert bus == regular["blocks"][0]
+    moves = "examples/operations/moves.csv"
+    moved = json.loads(run(*block_args, "--moves", moves))
+    assert moved["movement_count"] == 5 and not moved["blocks"] and not moved["issues"]
+    delayed = json.loads(run(*block_args, "--moves", moves, "--updates", changes))
+    assert delayed["blocks"] == [train]
     headways = json.loads(run("headways", "PIER", "20261221", "08:30", 90, "--updates", changes, "--json"))
     ferry_service, = headways["groups"]
     assert ferry_service["departures"] == 2 and ferry_service["scheduled_departures"] == 3

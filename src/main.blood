@@ -16,7 +16,7 @@ fn usage() -> str {
     help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
     help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json] [--updates FILE] [--scenario FILE]")
     help.push("\nnightjar headways DIR STOP YYYYMMDD HH:MM[:SS] MINUTES [board options]")
-    help.push("\nnightjar blocks DIR YYYYMMDD [--turnaround SECONDS] [--issues-only] [--updates FILE] [--scenario FILE] [--json]")
+    help.push("\nnightjar blocks DIR YYYYMMDD [--turnaround SECONDS] [--moves FILE] [--issues-only] [--updates FILE] [--scenario FILE] [--json]")
     help.push("\nnightjar walk DIR FROM TO [--step-free]")
     help.push("\nnightjar changes DIR STOP [--step-free]")
     help.push("\nnightjar validate DIR")

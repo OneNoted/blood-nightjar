@@ -39,6 +39,26 @@ assignment starts at Glass Island at 09:18. This pair needs a vehicle
 move. With the update snapshot, Train2 also has only four minutes at
 Dock Rail before its next trip, one minute below the example minimum.
 
+## Allow a vehicle move
+
+```sh
+mise run run -- blocks examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --issues-only
+```
+
+The example movement file gives the bus eight minutes from Lantern
+Park back to Glass Island. With the five-minute turnaround there are
+seven minutes spare. All ten scheduled blocks now pass the local
+checks. Add the prediction snapshot to see the remaining train issue.
+
+Supply a CSV with exactly `mode,from_stop_id,to_stop_id,seconds`.
+Use a mode from the routes listing, two distinct boarding location IDs
+and 1 to 86,400 seconds. Define each directed movement once per mode.
+An empty movement file, unknown ID, station parent or repeated rule
+is an error. Empty vehicles use the given direction only. No path is
+inferred through a chain of movements, from a walking path or from
+a shared station parent. A vehicle in the same location needs zero
+movement time. Turnaround applies on top of any movement.
+
 ## Scope of the counts
 
 Trips without a block are unassigned. Exact frequency runs are

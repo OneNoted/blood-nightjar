@@ -3,6 +3,8 @@ namespace nightjar
 struct VehicleOptions {
     day: u64
     turnaround: u64 = 0
+    moves_file: str = ""
+    moves: Movements = Movements {}
     files: Sources = Sources {}
     json: bool = false
     issues_only: bool = false
@@ -59,6 +61,11 @@ fn vehicle_options(words: Vec<str>) -> VehicleOptions fails { Invalid } {
         if flag == "--json" { request.json = true; continue }
         if flag == "--issues-only" && words[0] == "blocks" { request.issues_only = true; continue }
         if set_source(mut request.files, words, i, flag)? { i += 1; continue }
+        if flag == "--moves" {
+            request.moves_file = option_path(words, i, flag)?
+            i += 1
+            continue
+        }
         if flag == "--turnaround" {
             if i == words.len() { fail Invalid { why: "missing value for $flag" } }
             request.turnaround = unsigned(words[i], DAY, flag)?
@@ -104,20 +111,20 @@ fn vehicle_route(catalog: Catalog, job: VehicleJob) -> Route {
     catalog.routes[catalog.trips[job.run.trip].route].clone()
 }
 
-fn between_jobs(feed: Feed, before: VehicleJob, after: VehicleJob, turnaround: u64) -> Turn {
+fn between_jobs(feed: Feed, before: VehicleJob, after: VehicleJob, options: VehicleOptions) -> Turn {
     let a = vehicle_route(feed.catalog, before)
     let b = vehicle_route(feed.catalog, after)
     let gap = after.start.to_i64() - before.end.to_i64()
     let turn = Turn { status: "ready", gap_seconds: gap, compatible: a.agency == b.agency && a.mode == b.mode }
     if !turn.compatible {
         turn.status = "incompatible"
-    } else if before.to != after.from {
-        turn.status = "unlinked"
-    } else {
-        turn.movement_seconds = .Some(0)
-        let margin = gap - turnaround.to_i64()
+    } else if movement_time(options.moves, a.mode, before.to, after.from) is .Some(seconds) {
+        turn.movement_seconds = .Some(seconds)
+        let margin = gap - (options.turnaround + seconds).to_i64()
         turn.margin_seconds = .Some(margin)
         if margin < 0 { turn.status = "short_turn" }
+    } else {
+        turn.status = "unlinked"
     }
     if gap < 0 { turn.status = "overlap" }
     turn

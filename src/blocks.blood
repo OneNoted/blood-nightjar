@@ -13,6 +13,7 @@ struct BlockReport {
     snapshot_timestamp: Option<u64>
     closures: Vec<Incident>
     turnaround_seconds: u64
+    movement_count: u64
     assigned_runs: u64
     unassigned_runs: u64
     excluded_estimates: u64
@@ -22,7 +23,7 @@ struct BlockReport {
     blocks: Vec<Duty> = []
 }
 
-fn assigned_blocks(feed: Feed, jobs: Vec<VehicleJob>, turnaround: u64) -> Vec<Duty> {
+fn assigned_blocks(feed: Feed, jobs: Vec<VehicleJob>, options: VehicleOptions) -> Vec<Duty> {
     let blocks: Vec<Duty> = []
     let index: Map<str, u64> = Map.new()
     let previous: Map<u64, u64> = Map.new()
@@ -36,7 +37,7 @@ fn assigned_blocks(feed: Feed, jobs: Vec<VehicleJob>, turnaround: u64) -> Vec<Du
         }
         let record = duty_run(feed, job)
         if previous.get_view(group) is .Some(last) {
-            let turn = between_jobs(feed, jobs[last], job, turnaround)
+            let turn = between_jobs(feed, jobs[last], job, options)
             if turn.status != "ready" { blocks[group].issues += 1 }
             record.turn_before = .Some(move turn)
         }
@@ -52,10 +53,11 @@ fn block_report(feed: Feed, options: VehicleOptions) -> BlockReport {
     let report = BlockReport {
         service_date: date_name(options.day), timezone: feed.catalog.timezone.clone(),
         snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
-        turnaround_seconds: options.turnaround, assigned_runs: work.jobs.len(), unassigned_runs: work.unassigned,
+        turnaround_seconds: options.turnaround, movement_count: options.moves.count,
+        assigned_runs: work.jobs.len(), unassigned_runs: work.unassigned,
         excluded_estimates: work.excluded_estimates, ignored_frequency_blocks: work.ignored_frequency_blocks,
     }
-    for block in assigned_blocks(feed, work.jobs, options.turnaround) {
+    for block in assigned_blocks(feed, work.jobs, options) {
         report.block_count += 1
         report.issues += block.issues
         if !options.issues_only || block.issues > 0 { report.blocks.push(block.clone()) }
@@ -65,6 +67,9 @@ fn block_report(feed: Feed, options: VehicleOptions) -> BlockReport {
 
 fn turn_summary(turn: Turn) -> str {
     let text = "${turn.status}  gap ${signed_seconds(turn.gap_seconds)}"
+    if turn.movement_seconds is .Some(seconds) {
+        if seconds > 0 { text.push("  move ${seconds}s") }
+    }
     if turn.margin_seconds is .Some(margin) { text.push("  margin ${signed_seconds(margin)}") }
     text
 }
@@ -77,7 +82,7 @@ fn show_blocks(feed: Feed, report: BlockReport) -> str {
     let groups = count_label(report.block_count, "block")
     let issues = count_label(report.issues, "issue")
     let text = "${snapshot_heading(feed)}Service ${report.service_date}  $groups  $issues"
-    text.push("  turnaround ${report.turnaround_seconds}s")
+    text.push("  turnaround ${report.turnaround_seconds}s  ${report.movement_count} moves")
     text.push("\n${report.assigned_runs} assigned  ${report.unassigned_runs} unassigned  ${report.excluded_estimates} estimates excluded")
     if report.ignored_frequency_blocks > 0 {
         text.push("\nIgnored template block IDs on ${report.ignored_frequency_blocks} exact frequency runs")
@@ -100,6 +105,7 @@ fn show_blocks(feed: Feed, report: BlockReport) -> str {
 fn blocks_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let options = vehicle_options(words)?
     let feed = operating_feed(words[1], options.files)?
+    options.moves = read_movements(feed, options.moves_file)?
     let report = block_report(feed, options)
     if options.json { return std.json.encode(report) }
     show_blocks(feed, report)

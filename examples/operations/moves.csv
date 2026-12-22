@@ -1,0 +1,6 @@
+mode,from_stop_id,to_stop_id,seconds
+bus,PARK,ISL,480
+bus,HOS,JB,1020
+bus,DB,JB,660
+rail,DR,RID,1320
+ferry,ISL,PIER,840
