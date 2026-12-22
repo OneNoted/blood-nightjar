@@ -123,6 +123,7 @@ struct ReportOptions {
 
 fn report_options(words: Vec<str>, start: u64) -> ReportOptions fails { Invalid } {
     let options = ReportOptions {}
+    let comparison = words[0] == "study" || words[0] == "stress"
     let seen: Map<str, bool> = Map.new()
     let i = start
     while i < words.len() {
@@ -132,18 +133,18 @@ fn report_options(words: Vec<str>, start: u64) -> ReportOptions fails { Invalid 
         i += 1
         if flag == "--json" { options.json = true; continue }
         if words[0] == "demand" && flag == "--loads" { options.loads = true; continue }
-        if words[0] == "study" && flag == "--against" {
+        if comparison && flag == "--against" {
             options.against = option_path(words, i, flag)?
             i += 1
             continue
         }
-        if (words[0] == "demand" || words[0] == "study") && flag == "--capacity" {
+        if (words[0] == "demand" || comparison) && flag == "--capacity" {
             options.capacity = option_path(words, i, flag)?
             options.loads = true
             i += 1
             continue
         }
-        let policy = words[0] == "dispatch" || words[0] == "study"
+        let policy = words[0] == "dispatch" || comparison
         if (policy && flag == "--dispatch") || !set_source(mut options.files, words, i, flag)? {
             fail Invalid { why: "unknown ${words[0]} option '$flag'" }
         }

@@ -1,0 +1,52 @@
+namespace nightjar
+
+fn mean_served(count: u64, total: u64) -> str {
+    let parts = (count * 1000 + total / 2) / total
+    let whole = parts / 1000
+    let fraction = parts % 1000
+    if fraction == 0 { return "$whole" }
+    if fraction % 100 == 0 { return "$whole.${fraction / 100}" }
+    if fraction % 10 == 0 { return "$whole.${pad(fraction / 10)}" }
+    "$whole.${fraction / 100}${pad(fraction % 100)}"
+}
+
+fn stress_text(source: Feed, report: StressReport) -> str {
+    let total = report.total_weight
+    let a = report.baseline
+    let b = report.proposed
+    let text = "${snapshot_heading(source)}Delay study ${report.service_date}  ${report.trip_id} at ${report.stop_id} #${report.stop_sequence}"
+    text.push("\n${report.samples.len()} samples  weight $total  ${report.passengers} passengers  ${report.searches} searches")
+    text.push("\nMean passengers served  ${mean_served(a.served_weight, total)} -> ${mean_served(b.served_weight, total)}")
+    if report.step_free_passengers > 0 {
+        text.push("\nStep-free  ${mean_served(a.step_free_served_weight, total)} -> ${mean_served(b.step_free_served_weight, total)}")
+    }
+    text.push("\nLowest served  ${a.worst_served} at +${a.worst_extra_seconds}s -> ${b.worst_served} at +${b.worst_extra_seconds}s")
+    if report.with_capacity {
+        text.push("\nMeasured overload weight  ${a.overload_weight}/$total -> ${b.overload_weight}/$total")
+        if a.unchecked_weight > 0 || b.unchecked_weight > 0 {
+            text.push("\nUnknown capacity on at least one run  ${a.unchecked_weight}/$total -> ${b.unchecked_weight}/$total")
+        }
+    }
+    for sample in report.samples {
+        let dispatch = sample.proposed.dispatch ?? continue
+        text.push("\n+${sample.extra_seconds}s  ${sample.input_arrival}  weight ${sample.weight}")
+        text.push("  served ${sample.baseline.served} -> ${sample.proposed.served}")
+        text.push("  held ${dispatch.held_departures} for ${dispatch.total_hold_seconds}s")
+        if sample.proposed.loads is .Some(loads) { text.push("  ${loads.overloaded_runs} overloaded") }
+    }
+    text.push("\n\nWeight meeting each deadline")
+    for group in report.groups {
+        text.push("\n${group.group_id}  ${group.passengers}  ${group.baseline_weight}/$total -> ${group.proposed_weight}/$total")
+    }
+    text
+}
+
+fn stress_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    let request = report_options(words, 5)?
+    let source = operating_feed(words[1], request.files)?
+    let plan = read_study_plan(source, words[2], words[3], request)?
+    let delays = read_delays(source, plan.proposed.day, words[4])?
+    let report = stress_report(source, plan, delays)?
+    if request.json { return std.json.encode(report) }
+    stress_text(source, report)
+}

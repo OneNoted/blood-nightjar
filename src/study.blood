@@ -197,20 +197,39 @@ fn show_study(source: Feed, report: PolicyStudy) -> str {
     text
 }
 
+struct StudyPlan {
+    proposed: VehicleOptions
+    baseline: Option<VehicleOptions> = .None
+    demand: Demand
+    capacities: Capacities
+}
+
+fn read_study_plan(source: Feed, policy: str, groups: str, request: ReportOptions) -> StudyPlan needs { std.sys.Fs } fails { Invalid } {
+    let proposed = read_policy(source, policy)?
+    let plan = StudyPlan {
+        proposed: proposed.clone(), demand: read_demand(source.places, proposed.day, groups)?,
+        capacities: read_capacities(source.catalog, request.capacity)?,
+    }
+    if request.against != "" {
+        let reference = read_policy(source, request.against)?
+        if reference.day != proposed.day { fail Invalid { why: "policy dates must match" } }
+        plan.baseline = .Some(move reference)
+    }
+    plan
+}
+
+fn study_baseline(source: Feed, plan: StudyPlan) -> Feed fails { Invalid } {
+    if plan.baseline is .Some(policy) { return project_dispatch(source, policy)? }
+    source.clone()
+}
+
 fn study_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let request = report_options(words, 4)?
     let source = operating_feed(words[1], request.files)?
-    let policy = read_policy(source, words[2])?
-    let demand = read_demand(source.places, policy.day, words[3])?
-    let capacities = read_capacities(source.catalog, request.capacity)?
-    let base = source.clone()
-    if request.against != "" {
-        let reference = read_policy(source, request.against)?
-        if reference.day != policy.day { fail Invalid { why: "policy dates must match" } }
-        base = project_dispatch(source, reference)?
-    }
-    let proposed = project_dispatch(source, policy)?
-    let study = policy_study(base, proposed, demand, capacities)?
+    let plan = read_study_plan(source, words[2], words[3], request)?
+    let base = study_baseline(source, plan)?
+    let proposed = project_dispatch(source, plan.proposed)?
+    let study = policy_study(base, proposed, plan.demand, plan.capacities)?
     if request.json { return std.json.encode(study) }
     show_study(source, study)
 }
