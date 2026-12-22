@@ -31,6 +31,20 @@
     expect(all(".trip-step").length === 5 && all(".station").length === 13, "journey steps and platforms");
     expect(all("#cases strong").map(node => node.textContent).join("/") === "08:58/10:23/08:58/No trip", "arrival comparison");
     fits("timetable");
+    click("#miss");
+    expect(text("#compare-heading") === "Missed connections" && all("#backups button").length === 3, "recovery options");
+    click("#backups button:nth-child(2)");
+    expect(text("#summary").includes("08:29:01 – 09:26") && text("#case-detail").includes("1 min 1 s at Dock Rail"), "new ferry trip");
+    expect(station("DR").querySelector(".badge").textContent === "!", "delay marked at rail platform");
+    expect(text("#steps").includes("09:00") && text("#steps").includes("09:18"), "later sailing and island bus");
+    fits("ferry fallback");
+    click("#backups button:nth-child(3)");
+    expect(text("#summary").includes("08:48:01 – 09:26") && text("#steps").includes("Ready 08:48:01"), "island bus wait");
+    set("#seek", 6600, "input");
+    expect(text("#playing") === "At Glass Island", "waiting for a replacement");
+    click("#original");
+    expect(text("#summary").includes("08:00 – 08:58"), "restore original trip");
+    click("#miss");
     click("#steps summary");
     expect(text("#steps details[open]").includes("Mill Lane (estimated)"), "intermediate stop");
     set("#seek", 4710, "input");
@@ -75,6 +89,9 @@
     set("#time", "09:00");
     set("#mode", "arrive");
     expect(text("#summary").includes("08:00 – 08:58") && text("#compare-heading") === "Compare departures", "arrive by");
+    click("#miss");
+    click("#backups button:nth-child(2)");
+    expect(text("#case-detail").includes("26 min after the deadline"), "arrival deadline overrun");
     click("#swap");
     expect(get("#to").selectedOptions[0].text === "Ridge Gardens", "reverse endpoints");
     click("#reset");
@@ -85,6 +102,7 @@
     select("#to", "Bracken Ferry, Pier 3");
     select("#from", "Dock Rail");
     click("#access");
+    expect(get("#miss").hidden, "no recovery analysis for direct walks");
     expect(text("#count") === "1 of 1" && text("#summary").includes("08:00:30"), "continuous walk only");
     const final = get(".trip-step:last-child time").getBoundingClientRect();
     expect(final.right < get(".trip-step:last-child .node").getBoundingClientRect().left, "precise times clear the stop marker");

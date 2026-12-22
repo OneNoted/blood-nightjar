@@ -106,6 +106,7 @@
     <p id="time-error" role="alert" hidden></p>
   </section>
   <section id="results" class="results" aria-label="Journey details">
+    <button id="original" hidden><svg class="icon back"><use href="#i-arrow"/></svg><span></span></button>
     <div class="result-bar">
       <label class="compact" id="sort-label">
         <select id="sort" aria-label="Sort journeys by">
@@ -206,8 +207,10 @@
     <div class="compare-title">
       <h2 id="compare-heading">Compare arrivals</h2>
       <span id="compare-note"></span>
+      <button id="miss" hidden><span>Missed connections</span><svg class="icon"><use href="#i-arrow"/></svg></button>
     </div>
-    <div id="cases"></div>
+    <div id="cases" class="comparisons"></div>
+    <div id="backups" class="comparisons" hidden></div>
     <p id="case-detail" hidden></p>
   </section>
 </main>

@@ -59,12 +59,13 @@ function initialState() {
   return {
     from: codes.get("RID"), to: codes.get("PARK"), board: codes.get("PIER"),
     at: 7 * 3600 + 56 * 60 - baseTime, reverse: false, access: false,
-    layer: 0, index: 0, view: "plan", sort: "time"
+    layer: 0, index: 0, recovery: -1, view: "plan", sort: "time"
   };
 }
 
 let state = initialState();
 let activeJourney = null;
+let original = null;
 let choices = [];
 const isBoard = () => state.view === "board";
 const panelFor = layer => state.access ? layer.step_free : layer.standard;
@@ -77,7 +78,7 @@ function readLink() {
     const stop = codes.get(values.get(key));
     if (sites.includes(stop)) state[key] = stop;
   }
-  for (const key of ["at", "layer", "index"]) {
+  for (const key of ["at", "layer", "index", "recovery"]) {
     const n = Number(values.get(key));
     if (!values.has(key) || !Number.isSafeInteger(n) || n < 0) continue;
     if (key === "layer" && n >= layers.length || key === "at" && n > duration) continue;
@@ -136,6 +137,7 @@ function boardOptions(panel) {
 
 function setState(change, keepChoice = false) {
   if (!keepChoice) state.index = 0;
+  if (!("recovery" in change)) state.recovery = -1;
   Object.assign(state, change);
   render();
   writeLink();
@@ -212,7 +214,7 @@ function stopRow(stop, at) {
   return heading;
 }
 
-function itineraryStep(leg, prior) {
+function itineraryStep(leg, prior, resumed) {
   const row = element("div", "trip-step" + (leg.ride ? "" : " on-foot"));
   const line = leg.ride ? routeColor[routeOf(leg.ride).id] : routeColor.walk;
   row.style.setProperty("--route", line);
@@ -227,7 +229,7 @@ function itineraryStep(leg, prior) {
     if (leg.change) {
       const spare = leg.change.spare_seconds;
       const waited = leg.start - prior;
-      const wait = waited ? "Arrive " + clock(prior) + ", " + elapsed(waited) + " wait" : "No wait";
+      const wait = waited ? (resumed ? "Ready " : "Arrive ") + clock(prior) + ", " + elapsed(waited) + " wait" : "No wait";
       row.append(element("div", "connection" + (spare < 60 ? " tight" : ""),
         wait + ", " + elapsed(spare) + " spare"));
     }
@@ -248,13 +250,13 @@ function itinerary(journey) {
   const changes = journey.rides > 1 ? quantity(journey.rides - 1, "change") : journey.rides ? "Direct ride" : "Walking only";
   meta.append(element("span", "", changes));
   if (journey.rides && journey.walk) meta.append(element("span", "", elapsed(journey.walk) + " walk"));
-  if (journey.start > state.at && !state.reverse) meta.append(element("span", "", "Leave in " + elapsed(journey.start - state.at)));
+  if (state.recovery <= 0 && journey.start > state.at && !state.reverse) meta.append(element("span", "", "Leave in " + elapsed(journey.start - state.at)));
   byId("summary").replaceChildren(overview, meta);
   const legs = legList(journey, currentPanel());
   const steps = byId("steps");
   steps.classList.toggle("seconds", legs.some(leg => (baseTime + leg.start) % 60 || (baseTime + leg.end) % 60));
   for (const [index, leg] of legs.entries()) {
-    steps.append(itineraryStep(leg, index ? legs[index - 1].end : leg.start));
+    steps.append(itineraryStep(leg, index ? legs[index - 1].end : journey.start, index === 0 && state.recovery > 0));
   }
   const final = element("div", "trip-step");
   final.append(stopRow(journey.to, journey.end));
@@ -314,7 +316,64 @@ function departures() {
   }
 }
 
+function compareOutcome(item, name, selected, value, baseline) {
+  const label = element("span", "", name);
+  if (selected) label.append(icon("check"));
+  const outcome = element("span");
+  outcome.append(element("strong", "", value == null ? "No trip" : clock(value)));
+  if (baseline != null && value != null && value !== baseline) {
+    outcome.append(element("small", "", (value > baseline ? "+" : "−") + elapsed(Math.abs(value - baseline))));
+  }
+  item.setAttribute("aria-pressed", selected);
+  item.replaceChildren(label, outcome);
+}
+
+function showBackups() {
+  const panel = currentPanel();
+  const rides = legList(original, panel).filter(leg => leg.ride);
+  const items = byId("backups");
+  byId("compare-heading").textContent = "Missed connections";
+  const detail = byId("case-detail");
+  detail.hidden = false;
+  const prefix = state.layer ? layers[state.layer].name + ". " : "";
+  detail.textContent = prefix + "See the earliest arrival if you miss a single connection by one second.";
+  const keepFocus = items.contains(document.activeElement);
+  items.replaceChildren();
+  for (let i = 0; i < rides.length; i++) {
+    const button = element("button");
+    button.onclick = () => setState({ recovery: i }, true);
+    let name = "Original trip";
+    let at = original.end;
+    if (i > 0) {
+      const current = rides[i];
+      const item = panel.backups[original.backups[i - 1]];
+      const mode = routeOf(current.ride).mode;
+      name = "Miss " + clock(current.start) + " " + (mode === "rail" ? "train" : mode);
+      at = item.remaining?.end;
+      if (state.recovery === i) {
+        const lost = current.change.spare_seconds + 1;
+        const stop = nameOf(rides[i - 1].to);
+        const reason = "Lose " + elapsed(lost) + " at " + stop + ". ";
+        const late = state.reverse && at > state.at;
+        detail.textContent = prefix + reason + (at == null ? "No recovery through " + clock(duration) + "." :
+          "Continue from " + clock(item.available) + (late ? " and arrive " + elapsed(at - state.at) + " after the deadline." : "."));
+      }
+    }
+    compareOutcome(button, name, state.recovery === i, at, original.end);
+    items.append(button);
+  }
+  if (keepFocus) items.children[state.recovery].focus({ preventScroll: true });
+}
+
 function compareService() {
+  const hasBackups = !!original?.backups?.length;
+  const inRecovery = state.recovery >= 0;
+  byId("miss").hidden = !hasBackups;
+  byId("miss").firstElementChild.textContent = inRecovery ? "Service scenarios" : "Missed connections";
+  byId("cases").hidden = inRecovery;
+  byId("backups").hidden = !inRecovery;
+  byId("compare-note").hidden = hasBackups;
+  if (inRecovery) return showBackups();
   const board = isBoard();
   const reverse = !board && state.reverse;
   byId("compare-heading").textContent = board ? "Next departure" : reverse ? "Compare departures" : "Compare arrivals";
@@ -328,16 +387,7 @@ function compareService() {
     const first = board ? boardOptions(panel)[0] : journeyOptions(panel)[0];
     const value = !first ? null : board ? first.at : reverse ? first.start : first.end;
     if (i === 0) baseline = value;
-    const item = cases.children[i];
-    const label = element("span", "", layer.name);
-    if (state.layer === i) label.append(icon("check"));
-    const outcome = element("span");
-    outcome.append(element("strong", "", value == null ? "No trip" : clock(value)));
-    if (baseline != null && value != null && value !== baseline) {
-      outcome.append(element("small", "", (value > baseline ? "+" : "−") + elapsed(Math.abs(value - baseline))));
-    }
-    item.setAttribute("aria-pressed", state.layer === i);
-    item.replaceChildren(label, outcome);
+    compareOutcome(cases.children[i], layer.name, state.layer === i, value, baseline);
   }
   byId("case-detail").hidden = state.layer === 0;
   byId("case-detail").textContent = layers[state.layer].description;
@@ -502,12 +552,14 @@ function drawSelection(parts) {
   for (const [id, node] of lineKeys) {
     node.setAttribute("opacity", suspended.has(id) ? .22 : !selected.size || active.has(id) ? 1 : .78);
   }
+  const source = state.recovery > 0 ? legList(original, currentPanel()).filter(leg => leg.ride)[state.recovery - 1].to : state.from;
   for (const [i, station] of stationNodes) {
-    const marker = isBoard() ? (i === state.board ? "•" : "") : i === state.from ? "A" : i === state.to ? "B" : "";
+    const baseMarker = i === state.from ? "A" : i === state.to ? "B" : "";
+    const marker = isBoard() ? (i === state.board ? "•" : "") : state.recovery > 0 && i === source ? "!" : baseMarker;
     const unavailable = closed.has(code(i));
     const selected = !!marker;
     station.circle.setAttribute("r", selected ? 18 : 9);
-    station.circle.style.fill = selected ? marker === "B" ? "#006a72" : ink : "#fff";
+    station.circle.style.fill = !selected ? "#fff" : marker === "!" ? "#a64600" : marker === "B" ? "#006a72" : ink;
     station.circle.style.stroke = selected ? "#fff" : unavailable ? "#af2940" : ink;
     station.badge.textContent = marker;
     station.cross.setAttribute("visibility", unavailable && !selected ? "visible" : "hidden");
@@ -671,10 +723,15 @@ function render() {
   const panel = currentPanel();
   choices = isBoard() ? [] : journeyOptions(panel);
   if (state.index >= choices.length) state.index = 0;
-  activeJourney = choices[state.index] || null;
+  original = choices[state.index] || null;
+  if (!original?.backups?.length || state.recovery > original.backups.length) state.recovery = -1;
+  const remaining = state.recovery > 0;
+  activeJourney = remaining ? panel.backups[original.backups[state.recovery - 1]].remaining : original;
+  byId("original").hidden = !remaining;
+  if (remaining) byId("original").lastElementChild.textContent = "Back to the " + clock(original.start) + " trip";
   byId("steps").replaceChildren();
   byId("summary").replaceChildren();
-  byId("sort-label").parentElement.hidden = !activeJourney;
+  byId("sort-label").parentElement.hidden = !activeJourney || remaining;
   byId("results").scrollTop = 0;
   byId("results").setAttribute("aria-label", isBoard() ? "Departures" : "Journey details");
   if (activeJourney) {
@@ -682,6 +739,8 @@ function render() {
     byId("next").disabled = state.index + 1 >= choices.length;
     byId("count").textContent = state.index + 1 + " of " + choices.length;
     itinerary(activeJourney);
+  } else if (remaining) {
+    emptyResults("No recovery in this window", "The guide ends at " + clock(duration) + ". Check later service before travelling.");
   } else if (isBoard()) departures();
   else noJourney();
   renderMap();
@@ -738,6 +797,8 @@ function install() {
   byId("time").min = clock(0);
   byId("time").max = clock(duration);
   byId("time").onchange = chooseTime;
+  byId("miss").onclick = () => setState({ recovery: state.recovery >= 0 ? -1 : 0 }, true);
+  byId("original").onclick = () => setState({ recovery: 0 }, true);
   byId("prev").onclick = () => setState({ index: state.index - 1 }, true);
   byId("next").onclick = () => setState({ index: state.index + 1 }, true);
   byId("print").onclick = () => { pause(); window.print(); };

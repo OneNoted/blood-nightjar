@@ -266,8 +266,8 @@ details[open] .down { transform: rotate(-90deg) }
 .compare-title { gap: 14px; margin-bottom: 12px; justify-content: space-between }
 .compare-title h2 { font-size: 1.06rem }
 #compare-note { text-align: right; color: var(--muted); font-size: .86rem }
-#cases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px }
-#cases button {
+.comparisons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px }
+.comparisons button {
   padding: 11px 14px;
   flex-direction: column;
   align-items: stretch;
@@ -277,21 +277,26 @@ details[open] .down { transform: rotate(-90deg) }
   text-align: left;
   min-width: 0;
 }
-#cases button[aria-pressed=true] { background: #e4f6f2; border-color: var(--sea); box-shadow: inset 0 0 0 1px var(--sea); color: #005e66 }
-#cases button > span { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: .92rem; font-weight: 620 }
-#cases .icon { width: 17px; height: 17px }
-#cases strong { font-size: 1.21rem; font-weight: 750; letter-spacing: -.02em }
-#cases small { font-size: .83rem; color: #a04312; font-weight: 670 }
+.comparisons button[aria-pressed=true] { background: #e4f6f2; border-color: var(--sea); box-shadow: inset 0 0 0 1px var(--sea); color: #005e66 }
+.comparisons button > span { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: .92rem; font-weight: 620 }
+.comparisons .icon { width: 17px; height: 17px }
+.comparisons strong { font-size: 1.21rem; font-weight: 750; letter-spacing: -.02em }
+.comparisons small { font-size: .83rem; color: #a04312; font-weight: 670 }
+#miss, #original { color: var(--sea); border-radius: 6px; gap: 2px; padding: 3px 4px; font-size: .92rem }
+#original { margin-bottom: 12px }
+#miss .icon, #original .icon { width: 16px; height: 16px }
+#backups { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) }
+#backups button[aria-pressed=true]:not(:first-child) { background: #fff3e4; border-color: #b85905; box-shadow: inset 0 0 0 1px #b85905; color: #803c08 }
 #case-detail { color: var(--muted); margin-top: 10px; font-size: .9rem }
 footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); font-size: .86rem }
 @media (min-width: 881px) and (max-width: 1120px) {
   .key .stop-key { display: none }
-  #cases { gap: 6px }
-  #cases button { padding: 9px 7px }
-  #cases button > span { font-size: .81rem }
-  #cases .icon { display: none }
-  #cases strong { font-size: 1.08rem }
-  #cases small { font-size: .7rem }
+  .comparisons { gap: 6px }
+  .comparisons button { padding: 9px 7px }
+  .comparisons button > span { font-size: .81rem }
+  .comparisons .icon { display: none }
+  .comparisons strong { font-size: 1.08rem }
+  .comparisons small { font-size: .7rem }
   #playing { min-width: 9rem; max-width: 36% }
 }
 @media (max-width: 880px) {
@@ -342,13 +347,18 @@ footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); f
   #now { font-size: .86rem }
   #playing { font-size: .77rem }
   .compare { padding-block: 13px }
-  #cases { gap: 7px; grid-template-columns: repeat(2, 1fr) }
-  #cases button { padding: 8px 11px; gap: 2px }
-  #cases button > span { font-size: .82rem }
-  #cases strong { font-size: 1.06rem }
+  .comparisons { gap: 7px; grid-template-columns: repeat(2, 1fr) }
+  .comparisons button { padding: 8px 11px; gap: 2px }
+  .comparisons button > span { font-size: .82rem }
+  .comparisons strong { font-size: 1.06rem }
   #compare-note { font-size: .78rem }
   .compare-title { margin-bottom: 9px }
-  .compare-title h2 { font-size: .98rem; flex-shrink: 0 }
+  .compare-title h2 { font-size: .98rem }
+  #miss { text-align: right; font-size: .85rem }
+  #backups { grid-template-columns: 1fr }
+  #backups button { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px }
+  #backups button > span { gap: 5px }
+  #backups button strong { white-space: nowrap }
   .map-area { grid-template-rows: 71vw auto }
   .station-name { font-size: 22px }
   .key .stop-key { display: none }
@@ -362,13 +372,13 @@ footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); f
   header { height: auto; padding: 12px; color: var(--ink); background: white }
   #hours, .calendar .icon { color: var(--ink) }
   main { display: block; height: auto; min-height: 0 }
-  .controls, .actions, .player, .zoom, .result-bar, .map-help, .stop-key { display: none }
+  .controls, .actions, .player, .zoom, .result-bar, .map-help, .stop-key, #original, #miss { display: none }
   .map-area { display: block }
   #map-holder { height: 320px; print-color-adjust: exact }
   .results { overflow: visible; break-inside: avoid; padding-block: 12px }
   .trip-step { padding-bottom: 10px }
-  .pill, #cases { print-color-adjust: exact }
-  #cases { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+  .pill, .comparisons { print-color-adjust: exact }
+  .comparisons { grid-template-columns: repeat(4, minmax(0, 1fr)) }
   .compare { break-inside: avoid }
   .detail { display: none }
 }
