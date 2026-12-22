@@ -138,8 +138,8 @@ fn parse_routing(words: Vec<str>) -> RoutingRequest fails { Invalid } {
         i += 1
     }
     if words[0] == "impact" || words[0] == "coverage" {
-        if query.files.updates == "" && query.files.scenario == "" {
-            fail Invalid { why: "${words[0]} requires --updates FILE or --scenario FILE" }
+        if !has_changes(query.files) {
+            fail Invalid { why: "${words[0]} requires --updates FILE, --scenario FILE or --dispatch FILE" }
         }
     }
     query.span = if query.reverse { backward_span(at, horizon) } else { forward_span(at, horizon) }

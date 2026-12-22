@@ -10,6 +10,7 @@ struct BlockReport {
     version: u64 = 1
     service_date: str
     timezone: str
+    dispatch: Option<DispatchSummary> = .None
     snapshot_timestamp: Option<u64>
     closures: Vec<Incident>
     turnaround_seconds: u64
@@ -52,6 +53,7 @@ fn block_report(feed: Feed, options: VehicleOptions) -> BlockReport {
     work.jobs.sort_by_key(|job: VehicleJob| -> u64 { job.run.start })
     let report = BlockReport {
         service_date: date_name(options.day), timezone: feed.catalog.timezone.clone(),
+        dispatch: feed.dispatch.clone(),
         snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
         turnaround_seconds: options.turnaround, movement_count: options.moves.count,
         assigned_runs: work.jobs.len(), unassigned_runs: work.unassigned,
@@ -104,8 +106,7 @@ fn show_blocks(feed: Feed, report: BlockReport) -> str {
 
 fn blocks_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let options = vehicle_options(words)?
-    let feed = operating_feed(words[1], options.files)?
-    options.moves = read_movements(feed, options.moves_file)?
+    let feed = vehicle_feed(words[1], mut options)?
     let report = block_report(feed, options)
     if options.json { return std.json.encode(report) }
     show_blocks(feed, report)

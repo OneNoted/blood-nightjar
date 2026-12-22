@@ -6,6 +6,7 @@ struct Feed {
     shapes: Shapes = Shapes {}
     snapshot: Snapshot = Snapshot {}
     scenario: Scenario = Scenario {}
+    dispatch: Option<DispatchSummary> = .None
 }
 
 fn read_feed(root: str) -> Feed needs { std.sys.Fs } fails { Invalid } {

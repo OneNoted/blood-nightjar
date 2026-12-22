@@ -6,6 +6,7 @@ struct Revision {
     day: u64
     start: u64
     canceled: bool = false
+    simulated: bool = false
     calls: Vec<Call> = []
     skipped: Vec<u64> = []
 }

@@ -20,6 +20,7 @@ struct ReachRecord {
 
 struct ReachDocument {
     version: u64 = 1
+    dispatch: Option<DispatchSummary> = .None
     snapshot_timestamp: Option<u64> = .None
     closures: Vec<Incident> = []
     timezone: str
@@ -64,6 +65,7 @@ fn reachable(feed: Feed, id: str, query: Query) -> Vec<Reach> fails { Invalid } 
 
 fn reach_document(feed: Feed, id: str, query: Query, rows: Vec<Reach>) -> ReachDocument {
     let result = ReachDocument {
+        dispatch: feed.dispatch.clone(),
         snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
         timezone: feed.catalog.timezone.clone(), stop_id: id.clone(), arrive_by: query.reverse,
         earliest: local_time(query.span.lo), latest: local_time(query.span.hi),

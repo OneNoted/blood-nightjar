@@ -8,6 +8,7 @@ struct Run {
 }
 
 struct Prediction {
+    simulated: bool = false
     entity_id: str
     departure_delay_seconds: i64
     arrival_delay_seconds: Option<i64> = .None
@@ -27,12 +28,20 @@ fn apply_sources(base: Feed, files: Sources) -> Feed needs { std.sys.Fs } fails 
         let table = open_table(files.scenario, read_text(files.scenario)?, [])?
         feed = apply_scenario(feed, mut table)?
     }
+    if files.dispatch != "" {
+        let options = read_policy(feed, files.dispatch)?
+        return project_dispatch(feed, options)?
+    }
     feed
 }
 
 fn snapshot_heading(feed: Feed) -> str {
     let text = ""
     if feed.snapshot.timestamp is .Some(timestamp) { text.push("Snapshot $timestamp\n") }
+    if feed.dispatch is .Some(policy) {
+        let shifts = count_label(policy.shifted_runs, "simulated shift")
+        text.push("Dispatch ${policy.service_date}  $shifts\n")
+    }
     for item in feed.scenario.notices {
         text.push("Closed ${item.kind} ${item.id}  ${item.reason}\n")
     }
@@ -85,7 +94,7 @@ fn prediction(feed: Feed, run: Run, board: u64, alight: Option<u64>) -> Option<P
     let anchor = planned[0].departure
     let departure = change.start + planned[board].departure - anchor
     let result = Prediction {
-        entity_id: change.id.clone(),
+        entity_id: change.id.clone(), simulated: change.simulated,
         departure_delay_seconds: change.calls[board].departure.to_i64() - departure.to_i64(),
     }
     if alight is .Some(end) {

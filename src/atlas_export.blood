@@ -96,8 +96,9 @@ fn atlas_variants(mut table: Table) -> Vec<Variant> fails { Invalid } {
         let files = Sources {
             updates: relative_file(table.file, cell(row, "updates")),
             scenario: relative_file(table.file, cell(row, "scenario")),
+            dispatch: relative_file(table.file, cell(row, "dispatch")),
         }
-        if files.updates == "" && files.scenario == "" { fail Invalid { why: "${row.source}: specify updates or a scenario" } }
+        if !has_changes(files) { fail Invalid { why: "${row.source}: specify updates, a scenario or dispatch" } }
         result.push(Variant { name, description: cell(row, "description"), files: move files })
     }
     if result.len() == 1 { fail Invalid { why: "${table.file}: no comparison variants" } }
@@ -117,7 +118,7 @@ fn build_atlas(base: Feed, options: AtlasOptions) -> Atlas needs { std.sys.Fs } 
         let feed = apply_sources(base, variant.files)?
         let layer = AtlasLayer {
             name: variant.name.clone(), description: variant.description.clone(),
-            snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
+            dispatch: feed.dispatch.clone(), snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
             standard: indexed_panel(feed, sites, options.span, Rider {}, options.recovery, mut limits)?,
         }
         if options.step_free {

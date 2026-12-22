@@ -1,0 +1,46 @@
+namespace nightjar
+
+struct DispatchSummary {
+    service_date: str
+    turnaround_seconds: u64
+    shifted_runs: u64
+    total_shift_seconds: u64
+}
+
+fn projection_index(mut snapshot: Snapshot, catalog: Catalog, trip: u64, day: u64) -> u64 {
+    let entries: Vec<u64> = snapshot.by_trip.get(trip) ?? []
+    for i in entries {
+        if snapshot.revisions[i].day == day { return i }
+    }
+    let template = catalog.trips[trip]
+    let id = "dispatch/${date_name(day)}/${template.id}"
+    let index = snapshot.revisions.len()
+    snapshot.revisions.push(Revision {
+        id, trip, day, start: template.calls[0].departure, calls: template.calls.clone(),
+    })
+    entries.push(index)
+    snapshot.by_trip.insert(trip, move entries)
+    index
+}
+
+fn project_dispatch(source: Feed, options: VehicleOptions) -> Feed fails { Invalid } {
+    if source.dispatch is .Some { .. } { fail Invalid { why: "dispatch policy already applied" } }
+    let report = simulate_turns(source, options)?
+    let result = source.clone()
+    result.dispatch = .Some(DispatchSummary {
+        service_date: report.service_date.clone(), turnaround_seconds: report.turnaround_seconds,
+        shifted_runs: report.shifts.len(), total_shift_seconds: report.total_shift_seconds,
+    })
+    for shift in report.shifts {
+        let trip = source.catalog.trip_ids.get(shift.trip_id) ?? fail Invalid { why: "unknown shifted trip ${shift.trip_id}" }
+        let index = projection_index(mut result.snapshot, source.catalog, trip, options.day)
+        let revision = result.snapshot.revisions[index].clone()
+        revision.simulated = true
+        for i in 0..revision.calls.len() {
+            revision.calls[i].arrival += shift.delay_seconds
+            revision.calls[i].departure += shift.delay_seconds
+        }
+        result.snapshot.revisions[index] = move revision
+    }
+    result
+}

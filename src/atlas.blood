@@ -78,6 +78,7 @@ struct AtlasPanel {
 struct AtlasLayer {
     name: str
     description: str
+    dispatch: Option<DispatchSummary> = .None
     snapshot_timestamp: Option<u64>
     closures: Vec<Incident>
     standard: AtlasPanel

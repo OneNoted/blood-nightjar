@@ -126,7 +126,7 @@ fn dispatch_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid
         seen.insert(flag.clone(), true)
         i += 1
         if flag == "--json" { continue }
-        if !set_source(mut files, words, i, flag)? { fail Invalid { why: "unknown dispatch option '$flag'" } }
+        if flag == "--dispatch" || !set_source(mut files, words, i, flag)? { fail Invalid { why: "unknown dispatch option '$flag'" } }
         i += 1
     }
     let feed = operating_feed(words[1], files)?

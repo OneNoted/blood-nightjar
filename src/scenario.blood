@@ -16,11 +16,17 @@ struct Scenario {
 struct Sources {
     updates: str = ""
     scenario: str = ""
+    dispatch: str = ""
+}
+
+fn has_changes(files: Sources) -> bool {
+    files.updates != "" || files.scenario != "" || files.dispatch != ""
 }
 
 fn set_source(mut files: Sources, words: Vec<str>, i: u64, flag: str) -> bool fails { Invalid } {
     if flag == "--updates" { files.updates = option_path(words, i, flag)? }
     else if flag == "--scenario" { files.scenario = option_path(words, i, flag)? }
+    else if flag == "--dispatch" { files.dispatch = option_path(words, i, flag)? }
     else { return false }
     true
 }

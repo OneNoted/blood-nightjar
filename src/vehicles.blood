@@ -3,6 +3,7 @@ namespace nightjar
 struct VehicleOptions {
     day: u64
     turnaround: u64 = 0
+    explicit_turnaround: bool = false
     moves_file: str = ""
     moves: Movements = Movements {}
     files: Sources = Sources {}
@@ -71,12 +72,28 @@ fn vehicle_options(words: Vec<str>) -> VehicleOptions fails { Invalid } {
         if flag == "--turnaround" {
             if i == words.len() { fail Invalid { why: "missing value for $flag" } }
             request.turnaround = unsigned(words[i], DAY, flag)?
+            request.explicit_turnaround = true
             i += 1
             continue
         }
         fail Invalid { why: "unknown ${words[0]} option '$flag'" }
     }
     request
+}
+
+fn vehicle_feed(root: str, mut options: VehicleOptions) -> Feed needs { std.sys.Fs } fails { Invalid } {
+    let files = options.files.clone()
+    files.dispatch = ""
+    let feed = operating_feed(root, files)?
+    if options.files.dispatch != "" {
+        let policy = read_policy(feed, options.files.dispatch)?
+        if policy.day != options.day { fail Invalid { why: "dispatch policy is for service ${date_name(policy.day)}" } }
+        if !options.explicit_turnaround { options.turnaround = policy.turnaround }
+        if options.moves_file == "" { options.moves = policy.moves.clone() }
+        feed = project_dispatch(feed, policy)?
+    }
+    if options.moves_file != "" { options.moves = read_movements(feed, options.moves_file)? }
+    feed
 }
 
 fn vehicle_work(feed: Feed, day: u64, assigned_only: bool) -> Workload {

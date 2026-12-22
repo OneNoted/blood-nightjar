@@ -19,6 +19,7 @@ struct FleetReport {
     version: u64 = 1
     service_date: str
     timezone: str
+    dispatch: Option<DispatchSummary> = .None
     snapshot_timestamp: Option<u64>
     closures: Vec<Incident>
     turnaround_seconds: u64
@@ -77,6 +78,7 @@ fn fleet_report(feed: Feed, options: VehicleOptions) -> FleetReport fails { Inva
     work.jobs.sort_by_key(|job: VehicleJob| -> u64 { job.start })
     let report = FleetReport {
         service_date: date_name(options.day), timezone: feed.catalog.timezone.clone(),
+        dispatch: feed.dispatch.clone(),
         snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
         turnaround_seconds: options.turnaround, movement_count: options.moves.count,
         runs: work.jobs.len(), excluded_estimates: work.excluded_estimates,
@@ -126,8 +128,7 @@ fn show_fleet(feed: Feed, report: FleetReport) -> str {
 
 fn fleet_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let options = vehicle_options(words)?
-    let feed = operating_feed(words[1], options.files)?
-    options.moves = read_movements(feed, options.moves_file)?
+    let feed = vehicle_feed(words[1], mut options)?
     let report = fleet_report(feed, options)?
     if options.json { return std.json.encode(report) }
     show_fleet(feed, report)

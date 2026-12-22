@@ -5,6 +5,7 @@ struct MapContext {
     earliest: str
     latest: str
     arrive_by: bool
+    dispatch: Option<DispatchSummary> = .None
     snapshot_timestamp: Option<u64>
     closures: Vec<Incident>
 }
@@ -84,6 +85,7 @@ fn map_context(feed: Feed, query: Query) -> MapContext {
     MapContext {
         timezone: feed.catalog.timezone.clone(), earliest: local_time(query.span.lo),
         latest: local_time(query.span.hi), arrive_by: query.reverse,
+        dispatch: feed.dispatch.clone(),
         snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
     }
 }

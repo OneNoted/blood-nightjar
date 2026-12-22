@@ -1,0 +1,49 @@
+namespace nightjar
+
+test "dispatch revisions preserve current feed and scheduled identity on boards, routing and audits" {
+    let source = duty_chain()?
+    source.snapshot = forecast(source, ",\"delay\":360")?
+    let options = dispatch_table("20261225,60,")?
+    let projected = project_dispatch(source, options)?
+    let summary = projected.dispatch ?? fail Invalid { why: "no dispatch summary" }
+    assert summary.shifted_runs == 2 && summary.service_date == "20261225"
+    assert source.snapshot.revisions.len() == 1 && projected.snapshot.revisions.len() == 3
+    assert block_report(projected, options).issues == 0
+    assert block_report(source, options).issues == 1
+    let query = Query { span: forward_span(instant("20261225", "08:15")?, 3600) }
+    let base = journeys(source, "B", "A", query)?
+    let changed = journeys(projected, "B", "A", query)?
+    assert changed[0].start == instant("20261225", "08:18")? && changed[0].end < base[0].end
+    let plan = plan_document(projected, "B", "A", query, changed)
+    assert plan.dispatch is .Some { .. } && (plan.snapshot_timestamp ?? 0) == 1000
+    let run = plan.journeys[0].legs[0].run ?? fail Invalid { why: "missing run" }
+    let prediction = run.update ?? fail Invalid { why: "missing prediction" }
+    assert run.start_time == "08:13:00" && prediction.simulated && prediction.departure_delay_seconds == 300
+    let board = departures(projected, [1], query.span, 1, Rider {})
+    assert board[0].at == changed[0].start
+    assert snapshot_heading(projected).contains("Dispatch 20261225")
+    assert (try project_dispatch(projected, options)) is .Err
+}
+
+test "a shifted revision keeps its original entity, skipped calls and uncertainty" {
+    let source = turn_feed()?
+    let entity = "{\"id\":\"another\",\"tripUpdate\":{\"trip\":{\"tripId\":\"U\",\"startDate\":\"20261225\"},"
+    entity.push("\"stopTimeUpdate\":[{\"stopSequence\":1,\"departure\":{\"delay\":60,\"uncertainty\":35}},")
+    entity.push("{\"stopSequence\":2,\"scheduleRelationship\":\"SKIPPED\"}]}}")
+    source.snapshot = parse_snapshot(source, message_with(entity))?
+    let projected = project_dispatch(source, dispatch_table("20261225,360,")?)?
+    assert projected.snapshot.revisions.len() == 1
+    let shifted = projected.snapshot.revisions[0]
+    assert shifted.id == "another" && shifted.simulated && shifted.skipped == [2]
+    assert shifted.calls[0].estimated && shifted.calls[0].departure == service_time("08:19:00")?
+    assert source.snapshot.revisions[0].calls[0].departure == service_time("08:17:00")?
+    assert departures(projected, [1], morning()?, 5, Rider { scheduled_only: true }).len() == 0
+}
+
+test "dispatch files can drive comparisons and offline variants without an update snapshot" {
+    let query = parse_query(["impact", "dir", "A", "B", "20261225", "08:00", "--dispatch", "d.csv"])?
+    assert query.files.dispatch == "d.csv"
+    let table = open_table("variants/layers.csv", "name,updates,scenario,dispatch\nHold,,,d.csv", [])?
+    assert atlas_variants(mut table)?[1].files.dispatch == "variants/d.csv"
+    assert (try board_request(["board", "dir", "A", "20261225", "08:00", "--dispatch"])) is .Err
+}

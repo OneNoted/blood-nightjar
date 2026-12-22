@@ -25,6 +25,7 @@ struct HeadwayReport {
     earliest: str
     latest: str
     timezone: str
+    dispatch: Option<DispatchSummary> = .None
     snapshot_timestamp: Option<u64>
     closures: Vec<Incident>
     groups: Vec<HeadwayRow> = []
@@ -60,7 +61,7 @@ fn headway_report(base: Feed, live: Feed, id: str, span: Span, rider: Rider) -> 
     let result = HeadwayReport {
         stop_id: id.clone(), earliest: local_time(span.lo), latest: local_time(span.hi),
         timezone: base.catalog.timezone.clone(), snapshot_timestamp: live.snapshot.timestamp.clone(),
-        closures: live.scenario.notices.clone(),
+        dispatch: live.dispatch.clone(), closures: live.scenario.notices.clone(),
     }
     for group in group_departures(base, live, stops, span, rider) {
         result.groups.push(headway_row(live, group, span))

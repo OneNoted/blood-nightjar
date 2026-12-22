@@ -41,7 +41,7 @@ def main():
     assert updated["snapshot_timestamp"] == 1797839700
     assert updated["journeys"][0]["arrival"] == "2026-12-21T10:23:00"
     change = updated["journeys"][0]["legs"][0]["run"]["update"]
-    assert change == {"entity_id": "signal-delay", "departure_delay_seconds": 60, "arrival_delay_seconds": 180}
+    assert change == {"simulated": False, "entity_id": "signal-delay", "departure_delay_seconds": 60, "arrival_delay_seconds": 180}
     assert "[F0900]" not in run("board", "PIER", "20261221", "08:40", 1, "--updates", changes)
     rejected("missing file", "board", fixture, "PIER", "20261221", "08:40", "--updates")
     impact_args = ("impact", "RID", "PARK", "20261221", "07:56", "--updates", changes, "--json")
@@ -94,6 +94,21 @@ def main():
     assert ferry_service["departures"] == 2 and ferry_service["scheduled_departures"] == 3
     assert ferry_service["longest_gap_seconds"] == 3720 and ferry_service["unserved_tail_seconds"] == 1500
     rejected("unknown headways option", "headways", fixture, "PIER", "20261221", "08:30", 90, "--arrive-by")
+    policy = "examples/operations/turns.csv"
+    dispatch = json.loads(run("dispatch", policy, "--json", "--updates", changes))
+    assert dispatch["turns"] == 10 and dispatch["total_shift_seconds"] == 60
+    assert [row["trip_id"] for row in dispatch["shifts"]] == ["R0835"]
+    projected = ("--dispatch", policy, "--updates", changes, "--json")
+    solved = json.loads(run("blocks", "20261221", "--issues-only", *projected))
+    assert solved["issues"] == 0 and solved["turnaround_seconds"] == 300 and solved["movement_count"] == 5
+    assert solved["dispatch"]["shifted_runs"] == 1
+    assert json.loads(run("blocks", "20261221", "--turnaround", 0, *projected))["turnaround_seconds"] == 0
+    predicted = json.loads(run("board", "DR", "20261221", "08:35", 1, *projected))
+    assert predicted["departures"][0]["departure"] == "2026-12-21T08:36:00"
+    assert predicted["departures"][0]["run"]["update"]["simulated"]
+    assert predicted["dispatch"] == solved["dispatch"]
+    rejected("policy is for service", "blocks", fixture, "20261222", *projected)
+    rejected("unknown dispatch option", "dispatch", fixture, policy, *projected)
     lift = "examples/updates/lift.csv"
     storm = "examples/updates/storm.csv"
     detour = run("plan", "RID", "PARK", "20261221", "07:56", "--step-free", "--scenario", lift)
