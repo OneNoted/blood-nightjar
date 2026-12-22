@@ -373,6 +373,46 @@ details[open] .down { transform: rotate(-90deg) }
 .peak-track span { background: var(--sea) }
 .peak-track::after { content: ""; position: absolute; inset: 0 auto 0 var(--limit); width: 2px; background: var(--ink) }
 .peak-track .over { background: #c43651 }
+.hit { --tone: #00796f }
+.miss { --tone: #b32845 }
+#delay-intro, #delay-expected, #delay-deadline, #delay-clock { color: var(--muted); font-size: .88rem }
+#delay-panel .scope-row { margin: 14px 0 }
+#delay-panel .compact { max-width: 100%; padding: 3px 8px; border: 1px solid #b5c8d1; border-radius: 6px }
+#delay-panel .compact .icon { right: 7px; pointer-events: none }
+#delay-group { font-size: .94rem }
+#delay-bars { display: flex; padding: 0 2px; height: 56px; border-bottom: 1px solid #aebfc8; margin-top: 6px }
+#delay-bars button { align-items: end; flex: 1; padding-inline: min(.4vw, 3px) }
+#delay-bars button span { min-height: 3px; width: 100%; background: var(--tone); border-radius: 3px 3px 0 0 }
+#delay-bars button[aria-pressed=false] span { opacity: .58 }
+#delay-bars button[aria-pressed=true] { background: #e6eff3; border-radius: 5px 5px 0 0 }
+#delay-bars button[aria-pressed=true] span { outline: 2px solid var(--ink); outline-offset: -1px }
+#delay-index {
+  --offset: max(0px, calc((50% - 2px) / var(--samples) - 6px));
+  display: block;
+  margin: 0 var(--offset);
+  width: calc(100% - 2 * var(--offset));
+  height: 26px;
+  accent-color: var(--ink);
+}
+.sample-key, .sample-key span, .delay-controls, #delay-links li { display: flex; align-items: center }
+.sample-key { font-size: .8rem; color: var(--muted); gap: 12px }
+.sample-key span { gap: 5px }
+.sample-key span::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--tone) }
+.delay-controls, #delay-links li { justify-content: space-between; gap: 8px }
+.delay-controls button { border-radius: 50%; width: 36px; height: 36px; color: var(--sea); border: 1px solid var(--line); flex: none }
+.delay-controls button:disabled { opacity: .4 }
+.delay-controls div { text-align: center; display: grid; gap: 2px }
+#delay-amount { font-size: 1.04rem }
+#delay-arrivals { display: grid; grid-template-columns: repeat(2, 1fr); margin: 15px 0 10px; background: #f0f5f7; border-radius: 8px; padding: 12px 0 }
+#delay-arrivals div { padding: 0 13px; display: grid; gap: 4px; font-size: .9rem; font-weight: 580 }
+#delay-arrivals div + div { border-left: 1px solid #cad7dd }
+#delay-arrivals strong { color: var(--tone); font-size: 1.2rem }
+#delay-arrivals small { color: var(--muted); font-size: .83rem; font-weight: 500 }
+#delay-service { font-size: .91rem; font-weight: 630 }
+#delay-links { padding: 0; margin: 10px 0; border-top: 1px solid var(--line) }
+#delay-links li { font-size: .86rem; padding: 8px 0; border-bottom: 1px solid var(--line) }
+#delay-links li span:first-child { font-weight: 650 }
+#delay-links li span + span { text-align: right; color: var(--tone) }
 footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); font-size: .86rem }
 @media (min-width: 881px) and (max-width: 1120px) {
   .key .stop-key { display: none }
@@ -431,6 +471,13 @@ footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); f
   .access .icon { display: none }
   #time { width: 95px }
   #outcome-filters { grid-template-columns: repeat(2, 1fr) }
+  #delay-panel .scope-row { gap: 5px; margin-block: 9px }
+  #delay-panel .compact { width: 100% }
+  #delay-amount { font-size: .87rem }
+  #delay-intro, #delay-expected, #delay-service, #delay-links li, #delay-deadline, #delay-clock { font-size: .81rem }
+  #delay-arrivals div { font-size: .82rem; padding: 0 8px }
+  #delay-arrivals strong { font-size: 1.06rem }
+  #delay-arrivals small { font-size: .77rem }
   .player { padding: 8px 13px; min-height: 52px; gap: 8px }
   #now { font-size: .86rem }
   #playing { font-size: .77rem }
@@ -476,6 +523,9 @@ footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); f
   .key span { gap: 3px }
   .key i { width: 12px }
   .zoom button { width: 32px; height: 32px }
+}
+@media (max-width: 405px) {
+  #study-menu:has([data-panel="4"]:not([hidden])) { display: grid; grid-template-columns: 1fr 1fr }
 }
 @media print {
   :root { --space: 12px }

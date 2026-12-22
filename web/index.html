@@ -227,6 +227,7 @@
     <button data-panel="1" aria-controls="journey-panel">Services</button>
     <button data-panel="2" aria-controls="passenger-panel">Passengers</button>
     <button data-panel="3" aria-controls="capacity-panel">Capacity</button>
+    <button data-panel="4" aria-controls="delay-panel">Delays</button>
   </div>
   <div id="journey-panel">
     <p id="dispatch-journey"></p>
@@ -256,6 +257,37 @@
     <p id="load-note"></p>
     <ol id="load-list"></ol>
     <p class="dialog-help">Select a service for its board. Loads come from the sample groups. Capacity is a planning assumption and does not limit boarding.</p>
+  </div>
+  <div id="delay-panel" hidden>
+    <h3 id="delay-heading"></h3>
+    <p id="delay-intro"></p>
+    <div class="scope-row">
+      <label class="compact" for="delay-group">
+        <select id="delay-group" aria-label="Passenger group"></select>
+        <svg class="icon down"><use href="#i-arrow"/></svg>
+      </label>
+      <span id="delay-deadline"></span>
+    </div>
+    <div class="sample-key">
+      <span class="hit">On time with holds</span><span class="miss">Missed</span>
+    </div>
+    <div id="delay-bars" role="group" aria-label="Sample frequencies and deadline outcomes"></div>
+    <input type="range" id="delay-index" min="0" step="1" aria-label="Extra delay sample">
+    <div class="delay-controls">
+      <button id="delay-less" aria-label="Previous delay"><svg class="icon back"><use href="#i-arrow"/></svg></button>
+      <div>
+        <strong id="delay-amount"></strong>
+        <span id="delay-clock"></span>
+      </div>
+      <button id="delay-more" aria-label="Next delay"><svg class="icon"><use href="#i-arrow"/></svg></button>
+    </div>
+    <div id="delay-results" aria-live="polite">
+      <div id="delay-arrivals"></div>
+      <p id="delay-service"></p>
+    </div>
+    <ol id="delay-links"></ol>
+    <p id="delay-expected"></p>
+    <p class="dialog-help">Each bar is one hypothetical delay, ordered from shortest to longest. Height shows its assumed frequency. These samples affect only this view.</p>
   </div>
 </dialog>
 <footer>Fictional timetable for Bracken Bay. Times use the local service clock. The diagram is schematic.</footer>

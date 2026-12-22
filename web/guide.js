@@ -98,7 +98,14 @@ function writeLink() {
     if (["from", "to", "board"].includes(key)) params.set(key, code(value));
     else params.set(key, typeof value === "boolean" ? Number(value) : value);
   }
-  if (byId("dispatch-dialog").open) params.set("inspect", byId("dispatch-dialog").dataset.panel);
+  const dialog = byId("dispatch-dialog");
+  if (dialog.open) {
+    params.set("inspect", dialog.dataset.panel);
+    if (dialog.dataset.panel === "4") {
+      params.set("delay", byId("delay-index").dataset.seconds);
+      params.set("group", byId("delay-group").value);
+    }
+  }
   const link = location.href.split("#")[0] + (params.size ? "#" + params : "");
   try { history.replaceState(null, "", link); } catch {}
 }
@@ -528,7 +535,9 @@ function compareDispatch(panel = "1") {
   byId("dispatch-events").replaceChildren(...layer.operations.map(item => changeRow(item, index)));
   const dialog = byId("dispatch-dialog");
   byId("study-menu").hidden = !layer.study;
-  byId("study-menu").lastElementChild.hidden = !layer.study?.proposed.loads;
+  byId("study-menu").querySelector('[data-panel="2"]').hidden = !layer.study;
+  byId("study-menu").querySelector('[data-panel="3"]').hidden = !layer.study?.proposed.loads;
+  byId("study-menu").querySelector('[data-panel="4"]').hidden = !layer.stress;
   byId("sample-access").checked = false;
   byId("sample-access").onchange = () => showPassengers(layer.study);
   dialog.showModal();
@@ -540,21 +549,20 @@ const outcomes = [
   ["gained", "Gained"], ["lost", "Lost"], ["unavailable", "Neither"]
 ];
 
-function showStudyPanel(value) {
+function showStudyPanel(value, group = null) {
   const index = dispatchLayer();
   const layer = layers[index];
-  const passengers = value === "2" && !!layer.study;
-  const loads = value === "3" && !!layer.study?.proposed.loads;
+  const choices = [...byId("study-menu").children];
+  const selected = choices.find(button => !button.hidden && button.dataset.panel === value) || choices[0];
   const dialog = byId("dispatch-dialog");
-  dialog.dataset.panel = passengers ? "2" : loads ? "3" : "1";
-  for (const button of byId("study-menu").children) {
-    button.setAttribute("aria-pressed", button.dataset.panel === dialog.dataset.panel);
+  dialog.dataset.panel = selected.dataset.panel;
+  for (const button of choices) {
+    button.setAttribute("aria-pressed", button === selected);
+    byId(button.getAttribute("aria-controls")).hidden = button !== selected;
   }
-  byId("journey-panel").hidden = passengers || loads;
-  byId("passenger-panel").hidden = !passengers;
-  byId("capacity-panel").hidden = !loads;
-  if (passengers) showPassengers(layer.study);
-  if (loads) installLoads(index);
+  if (dialog.dataset.panel === "2") showPassengers(layer.study);
+  if (dialog.dataset.panel === "3") installLoads(index);
+  if (dialog.dataset.panel === "4") installDelays(layer.stress, group);
   dialog.scrollTop = 0;
   writeLink();
 }
@@ -582,7 +590,7 @@ function groupDetails(row) {
   const index = dispatchLayer();
   for (const [value, layer] of [[row.before, layers[index].reference_layer], [row.after, index]]) {
     if (!value || !sites.includes(from) || !sites.includes(to) || (row.step_free && !layers[layer].step_free)) continue;
-    const link = element("button", "", layers[layer].name + " · " + briefTime(value));
+    const link = element("button", "group-journey", layers[layer].name + " · " + briefTime(value));
     const at = (Date.parse(row.ready + "Z") - base) / 1000;
     link.append(icon("arrow"));
     link.onclick = () => {
@@ -591,6 +599,15 @@ function groupDetails(row) {
       byId("results").scrollIntoView({ block: "nearest" });
     };
     detail.append(link);
+  }
+  if (layers[index].stress) {
+    const explore = element("button", "group-delays", "Test delays");
+    explore.append(icon("arrow"));
+    explore.onclick = () => {
+      showStudyPanel("4", row.group_id);
+      byId("delay-group").focus({ preventScroll: true });
+    };
+    detail.append(explore);
   }
   details.append(heading, detail);
   return details;
@@ -704,6 +721,108 @@ function installLoads(index) {
     menu.append(button);
   }
   menu.lastElementChild.click();
+}
+
+function probability(weight, total) {
+  return Math.round(1000 * weight / total) / 10 + "%";
+}
+
+function sampleResult(label, arrival, weight, total) {
+  const box = element("div");
+  box.append(element("span", "", label), element("strong", arrival ? "hit" : "miss", arrival ? briefTime(arrival) : "Missed"),
+    element("small", "", probability(weight, total) + " on time overall"));
+  return box;
+}
+
+function sampleConnection(link) {
+  const item = element("li");
+  const pair = element("span", "", link.from_trip_id + " → " + link.to_trip_id);
+  const timing = link.departure ? " at " + link.departure : "";
+  let status = link.status.replaceAll("_", " ");
+  if (link.status === "held") status = "Held " + elapsed(link.extra_seconds) + timing;
+  else if (link.status === "ready") status = "Connects" + timing;
+  else if (link.status === "too_late") {
+    const short = -link.margin_after_seconds;
+    const over = short + link.extra_seconds - link.max_hold_seconds;
+    status = over > 0 ? elapsed(over) + " over hold limit" : "Missed";
+  }
+  const available = link.margin_after_seconds != null && link.margin_after_seconds >= 0;
+  item.append(pair, element("span", available ? "hit" : "miss", status));
+  return item;
+}
+
+function drawSamples(report, group) {
+  const bars = byId("delay-bars");
+  const maximum = Math.max(...report.samples.map(row => row.weight));
+  byId("delay-panel").style.setProperty("--samples", report.samples.length);
+  bars.replaceChildren(...report.samples.map((row, i) => {
+    const met = !!group.arrivals[i].after;
+    const bar = element("button", met ? "hit" : "miss");
+    bar.tabIndex = -1;
+    bar.title = (row.extra_seconds ? "+" + elapsed(row.extra_seconds) : "No extra delay") + " · " + probability(row.weight, report.total_weight) +
+      (met ? " · On time" : " · Missed");
+    bar.setAttribute("aria-label", bar.title);
+    const fill = element("span");
+    fill.style.height = 100 * row.weight / maximum + "%";
+    bar.append(fill);
+    bar.onclick = () => {
+      byId("delay-index").value = i;
+      showDelay(report, group);
+    };
+    return bar;
+  }));
+}
+
+function showDelay(report, group) {
+  const slider = byId("delay-index");
+  const index = Number(slider.value);
+  const row = report.samples[index];
+  const result = group.arrivals[index];
+  const amount = row.extra_seconds ? "+" + elapsed(row.extra_seconds) : "No extra delay";
+  const label = amount + " · " + probability(row.weight, report.total_weight) + " of cases";
+  slider.dataset.seconds = row.extra_seconds;
+  slider.setAttribute("aria-valuetext", label);
+  byId("delay-less").disabled = index === 0;
+  byId("delay-more").disabled = index + 1 === report.samples.length;
+  for (const [i, bar] of [...byId("delay-bars").children].entries()) {
+    bar.setAttribute("aria-pressed", index === i);
+  }
+  byId("delay-amount").textContent = label;
+  byId("delay-clock").textContent = "Arrival at " + nameOf(codes.get(report.stop_id)) + " " + row.input_arrival;
+  byId("delay-arrivals").replaceChildren(
+    sampleResult("Without holds", result.before, group.baseline_weight, report.total_weight),
+    sampleResult("With holds", result.after, group.proposed_weight, report.total_weight));
+  const service = row.proposed;
+  const load = service.loads ? " · " + quantity(service.loads.overloaded_runs, "run") + " over capacity" : "";
+  byId("delay-service").textContent = service.served + " of " + report.passengers + " passengers on time" + load;
+  byId("delay-links").replaceChildren(...row.connections.map(sampleConnection));
+  writeLink();
+}
+
+function installDelays(report, groupId) {
+  const selection = new URLSearchParams(location.hash.slice(1));
+  byId("delay-heading").textContent = report.trip_id + " arriving at " + nameOf(codes.get(report.stop_id));
+  byId("delay-intro").textContent = "Choose a group and vary the arrival delay.";
+  const menu = byId("delay-group");
+  menu.replaceChildren(...report.groups.map((group, i) => new Option(group.group_id + " · " + group.passengers, i)));
+  const group = groupId == null ? Number(selection.get("group")) : report.groups.findIndex(entry => entry.group_id === groupId);
+  menu.selectedIndex = Number.isSafeInteger(group) && group >= 0 && group < menu.options.length ? group : 0;
+  const slider = byId("delay-index");
+  slider.max = report.samples.length - 1;
+  slider.value = Math.max(0, report.samples.findIndex(sample => sample.extra_seconds === Number(selection.get("delay"))));
+  const average = side => Math.round(1000 * side.served_weight / report.total_weight) / 1000;
+  byId("delay-expected").textContent = "Across all samples, an average of " + average(report.baseline) +
+    " passengers meet their deadlines without holds and " + average(report.proposed) + " with holds.";
+  byId("delay-less").onclick = () => { slider.stepDown(); slider.oninput(); };
+  byId("delay-more").onclick = () => { slider.stepUp(); slider.oninput(); };
+  menu.onchange = () => {
+    const current = report.groups[menu.selectedIndex];
+    byId("delay-deadline").textContent = (current.step_free ? "Step-free · " : "") + "By " + briefTime(current.latest);
+    drawSamples(report, current);
+    slider.oninput = () => showDelay(report, current);
+    slider.oninput();
+  };
+  menu.onchange();
 }
 
 const layout = {
@@ -1138,7 +1257,7 @@ function openLink() {
   const inspect = new URLSearchParams(location.hash.slice(1)).get("inspect");
   readLink();
   render();
-  if (["1", "2", "3"].includes(inspect)) compareDispatch(inspect);
+  if (["1", "2", "3", "4"].includes(inspect)) compareDispatch(inspect);
 }
 
 try {

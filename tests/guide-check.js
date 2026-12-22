@@ -87,6 +87,26 @@
     expect(all("#sample-groups details").length === 1 && text("#sample-groups").includes("School pickup"), "lost service filter");
     click("#sample-groups summary");
     expect(text("#sample-groups details[open]").includes("Arrive by 08:48"), "group deadline");
+    click("#sample-groups details[open] .group-delays");
+    expect(get("#delay-group").selectedOptions[0].text.includes("School pickup") && text("#delay-deadline") === "By 08:48", "group to delay study");
+    expect(text("#delay-arrivals").includes("40% on time overall") && text("#delay-arrivals").includes("Missed"), "weighted group reliability");
+    expect(get("#delay-less").disabled && all("#delay-bars button").length === 13, "delay range");
+    click("#delay-bars button:nth-child(4)");
+    expect(text("#delay-amount").includes("+30 s") && text("#delay-clock").includes("08:31:30"), "last protected arrival");
+    expect(text("#delay-links").includes("Held 3 min") && text("#delay-links").includes("Held 2 min"), "both holds at limit");
+    expect(text("#delay-service").includes("2 runs over capacity"), "sample load effects");
+    click("#delay-more");
+    expect(text("#delay-clock").includes("08:31:31") && text("#delay-links").includes("1 s over hold limit"), "hold limit crossed");
+    expect(text("#delay-arrivals div:last-child strong") === "08:47" && text("#delay-service").includes("148 of 156"), "school transfer returns");
+    set("#delay-group", 0);
+    expect(text("#delay-arrivals div:last-child strong") === "Missed" && text("#delay-arrivals").includes("60% on time"), "shift loses departure");
+    click("#delay-less");
+    expect(text("#delay-arrivals div:last-child strong") === "09:00" && text("#delay-expected").includes("149.2"), "last saved arrival");
+    expect(new URLSearchParams(location.hash.slice(1)).get("delay") === "30", "link stores seconds");
+    set("#delay-index", 12, "input");
+    expect(get("#delay-more").disabled && text("#delay-clock").includes("08:39:00"), "largest delay");
+    expect(get("#dispatch-dialog").scrollWidth <= get("#dispatch-dialog").clientWidth + 1, "delay panel width");
+    click('#study-menu button[data-panel="2"]');
     click("#sample-access");
     expect(text("#passenger-count") === "17 passengers" && text("#served-count").includes("17 with holds"), "accessible demand");
     expect(get("#dispatch-dialog").scrollWidth <= get("#dispatch-dialog").clientWidth + 1, "passenger panel width");
@@ -110,13 +130,13 @@
     click("#dispatch-info");
     click('#study-menu button[data-panel="2"]');
     click("#sample-groups details:nth-child(8) summary");
-    click("#sample-groups details[open] button:last-child");
+    all("#sample-groups details[open] .group-journey").at(-1).click();
     expect(text("#summary").includes("09:03") && get("#time").value === "08:35:10" && get("#time").validity.valid, "exact group ready time");
     fits("group arrival");
     click("#dispatch-info");
     click('#study-menu button[data-panel="2"]');
     click("#sample-groups summary");
-    click("#sample-groups details[open] button");
+    click("#sample-groups details[open] .group-journey");
     expect(text("#summary").includes("08:59:30") && get("#access").checked, "step-free group restore");
     click("#dispatch-info");
     click("#dispatch-close");
@@ -185,7 +205,7 @@
         const details = all("#sample-groups details")[i];
         details.querySelector("summary").click();
         const option = side === 1 && group.before ? 1 : 0;
-        details.querySelectorAll("button")[option].click();
+        details.querySelectorAll(".group-journey")[option].click();
         const expected = arrival.slice(11, arrival.endsWith(":00") ? 16 : 19);
         const label = group.group_id + " / " + source.layers[cases[side]].name;
         expect(text(".trip-step:last-child time") === expected && get("#access").checked === group.step_free, label);
@@ -207,6 +227,22 @@
           row.dataset.start === expected.start_time && row.dataset.day === expected.service_date, expected.trip_id + " load link");
       }
     }
+    click("#dispatch-info");
+    click('#study-menu button[data-panel="4"]');
+    const risk = source.layers[scenario].stress;
+    const displayed = iso => !iso ? "Missed" : iso.slice(11, iso.endsWith(":00") ? 16 : 19);
+    for (const [i, group] of risk.groups.entries()) {
+      set("#delay-group", i);
+      for (const [j, times] of group.arrivals.entries()) {
+        set("#delay-index", j, "input");
+        const values = all("#delay-arrivals strong").map(node => node.textContent);
+        const selected = get('#delay-bars button[aria-pressed="true"]');
+        expect(values[0] === displayed(times.before) && values[1] === displayed(times.after) &&
+          selected.classList.contains(times.after ? "hit" : "miss"), group.group_id + " sample " + j);
+      }
+    }
+    expect(get("#dispatch-dialog").scrollWidth <= get("#dispatch-dialog").clientWidth + 1, "full delay menu width");
+    click("#dispatch-close");
     expect(performance.getEntriesByType("resource").every(entry => !entry.name.startsWith("http")), "no network loads");
   } catch (error) {
     report.error = error.stack || error.message;
