@@ -116,22 +116,34 @@ fn dispatch_text(feed: Feed, report: DispatchReport) -> str {
     text
 }
 
-fn dispatch_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
-    let files = Sources {}
+struct ReportOptions {
+    files: Sources = Sources {}
+    json: bool = false
+}
+
+fn report_options(words: Vec<str>, start: u64) -> ReportOptions fails { Invalid } {
+    let options = ReportOptions {}
     let seen: Map<str, bool> = Map.new()
-    let i: u64 = 3
+    let i = start
     while i < words.len() {
         let flag = words[i]
-        if seen.contains(flag) { fail Invalid { why: "repeated dispatch option '$flag'" } }
+        if seen.contains(flag) { fail Invalid { why: "repeated ${words[0]} option '$flag'" } }
         seen.insert(flag.clone(), true)
         i += 1
-        if flag == "--json" { continue }
-        if flag == "--dispatch" || !set_source(mut files, words, i, flag)? { fail Invalid { why: "unknown dispatch option '$flag'" } }
+        if flag == "--json" { options.json = true; continue }
+        if (words[0] == "dispatch" && flag == "--dispatch") || !set_source(mut options.files, words, i, flag)? {
+            fail Invalid { why: "unknown ${words[0]} option '$flag'" }
+        }
         i += 1
     }
-    let feed = operating_feed(words[1], files)?
+    options
+}
+
+fn dispatch_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    let request = report_options(words, 3)?
+    let feed = operating_feed(words[1], request.files)?
     let options = read_policy(feed, words[2])?
     let report = simulate_turns(feed, options)?
-    if seen.contains("--json") { return std.json.encode(report) }
+    if request.json { return std.json.encode(report) }
     dispatch_text(feed, report)
 }

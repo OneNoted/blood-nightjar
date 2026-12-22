@@ -1,0 +1,50 @@
+namespace nightjar
+
+struct ConnectionReport {
+    version: u64 = 1
+    service_date: str
+    timezone: str
+    snapshot_timestamp: Option<u64>
+    dispatch: Option<DispatchSummary>
+    closures: Vec<Incident>
+    connections: Vec<ConnectionReview>
+}
+
+fn review_label(item: ConnectionReview) -> str {
+    let line = "${item.from_trip_id} #${item.from_sequence} at ${item.from_stop_id}"
+    line.push(" -> ${item.to_trip_id} #${item.to_sequence} at ${item.to_stop_id}")
+    if item.step_free { line.push("  step-free") }
+    line
+}
+
+fn show_connections(feed: Feed, report: ConnectionReport) -> str {
+    let result = "${snapshot_heading(feed)}Connections on ${report.service_date}"
+    for item in report.connections {
+        result.push("\n${review_label(item)}  ${item.status}")
+        if item.margin_seconds is .Some(margin) {
+            let arrival = item.arrival ?? continue
+            let departure = item.departure ?? continue
+            let minimum = item.minimum_seconds ?? continue
+            result.push("\n  $arrival -> $departure  minimum ${minimum}s  margin ${signed_seconds(margin)}  limit ${item.max_hold_seconds}s")
+            if item.estimated { result.push("  ~estimated") }
+        }
+    }
+    result
+}
+
+fn connections_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    let date = service_day(words[2])?
+    let options = report_options(words, 4)?
+    let feed = operating_feed(words[1], options.files)?
+    if feed.dispatch is .Some(policy) {
+        if policy.service_date != words[2] { fail Invalid { why: "dispatch policy is for service ${policy.service_date}" } }
+    }
+    let requests = read_protections(feed, words[3])?
+    let report = ConnectionReport {
+        service_date: words[2].clone(), timezone: feed.catalog.timezone.clone(),
+        snapshot_timestamp: feed.snapshot.timestamp.clone(), dispatch: feed.dispatch.clone(),
+        closures: feed.scenario.notices.clone(), connections: review_connections(feed, date, requests),
+    }
+    if options.json { return std.json.encode(report) }
+    show_connections(feed, report)
+}

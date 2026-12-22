@@ -1,0 +1,4 @@
+from_trip_id,from_sequence,to_trip_id,to_sequence,max_hold_seconds,step_free
+R0800,40,F0833,1,180,1
+F0833,2,L0850,1,120,1
+R0800,30,C0825,10,30,0
