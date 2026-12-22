@@ -1,0 +1,47 @@
+namespace nightjar
+
+fn test_capacity(feed: Feed, rows: str) -> Capacities fails { Invalid } {
+    let table = open_table("vehicles.csv", "route_id,capacity\n$rows", [])?
+    parse_capacities(feed.catalog, mut table)?
+}
+
+test "occupancy subtracts alightings before pickups and measures dwell with continuing passengers only" {
+    let feed = frequency_feed("T,08:00:00,09:00:00,900,1")?
+    let demand = sample_demand(feed, "full,A,C,08:00,20,7,0\nfirst,A,B,08:00,20,5,0\nsecond,B,C,08:06,10,6,0")?
+    let result = assign_groups(feed, demand)?
+    let report = passenger_loads(feed, demand, result, test_capacity(feed, "R,10")?)?
+    assert report.runs.len() == 1 && report.checked_runs == 1 && report.overloaded_runs == 1
+    let row = report.runs[0]
+    assert row.peak == 13 && row.boardings == 18 && row.peak_sequence == 2
+    assert row.passenger_seconds == 9360 && row.passenger_seconds == result.totals.ride_seconds
+    assert row.calls[0].onward == 12 && row.calls[1].alightings == 5 && row.calls[1].boardings == 6
+    assert row.calls[1].onward == 13 && row.calls[2].onward == 0
+    assert report.excess_passenger_seconds == 1740 && report.peak_excess == 3
+    let crowded = passenger_loads(feed, demand, result, test_capacity(feed, "R,5")?)?
+    assert crowded.excess_passenger_seconds == 7 * 420 + 2 * 60 + 8 * 300
+}
+
+test "frequency instances retain separate loads with adjusted times and a service day after midnight" {
+    let feed = frequency_feed("T,24:00:00,24:30:00,900,1\nT,24:30:00,25:00:00,900,0")?
+    let entity = live_entity("later", ",\"startTime\":\"24:15:00\"", ",\"delay\":120")
+    feed.snapshot = parse_snapshot(feed, message_with(entity))?
+    let demand = sample_demand(feed, "early,A,C,24:00,30,6,0\nlate,A,C,24:05,30,4,0\napprox,A,C,24:25,30,2,0")?
+    let report = passenger_loads(feed, demand, assign_groups(feed, demand)?, Capacities {})?
+    assert report.checked_runs == 0 && report.runs.len() == 3 && report.runs[1].capacity is .None
+    assert report.runs[0].peak == 6 && report.runs[1].peak == 4 && report.runs[2].estimated
+    assert report.runs[1].start_time == "24:15:00" && report.runs[1].calls[0].departure == "24:17:00"
+    assert report.runs[1].calls[2].arrival == "24:30:00" && report.runs[1].service_date == "20261225"
+}
+
+test "skipped platforms retain through passengers and capacities fail closed on invalid entries" {
+    let feed = update_feed()?
+    feed.snapshot = forecast(feed, ",\"stopTimeUpdate\":[{\"stopSequence\":4,\"scheduleRelationship\":\"SKIPPED\"}]")?
+    let demand = sample_demand(feed, "pass,A,C,08:00,20,8,0\nskip,A,B,08:00,20,3,0")?
+    let report = passenger_loads(feed, demand, assign_groups(feed, demand)?, test_capacity(feed, "R,8")?)?
+    let mid = report.runs[0].calls[1]
+    assert mid.skipped && mid.onward == 8 && mid.alightings == 0 && mid.boardings == 0
+    assert report.overloaded_runs == 0
+    for invalid in ["", "R,", "R,0", "R,10\nR,20", "Z,20", "R,-1", "R,1000001"] {
+        assert (try test_capacity(feed, invalid)) is .Err
+    }
+}

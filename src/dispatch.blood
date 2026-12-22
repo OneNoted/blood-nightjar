@@ -115,6 +115,8 @@ fn dispatch_text(feed: Feed, report: DispatchReport) -> str {
 
 struct ReportOptions {
     files: Sources = Sources {}
+    loads: bool = false
+    capacity: str = ""
     json: bool = false
 }
 
@@ -128,6 +130,13 @@ fn report_options(words: Vec<str>, start: u64) -> ReportOptions fails { Invalid 
         seen.insert(flag.clone(), true)
         i += 1
         if flag == "--json" { options.json = true; continue }
+        if words[0] == "demand" && flag == "--loads" { options.loads = true; continue }
+        if words[0] == "demand" && flag == "--capacity" {
+            options.capacity = option_path(words, i, flag)?
+            options.loads = true
+            i += 1
+            continue
+        }
         if (words[0] == "dispatch" && flag == "--dispatch") || !set_source(mut options.files, words, i, flag)? {
             fail Invalid { why: "unknown ${words[0]} option '$flag'" }
         }

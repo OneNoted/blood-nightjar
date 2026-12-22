@@ -21,6 +21,7 @@ struct DemandReport {
     closures: Vec<Incident>
     totals: DemandTotals
     groups: Vec<DemandRow> = []
+    loads: Option<PassengerLoads> = .None
 }
 
 fn demand_document(feed: Feed, demand: Demand, result: Assignments) -> DemandReport {
@@ -73,8 +74,20 @@ fn demand_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid }
     let day = service_day(words[2])?
     let options = report_options(words, 4)?
     let feed = operating_feed(words[1], options.files)?
+    if feed.dispatch is .Some(policy) {
+        if policy.service_date != words[2] { fail Invalid { why: "dispatch policy is for service ${policy.service_date}" } }
+    }
     let demand = read_demand(feed.places, day, words[3])?
+    let capacities = read_capacities(feed.catalog, options.capacity)?
     let assigned = assign_groups(feed, demand)?
-    if options.json { return std.json.encode(demand_document(feed, demand, assigned)) }
-    show_demand(feed, demand, assigned)
+    let loads: Option<PassengerLoads> = .None
+    if options.loads { loads = .Some(passenger_loads(feed, demand, assigned, capacities)?) }
+    if options.json {
+        let document = demand_document(feed, demand, assigned)
+        document.loads = move loads
+        return std.json.encode(document)
+    }
+    let text = show_demand(feed, demand, assigned)
+    if loads is .Some(report) { text.push(load_text(report)) }
+    text
 }

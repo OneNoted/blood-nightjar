@@ -19,7 +19,7 @@ fn usage() -> str {
     help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json] [--updates FILE] [--scenario FILE] [--dispatch FILE]")
     help.push("\nnightjar headways DIR STOP YYYYMMDD HH:MM[:SS] MINUTES [board options except --calls]")
     help.push("\nnightjar fleet DIR YYYYMMDD [--turnaround SECONDS] [--moves FILE] [--summary] [--updates FILE] [--scenario FILE] [--dispatch FILE] [--json]")
-    help.push("\nnightjar demand DIR YYYYMMDD GROUPS [--updates FILE] [--scenario FILE] [--dispatch FILE] [--json]")
+    help.push("\nnightjar demand DIR YYYYMMDD GROUPS [--loads] [--capacity FILE] [--updates FILE] [--scenario FILE] [--dispatch FILE] [--json]")
     help.push("\nnightjar connections DIR YYYYMMDD REQUESTS [--updates FILE] [--scenario FILE] [--dispatch FILE] [--json]")
     help.push("\nnightjar dispatch DIR POLICY [--updates FILE] [--scenario FILE] [--json]")
     help.push("\nnightjar blocks DIR YYYYMMDD [--turnaround SECONDS] [--moves FILE] [--issues-only] [--updates FILE] [--scenario FILE] [--dispatch FILE] [--json]")

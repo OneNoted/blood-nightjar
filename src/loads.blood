@@ -1,0 +1,190 @@
+namespace nightjar
+
+struct Capacities {
+    by_route: Map<u64, u64> = Map.new()
+}
+
+struct Exchanges {
+    boardings: u64 = 0
+    alightings: u64 = 0
+}
+
+struct Manifest {
+    run: Run
+    exchanges: Vec<Exchanges> = []
+}
+
+struct CallLoad {
+    stop_id: str
+    sequence: u64
+    arrival: str
+    departure: str
+    boardings: u64
+    alightings: u64
+    onward: u64
+    skipped: bool
+    estimated: bool
+}
+
+struct RunLoad {
+    trip_id: str
+    route_id: str
+    service_date: str
+    start_time: str
+    estimated: bool
+    capacity: Option<u64>
+    boardings: u64 = 0
+    peak: u64 = 0
+    peak_sequence: u64 = 0
+    passenger_seconds: u64 = 0
+    excess_passenger_seconds: u64 = 0
+    calls: Vec<CallLoad> = []
+}
+
+struct PassengerLoads {
+    checked_runs: u64 = 0
+    overloaded_runs: u64 = 0
+    peak_excess: u64 = 0
+    excess_passenger_seconds: u64 = 0
+    runs: Vec<RunLoad> = []
+}
+
+fn parse_capacities(catalog: Catalog, mut table: Table) -> Capacities fails { Invalid } {
+    require_columns(table, ["route_id", "capacity"])?
+    if table.columns.len() != 2 { fail Invalid { why: "${table.file}: expected only route_id and capacity" } }
+    let capacities = Capacities {}
+    loop {
+        let row = next_row(mut table)? ?? break
+        let route = reference(row, "route_id", catalog.route_ids)?
+        if capacities.by_route.contains(route) { fail Invalid { why: "${row.source}: duplicate capacity for ${catalog.routes[route].id}" } }
+        let count = unsigned(field(row, "capacity")?, 1000000, "${row.source}: capacity")?
+        if count == 0 { fail Invalid { why: "${row.source}: capacity must be positive" } }
+        capacities.by_route.insert(route, count)
+    }
+    if capacities.by_route.len() == 0 { fail Invalid { why: "${table.file}: no vehicle capacities" } }
+    capacities
+}
+
+fn read_capacities(catalog: Catalog, file: str) -> Capacities needs { std.sys.Fs } fails { Invalid } {
+    if file == "" { return Capacities {} }
+    let table = open_table(file, read_text(file)?, [])?
+    parse_capacities(catalog, mut table)?
+}
+
+fn manifests(catalog: Catalog, demand: Demand, result: Assignments) -> Vec<Manifest> {
+    let index: Map<str, u64> = Map.new()
+    let runs: Vec<Manifest> = []
+    for i in 0..demand.groups.len() {
+        let journey = result.journeys[i] ?? continue
+        let passengers = demand.groups[i].passengers
+        for leg in journey.legs {
+            let ride = leg.ride ?? continue
+            let run = ride.run
+            let key = "${run.trip}/${run.day}/${run.start}"
+            let slot = index.get(key) ?? runs.len()
+            if slot == runs.len() {
+                let item = Manifest { run: run.clone() }
+                for _ in catalog.trips[run.trip].calls { item.exchanges.push(Exchanges {}) }
+                index.insert(move key, slot)
+                runs.push(move item)
+            }
+            runs[slot].exchanges[ride.board].boardings += passengers
+            runs[slot].exchanges[ride.alight].alightings += passengers
+        }
+    }
+    runs.sort_by_key(|item: Manifest| -> u64 { item.run.start })
+    runs
+}
+
+fn count_occupancy(mut load: RunLoad, passengers: u64, duration: u64) {
+    load.passenger_seconds += duration * passengers
+    if load.capacity is .Some(limit) {
+        if passengers > limit { load.excess_passenger_seconds += duration * (passengers - limit) }
+    }
+}
+
+fn vehicle_load(feed: Feed, item: Manifest, capacities: Capacities) -> RunLoad fails { Invalid } {
+    let run = item.run
+    let trip = feed.catalog.trips[run.trip]
+    let actual = run_calls(feed, run)
+    let start = run.start - run.day * DAY
+    let anchor = actual.calls[0].departure
+    let departure = if run.revision is .None { start } else { anchor }
+    let report = RunLoad {
+        trip_id: trip.id.clone(), route_id: feed.catalog.routes[trip.route].id.clone(),
+        service_date: date_name(run.day), start_time: stamp(start), estimated: actual.approximate,
+        capacity: capacities.by_route.get_view(trip.route),
+    }
+    let onboard: u64 = 0
+    for i in 0..actual.calls.len() {
+        let call = actual.calls[i]
+        let changes = item.exchanges[i]
+        if i > 0 { count_occupancy(mut report, onboard, call.arrival - actual.calls[i - 1].departure) }
+        if changes.alightings > onboard { fail Invalid { why: "${trip.id}: alightings exceed incoming passengers" } }
+        onboard -= changes.alightings
+        count_occupancy(mut report, onboard, call.departure - call.arrival)
+        onboard += changes.boardings
+        report.boardings += changes.boardings
+        if onboard > report.peak {
+            report.peak = onboard
+            report.peak_sequence = call.sequence
+        }
+        let estimate = actual.approximate || call.estimated
+        if estimate && (changes.boardings > 0 || changes.alightings > 0) { report.estimated = true }
+        report.calls.push(CallLoad {
+            stop_id: feed.places.stops[call.stop].id.clone(), sequence: call.sequence,
+            arrival: stamp(departure + call.arrival - anchor), departure: stamp(departure + call.departure - anchor),
+            boardings: changes.boardings, alightings: changes.alightings, onward: onboard,
+            skipped: actual.skipped.contains(call.sequence), estimated: estimate,
+        })
+    }
+    if onboard != 0 { fail Invalid { why: "${trip.id}: passengers left after final call" } }
+    report
+}
+
+fn passenger_loads(feed: Feed, demand: Demand, result: Assignments, capacities: Capacities) -> PassengerLoads fails { Invalid } {
+    let report = PassengerLoads {}
+    let seconds: u64 = 0
+    let boardings: u64 = 0
+    for item in manifests(feed.catalog, demand, result) {
+        let load = vehicle_load(feed, item, capacities)?
+        seconds += load.passenger_seconds
+        boardings += load.boardings
+        if load.capacity is .Some(limit) {
+            report.checked_runs += 1
+            if load.peak > limit {
+                report.overloaded_runs += 1
+                if load.peak - limit > report.peak_excess { report.peak_excess = load.peak - limit }
+                report.excess_passenger_seconds += load.excess_passenger_seconds
+            }
+        }
+        report.runs.push(move load)
+    }
+    if seconds != result.totals.ride_seconds || boardings != result.totals.boardings {
+        fail Invalid { why: "vehicle loads disagree with passenger assignments" }
+    }
+    report
+}
+
+fn load_text(loads: PassengerLoads) -> str {
+    let text = "\n\n${loads.runs.len()} used runs  ${loads.checked_runs} checked  ${loads.overloaded_runs} over capacity"
+    if loads.overloaded_runs > 0 {
+        text.push("  peak excess ${loads.peak_excess}  ${loads.excess_passenger_seconds} excess passenger seconds")
+    }
+    for run in loads.runs {
+        text.push("\n${run.service_date} ${run.start_time}  ${run.trip_id}  peak ${run.peak}")
+        if run.capacity is .Some(limit) {
+            text.push(" / $limit")
+            if run.peak > limit { text.push("  over by ${run.peak - limit}") }
+        }
+        if run.estimated { text.push("  ~estimated") }
+        for call in run.calls {
+            text.push("\n  ${call.departure}  ${call.stop_id} #${call.sequence}")
+            if call.skipped { text.push("  skipped") }
+            if call.alightings > 0 { text.push("  ${call.alightings} off") }
+            if call.boardings > 0 { text.push("  ${call.boardings} on") }
+            text.push("  ${call.onward} aboard")
+        }
+    }
+    text
+}
