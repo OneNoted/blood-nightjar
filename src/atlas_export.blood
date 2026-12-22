@@ -83,13 +83,6 @@ fn read_sites(places: Places, file: str) -> Vec<u64> needs { std.sys.Fs } fails 
     sites
 }
 
-fn variant_path(file: str, path: str) -> str {
-    if path == "" || path.starts_with("/") { return path.clone() }
-    let parent = std.path.parent(file) ?? ""
-    if parent == "" { return path.clone() }
-    std.path.join(parent, path)
-}
-
 fn atlas_variants(mut table: Table) -> Vec<Variant> fails { Invalid } {
     require_columns(table, ["name", "updates", "scenario"])?
     let result = [Variant {}]
@@ -101,8 +94,8 @@ fn atlas_variants(mut table: Table) -> Vec<Variant> fails { Invalid } {
             if old.name == name { fail Invalid { why: "${row.source}: repeated variant '$name'" } }
         }
         let files = Sources {
-            updates: variant_path(table.file, cell(row, "updates")),
-            scenario: variant_path(table.file, cell(row, "scenario")),
+            updates: relative_file(table.file, cell(row, "updates")),
+            scenario: relative_file(table.file, cell(row, "scenario")),
         }
         if files.updates == "" && files.scenario == "" { fail Invalid { why: "${row.source}: specify updates or a scenario" } }
         result.push(Variant { name, description: cell(row, "description"), files: move files })

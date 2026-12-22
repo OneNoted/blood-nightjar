@@ -1,0 +1,60 @@
+namespace nightjar
+
+fn dispatch_table(rows: str) -> VehicleOptions fails { Invalid } {
+    let table = open_table("test/dispatch.csv", "service_date,turnaround_seconds,moves\n$rows", [])?
+    dispatch_settings(mut table)?
+}
+
+fn duty_chain() -> Feed fails { Invalid } {
+    let calls = "T,A,1,8:00:00,8:00:00,,\nT,B,2,8:09:00,8:10:00,,"
+    calls.push("\nU,B,1,8:12:00,8:13:00,,\nU,A,2,8:21:00,8:21:00,,")
+    calls.push("\nV,A,1,8:22:00,8:22:00,,\nV,B,2,8:32:00,8:32:00,,")
+    calls.push("\nW,B,1,8:45:00,8:45:00,,\nW,A,2,8:51:00,8:51:00,,")
+    let feed = tiny_feed("V,R,D,1,1\nW,R,D,1,1\nT,R,D,1,1\nU,R,D,1,1", calls, "", "")?
+    for i in 0..feed.catalog.trips.len() { feed.catalog.trips[i].block = "Rail-1" }
+    feed
+}
+
+test "a train arriving late delays two turns before reaching a long layover" {
+    let feed = duty_chain()?
+    let options = dispatch_table("20261225,60,")?
+    let scheduled = simulate_turns(feed, options)?
+    assert scheduled.shifts.len() == 0 && scheduled.assigned_runs == 4 && scheduled.turns == 3
+    feed.snapshot = forecast(feed, ",\"delay\":360")?
+    let report = simulate_turns(feed, options)?
+    assert report.shifts.len() == 2 && report.shifts[0].trip_id == "U"
+    let shift = report.shifts[0]
+    assert shift.predecessor == "T" && shift.delay_seconds == 300 && shift.occupied_from == "08:17:00"
+    assert shift.occupied_until == "08:26:00" && shift.previously_from == "08:12:00"
+    assert report.shifts[1].predecessor == "U" && report.shifts[1].trip_id == "V"
+    assert report.shifts[1].delay_seconds == 300 && report.shifts[1].occupied_from == "08:27:00"
+    assert report.total_shift_seconds == 600 && report.max_shift_seconds == 300
+    assert feed.snapshot.revisions.len() == 1
+}
+
+test "dispatch rechecks the empty move created by cancellations and never guesses a link" {
+    let feed = duty_chain()?
+    let options = dispatch_table("20261225,60,")?
+    feed.snapshot = parse_snapshot(feed, message_with(live_entity("cut", ",\"scheduleRelationship\":\"CANCELED\"", "")))?
+    assert simulate_turns(feed, options)?.assigned_runs == 3
+    let broken = close_for_test(feed, "trip,V,Inspection")?
+    assert (try simulate_turns(broken, options)) is .Err
+    options.moves = test_moves(feed, "rail,A,B,1500")?
+    let result = simulate_turns(broken, options)?
+    assert result.assigned_runs == 2 && result.shifts[0].trip_id == "W"
+    assert result.shifts[0].movement_seconds == 1500 && result.shifts[0].delay_seconds == 120
+    let invalid = broken.clone()
+    invalid.catalog.trips[1].route = 1
+    assert (try simulate_turns(invalid, options)) is .Err
+}
+
+test "a dispatch policy describes one service day and locates relative moves beside the file" {
+    let options = dispatch_table("20261225,86400,moves.csv")?
+    assert options.moves_file == "test/moves.csv" && options.day == service_day("20261225")?
+    for rows in ["", "20261225,86401,", "20260229,5,", "20261225,,", "20261225,2,\n20261226,1,"] {
+        assert (try dispatch_table(rows)) is .Err
+    }
+    let table = open_table("p", "service_date,turnaround_seconds,moves,error\n20261225,120,,x", [])?
+    assert (try dispatch_settings(mut table)) is .Err
+    assert (try simulate_turns(duty_chain()?, options)) is .Err
+}

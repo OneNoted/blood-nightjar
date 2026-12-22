@@ -15,3 +15,10 @@ fn has_table(root: str, name: str) -> bool needs { std.sys.Fs } fails { Invalid 
     let path = "$root/$name.txt"
     std.sys.Fs.exists(path) ?? fail Invalid { why: "cannot inspect $path" }
 }
+
+fn relative_file(file: str, path: str) -> str {
+    if path == "" || path.starts_with("/") { return path.clone() }
+    let parent = std.path.parent(file) ?? ""
+    if parent == "" { return path.clone() }
+    std.path.join(parent, path)
+}

@@ -1,0 +1,137 @@
+namespace nightjar
+
+struct Shift {
+    predecessor: str
+    trip_id: str
+    block_id: str
+    from_stop_id: str
+    movement_seconds: u64
+    delay_seconds: u64
+    previously_from: str
+    occupied_from: str
+    occupied_until: str
+}
+
+struct DispatchReport {
+    version: u64 = 1
+    service_date: str
+    timezone: str
+    snapshot_timestamp: Option<u64>
+    closures: Vec<Incident>
+    turnaround_seconds: u64
+    assigned_runs: u64
+    unassigned_runs: u64
+    excluded_estimates: u64
+    turns: u64 = 0
+    shifts: Vec<Shift> = []
+    total_shift_seconds: u64 = 0
+    max_shift_seconds: u64 = 0
+}
+
+fn dispatch_settings(mut table: Table) -> VehicleOptions fails { Invalid } {
+    require_columns(table, ["service_date", "turnaround_seconds", "moves"])?
+    if table.columns.len() != 3 { fail Invalid { why: "${table.file}: unexpected dispatch column" } }
+    let row = next_row(mut table)? ?? fail Invalid { why: "${table.file}: empty dispatch policy" }
+    let day = service_day(field(row, "service_date")?)?
+    let turnaround = unsigned(field(row, "turnaround_seconds")?, DAY, "${row.source}: turnaround_seconds")?
+    if next_row(mut table)? is .Some { .. } { fail Invalid { why: "${table.file}: expected one dispatch policy" } }
+    VehicleOptions { day, turnaround, moves_file: relative_file(table.file, cell(row, "moves")) }
+}
+
+fn read_policy(feed: Feed, file: str) -> VehicleOptions needs { std.sys.Fs } fails { Invalid } {
+    let table = open_table(file, read_text(file)?, [])?
+    let options = dispatch_settings(mut table)?
+    options.moves = read_movements(feed, options.moves_file)?
+    options
+}
+
+fn turn_move(feed: Feed, before: VehicleJob, after: VehicleJob, options: VehicleOptions) -> u64 fails { Invalid } {
+    let turn = between_jobs(feed, before, after, options)
+    if turn.movement_seconds is .Some(seconds) { return seconds }
+    let first = feed.catalog.trips[before.run.trip]
+    let last = feed.catalog.trips[after.run.trip]
+    let pair = "block ${first.block}: ${first.id} to ${last.id}"
+    if !turn.compatible { fail Invalid { why: "$pair changes agency or vehicle mode" } }
+    let origin = feed.places.stops[before.to].id
+    let dest = feed.places.stops[after.from].id
+    fail Invalid { why: "$pair needs a vehicle movement from $origin to $dest" }
+}
+
+fn shift_vehicle(mut report: DispatchReport, feed: Feed, before: VehicleJob, mut after: VehicleJob, options: VehicleOptions) fails { Invalid } {
+    report.turns += 1
+    let movement = turn_move(feed, before, after, options)?
+    let ready = before.end + movement + options.turnaround
+    if ready <= after.start { return }
+    let base = options.day * DAY
+    let delay = ready - after.start
+    let trip = feed.catalog.trips[after.run.trip]
+    if after.end + delay >= base + DAY * 2 {
+        fail Invalid { why: "block ${trip.block}: delay pushes ${trip.id} outside the 48-hour service clock" }
+    }
+    let shift = Shift {
+        predecessor: feed.catalog.trips[before.run.trip].id.clone(), trip_id: trip.id.clone(),
+        block_id: trip.block.clone(), from_stop_id: feed.places.stops[after.from].id.clone(),
+        movement_seconds: movement, delay_seconds: delay, previously_from: stamp(after.start - base),
+        occupied_from: stamp(ready - base), occupied_until: stamp(after.end + delay - base),
+    }
+    report.shifts.push(move shift)
+    report.total_shift_seconds += delay
+    if report.max_shift_seconds < delay { report.max_shift_seconds = delay }
+    after.start = ready
+    after.end += delay
+}
+
+fn simulate_turns(feed: Feed, options: VehicleOptions) -> DispatchReport fails { Invalid } {
+    let work = vehicle_work(feed, options.day, true)
+    work.jobs.sort_by_key(|job: VehicleJob| -> u64 { job.run.start })
+    let report = DispatchReport {
+        service_date: date_name(options.day), timezone: feed.catalog.timezone.clone(),
+        snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
+        turnaround_seconds: options.turnaround, assigned_runs: work.jobs.len(), unassigned_runs: work.unassigned,
+        excluded_estimates: work.excluded_estimates,
+    }
+    let previous: Map<str, VehicleJob> = Map.new()
+    for item in work.jobs {
+        let job = item.clone()
+        let id = feed.catalog.trips[job.run.trip].block
+        if previous.get_view(id) is .Some(before) {
+            shift_vehicle(mut report, feed, before, mut job, options)?
+        }
+        previous.insert(id.clone(), move job)
+    }
+    report
+}
+
+fn dispatch_text(feed: Feed, report: DispatchReport) -> str {
+    let text = "${snapshot_heading(feed)}Dispatch ${report.service_date}  ${report.assigned_runs} assigned  ${report.turns} turns"
+    text.push("  turnaround ${report.turnaround_seconds}s")
+    text.push("\n${report.unassigned_runs} unassigned  ${report.excluded_estimates} estimates excluded")
+    text.push("\n${report.shifts.len()} shifted  total ${report.total_shift_seconds}s  maximum ${report.max_shift_seconds}s")
+    for shift in report.shifts {
+        text.push("\n${shift.block_id}  ${shift.predecessor} -> ${shift.trip_id} at ${shift.from_stop_id}")
+        text.push("  ${shift.previously_from} -> ${shift.occupied_from}  +${shift.delay_seconds}s")
+        if shift.movement_seconds > 0 { text.push("  move ${shift.movement_seconds}s") }
+        text.push("  release ${shift.occupied_until}")
+    }
+    text
+}
+
+fn dispatch_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    let files = Sources {}
+    let seen: Map<str, bool> = Map.new()
+    let i: u64 = 3
+    while i < words.len() {
+        let flag = words[i]
+        if seen.contains(flag) { fail Invalid { why: "repeated dispatch option '$flag'" } }
+        seen.insert(flag.clone(), true)
+        i += 1
+        if flag == "--json" { continue }
+        if !set_source(mut files, words, i, flag)? { fail Invalid { why: "unknown dispatch option '$flag'" } }
+        i += 1
+    }
+    let feed = operating_feed(words[1], files)?
+    let options = read_policy(feed, words[2])?
+    let report = simulate_turns(feed, options)?
+    if seen.contains("--json") { return std.json.encode(report) }
+    dispatch_text(feed, report)
+}
