@@ -1,0 +1,216 @@
+namespace nightjar
+
+struct PeakLoad {
+    trip_id: str
+    route_id: str
+    service_date: str
+    start_time: str
+    stop_id: str
+    sequence: u64
+    departure: str
+    capacity: Option<u64>
+    peak: u64
+    estimated: bool
+    excess_passenger_seconds: u64
+}
+
+struct CapacityReview {
+    checked_runs: u64
+    overloaded_runs: u64
+    peak_excess: u64
+    excess_passenger_seconds: u64
+    peaks: Vec<PeakLoad> = []
+}
+
+struct StudyCase {
+    dispatch: Option<DispatchSummary>
+    totals: DemandTotals
+    loads: Option<CapacityReview> = .None
+}
+
+struct PassengerChange {
+    comparable: u64 = 0
+    earlier: u64 = 0
+    later: u64 = 0
+    same: u64 = 0
+    gained: u64 = 0
+    lost: u64 = 0
+    unavailable: u64 = 0
+    saved_seconds: u64 = 0
+    added_seconds: u64 = 0
+    net_saved_seconds: i64 = 0
+}
+
+struct GroupChange {
+    group_id: str
+    from_stop_id: str
+    to_stop_id: str
+    passengers: u64
+    ready: str
+    latest: str
+    step_free: bool
+    before: Option<str> = .None
+    after: Option<str> = .None
+    outcome: str = "unavailable"
+    arrival_change_seconds: Option<i64> = .None
+    path_changed: Option<bool> = .None
+}
+
+struct PolicyStudy {
+    version: u64 = 1
+    service_date: str
+    timezone: str
+    snapshot_timestamp: Option<u64>
+    closures: Vec<Incident>
+    baseline: StudyCase
+    proposed: StudyCase
+    change: PassengerChange = PassengerChange {}
+    step_free: PassengerChange = PassengerChange {}
+    groups: Vec<GroupChange> = []
+}
+
+fn study_case(feed: Feed, demand: Demand, result: Assignments, limits: Capacities) -> StudyCase fails { Invalid } {
+    let summary = StudyCase { totals: result.totals.clone(), dispatch: feed.dispatch.clone() }
+    if limits.by_route.len() == 0 { return summary }
+    let report = passenger_loads(feed, demand, result, limits)?
+    let review = CapacityReview {
+        checked_runs: report.checked_runs, overloaded_runs: report.overloaded_runs,
+        peak_excess: report.peak_excess, excess_passenger_seconds: report.excess_passenger_seconds,
+    }
+    for run in report.runs {
+        for call in run.calls {
+            if call.sequence != run.peak_sequence { continue }
+            review.peaks.push(PeakLoad {
+                trip_id: run.trip_id.clone(), route_id: run.route_id.clone(), service_date: run.service_date.clone(),
+                start_time: run.start_time.clone(), stop_id: call.stop_id.clone(), sequence: call.sequence,
+                departure: call.departure.clone(), capacity: run.capacity.clone(), peak: run.peak,
+                estimated: run.estimated, excess_passenger_seconds: run.excess_passenger_seconds,
+            })
+            break
+        }
+    }
+    summary.loads = .Some(move review)
+    summary
+}
+
+fn group_change(places: Places, group: PassengerGroup, before: Option<Journey>, after: Option<Journey>) -> GroupChange {
+    let row = GroupChange {
+        group_id: group.id.clone(), from_stop_id: places.stops[group.from].id.clone(),
+        to_stop_id: places.stops[group.to].id.clone(), passengers: group.passengers,
+        ready: local_time(group.ready), latest: local_time(group.latest), step_free: group.step_free,
+    }
+    if before is .Some(a) {
+        row.before = .Some(local_time(a.end))
+        row.outcome = "lost"
+        if after is .Some(b) {
+            row.after = .Some(local_time(b.end))
+            row.outcome = if b.end < a.end { "earlier" } else if b.end > a.end { "later" } else { "same" }
+            row.arrival_change_seconds = .Some(b.end.to_i64() - a.end.to_i64())
+            row.path_changed = .Some(!same_path(a, b))
+        }
+    } else if after is .Some(b) {
+        row.after = .Some(local_time(b.end))
+        row.outcome = "gained"
+    }
+    row
+}
+
+fn count_change(mut totals: PassengerChange, row: GroupChange) {
+    let count = row.passengers
+    if row.arrival_change_seconds is .Some(delta) {
+        totals.comparable += count
+        if delta < 0 {
+            totals.earlier += count
+            totals.saved_seconds += count * (-delta).to_u64()
+        } else if delta > 0 {
+            totals.later += count
+            totals.added_seconds += count * delta.to_u64()
+        } else { totals.same += count }
+        totals.net_saved_seconds = totals.saved_seconds.to_i64() - totals.added_seconds.to_i64()
+    } else if row.outcome == "gained" { totals.gained += count }
+    else if row.outcome == "lost" { totals.lost += count }
+    else { totals.unavailable += count }
+}
+
+fn policy_study(base: Feed, revised: Feed, demand: Demand, limits: Capacities) -> PolicyStudy fails { Invalid } {
+    let a = assign_groups(base, demand)?
+    let b = assign_groups(revised, demand)?
+    let report = PolicyStudy {
+        service_date: date_name(demand.day), timezone: base.catalog.timezone.clone(),
+        snapshot_timestamp: base.snapshot.timestamp.clone(), closures: base.scenario.notices.clone(),
+        baseline: study_case(base, demand, a, limits)?, proposed: study_case(revised, demand, b, limits)?,
+    }
+    for i in 0..demand.groups.len() {
+        let row = group_change(base.places, demand.groups[i], a.journeys[i], b.journeys[i])
+        count_change(mut report.change, row)
+        if row.step_free { count_change(mut report.step_free, row) }
+        report.groups.push(move row)
+    }
+    report
+}
+
+fn summarize_changes(change: PassengerChange) -> str {
+    let text = "${change.earlier} earlier  ${change.later} later  ${change.same} same arrival"
+    text.push("  ${change.gained} gained  ${change.lost} lost  ${change.unavailable} unavailable")
+    text
+}
+
+fn summarize_loads(label: str, loads: CapacityReview) -> str {
+    let text = "\n$label  ${loads.checked_runs} of ${loads.peaks.len()} runs checked  ${loads.overloaded_runs} over capacity"
+    for peak in loads.peaks {
+        let capacity = peak.capacity ?? continue
+        if peak.peak <= capacity { continue }
+        text.push("\n  ${peak.service_date} ${peak.start_time}  ${peak.trip_id} at ${peak.stop_id}")
+        text.push("  ${peak.peak} / $capacity  over by ${peak.peak - capacity}")
+    }
+    text
+}
+
+fn passenger_time(seconds: u64) -> str {
+    let hours = seconds / 3600
+    let minutes = seconds / 60 % 60
+    let rest = seconds % 60
+    if hours > 0 { return "${hours}h ${minutes}m ${rest}s" }
+    if minutes > 0 { return "${minutes}m ${rest}s" }
+    "${rest}s"
+}
+
+fn show_study(source: Feed, report: PolicyStudy) -> str {
+    let a = report.baseline.totals
+    let b = report.proposed.totals
+    let delta = report.change
+    let text = "${snapshot_heading(source)}Policy study ${report.service_date}  ${a.passengers} passengers  served ${a.served} -> ${b.served}"
+    text.push("\n${summarize_changes(delta)}")
+    if a.step_free_passengers > 0 { text.push("\nStep-free  ${summarize_changes(report.step_free)}") }
+    text.push("\nPassenger time for ${delta.comparable} served in both  ${passenger_time(delta.saved_seconds)} saved  ${passenger_time(delta.added_seconds)} added")
+    if delta.net_saved_seconds < 0 {
+        text.push("  net delay ${passenger_time((-delta.net_saved_seconds).to_u64())}")
+    } else { text.push("  net saving ${passenger_time(delta.net_saved_seconds.to_u64())}") }
+    if report.baseline.loads is .Some(loads) { text.push(summarize_loads("Baseline", loads)) }
+    if report.proposed.loads is .Some(loads) { text.push(summarize_loads("Proposed", loads)) }
+    for row in report.groups {
+        let before = row.before ?? "unserved"
+        let after = row.after ?? "unserved"
+        text.push("\n${row.group_id}  ${row.passengers}  $before -> $after  ${row.outcome}")
+        if row.arrival_change_seconds is .Some(seconds) { text.push("  ${signed_seconds(seconds)}") }
+    }
+    text
+}
+
+fn study_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    let request = report_options(words, 4)?
+    let source = operating_feed(words[1], request.files)?
+    let policy = read_policy(source, words[2])?
+    let demand = read_demand(source.places, policy.day, words[3])?
+    let capacities = read_capacities(source.catalog, request.capacity)?
+    let base = source.clone()
+    if request.against != "" {
+        let reference = read_policy(source, request.against)?
+        if reference.day != policy.day { fail Invalid { why: "policy dates must match" } }
+        base = project_dispatch(source, reference)?
+    }
+    let proposed = project_dispatch(source, policy)?
+    let study = policy_study(base, proposed, demand, capacities)?
+    if request.json { return std.json.encode(study) }
+    show_study(source, study)
+}

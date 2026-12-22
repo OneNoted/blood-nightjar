@@ -19,6 +19,7 @@ fn usage() -> str {
     help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json] [--updates FILE] [--scenario FILE] [--dispatch FILE]")
     help.push("\nnightjar headways DIR STOP YYYYMMDD HH:MM[:SS] MINUTES [board options except --calls]")
     help.push("\nnightjar fleet DIR YYYYMMDD [--turnaround SECONDS] [--moves FILE] [--summary] [--updates FILE] [--scenario FILE] [--dispatch FILE] [--json]")
+    help.push("\nnightjar study DIR POLICY GROUPS [--against POLICY] [--capacity FILE] [--updates FILE] [--scenario FILE] [--json]")
     help.push("\nnightjar demand DIR YYYYMMDD GROUPS [--loads] [--capacity FILE] [--updates FILE] [--scenario FILE] [--dispatch FILE] [--json]")
     help.push("\nnightjar connections DIR YYYYMMDD REQUESTS [--updates FILE] [--scenario FILE] [--dispatch FILE] [--json]")
     help.push("\nnightjar dispatch DIR POLICY [--updates FILE] [--scenario FILE] [--json]")
@@ -72,6 +73,7 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words[0] == "recover" && words.len() >= 6 { return recovery_command(words)? }
     if words[0] == "impact" && words.len() >= 6 { return impact_command(words)? }
     if words[0] == "fleet" && words.len() >= 3 { return fleet_command(words)? }
+    if words[0] == "study" && words.len() >= 4 { return study_command(words)? }
     if words[0] == "demand" && words.len() >= 4 { return demand_command(words)? }
     if words[0] == "connections" && words.len() >= 4 { return connections_command(words)? }
     if words[0] == "dispatch" && words.len() >= 3 { return dispatch_command(words)? }

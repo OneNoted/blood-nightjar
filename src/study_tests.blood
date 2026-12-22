@@ -1,0 +1,48 @@
+namespace nightjar
+
+test "holding a bus rescues a transfer but misses another deadline and stretches capacity" {
+    let source = interchange_feed("B,C,2,181")?
+    let options = dispatch_table("20261225,0,")?
+    options.protect = test_protection(source, "T,2,BUS,1,61,1")?
+    let proposed = project_dispatch(source, options)?
+    let rows = "long,A,D,08:00,60,4,0\ngain,A,D,08:00,30,9,1\nlost,C,D,08:10,9,2,0"
+    rows.push("\nlater,C,D,08:10,15,3,1\nsame,A,B,08:00,10,5,0\nneither,D,A,08:00,30,2,0")
+    let demand = sample_demand(source, rows)?
+    let report = policy_study(source, proposed, demand, test_capacity(source, "B,10")?)?
+    assert report.baseline.totals.passengers == 25 && report.baseline.totals.served == 14
+    assert report.proposed.totals.served == 21 && report.change.comparable == 12
+    assert report.change.earlier == 4 && report.change.later == 3 && report.change.same == 5
+    assert report.change.gained == 9 && report.change.lost == 2 && report.change.unavailable == 2
+    assert report.step_free.gained == 9 && report.step_free.later == 3 && report.step_free.comparable == 3
+    assert report.change.saved_seconds == 4 * 2399 && report.change.added_seconds == 3 * 61
+    assert report.change.net_saved_seconds == 9413
+    assert show_study(source, report).contains("net saving 2h 36m 53s")
+    assert show_study(source, policy_study(proposed, source, demand, Capacities {})?).contains("net delay 2h 36m 53s")
+    assert report.groups[0].outcome == "earlier" && (report.groups[0].arrival_change_seconds ?? 1i64) == -2399
+    assert report.groups[1].before is .None && report.groups[1].arrival_change_seconds is .None
+    assert report.groups[2].after is .None && report.groups[5].outcome == "unavailable"
+    let loads = report.proposed.loads ?? fail Invalid { why: "no loads" }
+    assert loads.overloaded_runs == 1 && loads.excess_passenger_seconds == 6 * 420 && loads.peak_excess == 6
+    assert loads.peaks.len() == 2 && loads.checked_runs == 1
+}
+
+test "equal timetables can have served and unavailable groups without any time gain" {
+    let feed = turn_feed()?
+    let demand = sample_demand(feed, "arrives,A,B,08:00,30,12,0\nmisses,A,B,08:30,1,3,0")?
+    let report = policy_study(feed, feed, demand, Capacities {})?
+    assert report.baseline.loads is .None && report.change.comparable == 12
+    assert report.change.same == 12 && report.change.unavailable == 3
+    assert report.change.net_saved_seconds == 0 && report.change.saved_seconds == 0 && report.change.added_seconds == 0
+    assert report.groups[0].outcome == "same"
+}
+
+test "study options identify one optional reference policy alongside snapshot and demand" {
+    let valid = report_options(["study", "dir", "policy", "groups", "--against", "base", "--capacity", "file", "--json"], 4)?
+    assert valid.against == "base" && valid.capacity == "file" && valid.json
+    for extra in [["--against"], ["--dispatch", "file"], ["--loads"], ["--against", "a", "--against", "b"]] {
+        let words = ["study", "dir", "policy", "groups"]
+        for flag in extra { words.push(flag.clone()) }
+        assert (try report_options(words, 4)) is .Err
+    }
+    assert (try report_options(["demand", "dir", "day", "groups", "--against", "base"], 4)) is .Err
+}
