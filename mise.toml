@@ -22,6 +22,7 @@ run = [
   "python3 tests/examples.py",
   "python3 tests/headways.py",
   "python3 tests/fleet.py",
+  "python3 tests/atlas.py",
   "python3 tests/oracle.py",
   "python3 tests/oracle.py --updates --seed 420 --cases 40",
   "python3 tests/oracle.py --updates --scenario --reach --profile --constraints --seed 633 --cases 30",

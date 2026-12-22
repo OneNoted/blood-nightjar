@@ -1,0 +1,158 @@
+import argparse
+import itertools
+import json
+import random
+import subprocess
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+from oracle import ROOT, add_scopes, apply_closures, build_case, clock, date, run_cli, write_table
+
+
+def panel_results(panel, source, target, lo, hi, reverse):
+    labels = set()
+    for item in panel["journeys"]:
+        if (item["from"], item["to"]) != (source, target) or item["start"] < lo or item["end"] > hi:
+            continue
+        time = hi - item["start"] if reverse else item["end"] - lo
+        labels.add((time, item["rides"], item["walk"]))
+    for walk in panel["walks"]:
+        if (walk["from"], walk["to"]) == (source, target) and walk["seconds"] <= hi - lo:
+            labels.add((walk["seconds"], 0, walk["seconds"]))
+    return sorted(a for a in labels if not any(a != b and all(x <= y for x, y in zip(b, a)) for b in labels))
+
+
+def audit(data, panel):
+    stops = data["sites"]
+    assert [r["at"] for r in panel["board"]] == sorted(r["at"] for r in panel["board"])
+    for departure in panel["board"]:
+        ride = departure["ride"]
+        assert data["trips"][ride["trip"]]["stops"][ride["board"]] == departure["stop"]
+        assert 0 <= departure["at"] <= data["duration"]
+    for row in panel["journeys"]:
+        current, time = row["from"], row["start"]
+        assert current in stops and row["to"] in stops and row["to"] != current
+        assert 0 <= time <= row["end"] <= data["duration"]
+        walk = rides = 0
+        previous = None
+        for index in row["legs"]:
+            leg = panel["legs"][index]
+            assert leg["from"] == current and time <= leg["start"] <= leg["end"]
+            if ride := leg["ride"]:
+                trip = data["trips"][ride["trip"]]
+                assert trip["stops"][ride["board"]] == current
+                assert trip["stops"][ride["alight"]] == leg["to"]
+                assert ride["board"] < ride["alight"]
+                if previous is not None:
+                    change = leg["change"]
+                    assert change["interval_seconds"] == leg["start"] - previous
+                    assert change["minimum_seconds"] + change["spare_seconds"] == change["interval_seconds"]
+                previous = leg["end"]
+                rides += 1
+            else:
+                duration = leg["end"] - leg["start"]
+                if leg["paths"]:
+                    cost = 0
+                    for path in leg["paths"]:
+                        edge = data["paths"][path]
+                        assert edge["from"] == current
+                        current, cost = edge["to"], cost + edge["seconds"]
+                    assert current == leg["to"] and cost == duration
+                walk += duration
+            current, time = leg["to"], leg["end"]
+        assert (current, time, walk, rides) == (row["to"], row["end"], row["walk"], row["rides"])
+
+
+def random_network(binary, folder, seed):
+    graph, src, dst, start, trips = build_case(folder, seed, updated=True)
+    add_scopes(folder, graph, trips, seed)
+    apply_closures(folder, graph, trips, seed, src, dst)
+    layers = folder / "variants.txt"
+    write_table(folder, "variants", "name updates scenario", [("Mixed", "updates.json", "closures.txt")])
+    output = folder / "small.json"
+    run_cli(binary, "atlas", folder, date(0), clock(start), 90, output, "--replace", "--variants", layers)
+    data = json.loads(output.read_text())
+    panel = data["layers"][1]["standard"]
+    audit(data, panel)
+    rev = graph.reversed()
+    checks = 0
+    rng = random.Random(seed ^ 0xAF)
+    for a, b in itertools.permutations(range(graph.size), 2):
+        for lo, hi in [(0, 5400), (rng.randrange(900), rng.randrange(1200, 4800))]:
+            for reverse in [False, True]:
+                t = -(start + hi) if reverse else start + lo
+                answers = rev.outcomes(b, a, t) if reverse else graph.outcomes(a, b, t)
+                expected = [(at - t, rides, walk) for at, rides, walk in answers if at - t <= hi - lo]
+                actual = panel_results(panel, a, b, lo, hi, reverse)
+                assert actual == expected, (seed, a, b, lo, hi, reverse, actual, expected)
+                checks += 1
+    return checks
+
+
+def bracken(binary, folder):
+    fixture = "examples/bracken"
+    output = folder / "bracken.json"
+    args = ("atlas", fixture, "20261221", "07:00", 300, output, "--variants", "examples/guide.csv", "--include-step-free")
+    run_cli(binary, *args)
+    raw = output.read_bytes()
+    rejected = subprocess.run([binary, "run", "--", *map(str, args)], cwd=ROOT, capture_output=True, timeout=10)
+    assert rejected.returncode == 2 and b"already exists" in rejected.stderr and output.read_bytes() == raw
+    run_cli(binary, *args, "--replace")
+    assert output.read_bytes() == raw
+    data = json.loads(raw)
+    assert data["duration"] == 18000 and len(data["sites"]) == 13
+    base = datetime.fromisoformat(data["start"])
+    indices = {stop["stop_id"]: i for i, stop in enumerate(data["stops"])}
+    changes = [[], ["--updates", "examples/updates/channel.json"], ["--scenario", "examples/updates/lift.csv"],
+               ["--scenario", "examples/updates/storm.csv"]]
+    assert len(data["layers"]) == len(changes)
+    trials = 0
+    for layer, flags in zip(data["layers"], changes):
+        for mode, rider in [("standard", []), ("step_free", ["--step-free"])]:
+            panel = layer[mode]
+            audit(data, panel)
+            for source, target, at in [("RID", "PARK", "07:56"), ("RID", "JB", "07:56"), ("DE", "ISL", "08:10"),
+                                       ("RID", "HOS", "08:45"), ("RID", "PARK", "10:30"), ("DR", "PIER", "11:42")]:
+                reverse = at > "08:30"
+                direct = json.loads(run_cli(binary, "plan", fixture, source, target, "20261221", at,
+                                            "--alternatives", 50, "--json", *flags, *rider, *(["--arrive-by"] if reverse else [])))
+                offset = int((datetime.fromisoformat(f"2026-12-21T{at}") - base).total_seconds())
+                lo, hi = (0, offset) if reverse else (offset, data["duration"])
+                expected = []
+                for item in direct["journeys"]:
+                    dep = int((datetime.fromisoformat(item["departure"]) - base).total_seconds())
+                    arr = int((datetime.fromisoformat(item["arrival"]) - base).total_seconds())
+                    if dep >= lo and arr <= hi:
+                        expected.append((hi - dep if reverse else arr - lo, item["rides"], item["walk_seconds"]))
+                actual = panel_results(panel, indices[source], indices[target], lo, hi, reverse)
+                assert actual == expected, (layer["name"], mode, source, target, at, actual, expected)
+                trials += 1
+            board = json.loads(run_cli(binary, "board", fixture, "PIER", "20261221", "07:00", 100, "--json", *flags, *rider))
+            expected = []
+            for row in board["departures"]:
+                offset = int((datetime.fromisoformat(row["departure"]) - base).total_seconds())
+                if offset <= data["duration"]:
+                    expected.append((offset, row["run"]["trip_id"]))
+            actual = [(row["at"], data["trips"][row["ride"]["trip"]]["id"]) for row in panel["board"]
+                      if row["stop"] == indices["PIER"]]
+            assert actual == expected
+    return trials, sum(len(layer[k]["journeys"]) for k in ("standard", "step_free") for layer in data["layers"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Cross-check offline atlas panels against fresh searches")
+    parser.add_argument("--seed", type=int, default=1900)
+    parser.add_argument("--cases", type=int, default=20)
+    args = parser.parse_args()
+    binary = subprocess.check_output(["mise", "which", "transfusion"], cwd=ROOT, text=True).strip()
+    (ROOT / "build").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
+        checks, journeys = bracken(binary, Path(tmp))
+        print(f"{journeys} journey chains, {checks} live CLI comparisons and 8 boards passed")
+        queries = sum(random_network(binary, Path(tmp), args.seed + i) for i in range(args.cases))
+        print(f"{queries} atlas queries matched time-expanded results on {args.cases} mixed networks")
+
+
+if __name__ == "__main__":
+    main()
