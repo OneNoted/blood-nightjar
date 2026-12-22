@@ -292,13 +292,48 @@ details[open] .down { transform: rotate(-90deg) }
 #miss .icon, #original .icon { width: 16px; height: 16px }
 #backups { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) }
 #backups button[aria-pressed=true]:not(:first-child) { background: #fff3e4; border-color: #b85905; box-shadow: inset 0 0 0 1px #b85905; color: #803c08 }
-#case-detail { color: var(--muted); margin-top: 10px; font-size: .9rem }
+.explanation { display: flex; align-items: baseline; gap: 12px; color: var(--muted); font-size: .9rem }
+#case-detail { margin-top: 10px }
+#dispatch-info { flex: none; gap: 2px; white-space: nowrap; color: var(--sea); border-radius: 5px; padding: 5px 0 5px 4px }
+#dispatch-info .icon { width: 16px; height: 16px }
+#dispatch-dialog {
+  width: min(525px, calc(100vw - 28px));
+  max-width: 100%;
+  max-height: calc(100dvh - 36px);
+  border: 0;
+  border-radius: 14px;
+  color: var(--ink);
+  padding: 22px 24px;
+  box-shadow: 0 20px 70px #061d3559;
+  overscroll-behavior: contain;
+}
+#dispatch-dialog::backdrop { background: #051e37a8 }
+.dialog-heading, #dispatch-events button, .change-label > span { display: flex; align-items: center }
+.dialog-heading { justify-content: space-between; gap: 10px }
+.dialog-heading h2 { font-size: 1.4rem; letter-spacing: -.025em }
+#dispatch-close { width: 36px; height: 36px; border-radius: 100%; color: var(--sea); flex-shrink: 0 }
+#dispatch-journey, #dispatch-reason, .dialog-help, .change-label small, .change-times s { font-size: .9rem; color: var(--muted) }
+#dispatch-journey { margin: 6px 0 13px }
+#dispatch-outcomes { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+#dispatch-result { font-size: .96rem; font-weight: 680; color: var(--sea); margin-top: 9px }
+#dispatch-changes { margin: 22px 0 5px; font-size: 1.06rem }
+#dispatch-events { margin: 14px 0 0; list-style: none; padding: 0; border-top: 1px solid var(--line) }
+#dispatch-events button { border-bottom: 1px solid var(--line); padding: 13px 0; justify-content: start; gap: 12px; width: 100%; text-align: left }
+#dispatch-events button:disabled { color: var(--ink) }
+#dispatch-events button > .icon { width: 17px; color: var(--sea); margin-left: auto }
+.change-label, .change-times { display: grid; gap: 4px }
+.change-times { width: 78px; flex-shrink: 0 }
+.change-label > span { font-size: .98rem; gap: 9px }
+.change-label small, .change-times s { font-weight: 480 }
+.dialog-help { margin-top: 12px; font-size: .83rem }
 footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); font-size: .86rem }
 @media (min-width: 881px) and (max-width: 1120px) {
   .key .stop-key { display: none }
   .comparisons { gap: 6px }
   .comparisons button { padding: 9px 7px }
   .comparisons button > span { font-size: .81rem }
+  #cases > button { padding-inline: 5px }
+  #cases button > span:first-child { font-size: .77rem }
   .comparisons .icon { display: none }
   .comparisons strong { font-size: 1.08rem }
   .comparisons small { font-size: .7rem }
@@ -352,6 +387,17 @@ footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); f
   #now { font-size: .86rem }
   #playing { font-size: .77rem }
   .compare { padding-block: 13px }
+  .explanation { display: block }
+  #dispatch-info { padding-left: 0 }
+  #dispatch-dialog { padding: 14px }
+  .dialog-heading { position: sticky; top: -14px; margin-top: -6px; padding-block: 6px; background: white; z-index: 1 }
+  .dialog-heading h2 { font-size: 1.15rem }
+  #dispatch-events button { padding: 10px 0; gap: 8px; align-items: start }
+  #dispatch-events button > .icon { width: 14px }
+  .change-times { width: 67px; font-size: .86rem }
+  .change-label small, .change-times s { font-size: .81rem }
+  .change-label > span { font-size: .86rem; flex-wrap: wrap; gap: 4px }
+  .change-label .pill { font-size: .77rem }
   .comparisons { gap: 7px; grid-template-columns: repeat(2, 1fr) }
   .comparisons button { padding: 8px 11px; gap: 2px }
   #cases button:last-child:nth-child(odd) { flex-direction: row; align-items: center; grid-column: 1 / -1; justify-content: space-between; gap: 10px }
@@ -380,7 +426,7 @@ footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); f
   header { height: auto; padding: 12px; color: var(--ink); background: white }
   #hours, .calendar .icon { color: var(--ink) }
   main { display: block; height: auto; min-height: 0 }
-  .controls, .actions, .player, .zoom, .result-bar, .map-help, .stop-key, #original, #miss { display: none }
+  .controls, .actions, .player, .zoom, .result-bar, .map-help, .stop-key, #original, #miss, #dispatch-info { display: none }
   .map-area { display: block }
   #map-holder { height: 320px; print-color-adjust: exact }
   .results { overflow: visible; break-inside: avoid; padding-block: 12px }

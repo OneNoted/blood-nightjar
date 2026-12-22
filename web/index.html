@@ -36,6 +36,7 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4v16l13-8Z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14m0-14L5 19"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
 </svg>
 <header>
@@ -211,9 +212,25 @@
     </div>
     <div id="cases" class="comparisons"></div>
     <div id="backups" class="comparisons" hidden></div>
-    <p id="case-detail" hidden></p>
+    <div class="explanation">
+      <p id="case-detail" hidden></p>
+      <button id="dispatch-info" aria-haspopup="dialog" hidden>Compare holds<svg class="icon"><use href="#i-arrow"/></svg></button>
+    </div>
   </section>
 </main>
+<dialog id="dispatch-dialog" aria-labelledby="dispatch-title">
+  <div class="dialog-heading">
+    <h2 id="dispatch-title">Holding connections</h2>
+    <button id="dispatch-close" aria-label="Close comparison" autofocus><svg class="icon"><use href="#i-close"/></svg></button>
+  </div>
+  <p id="dispatch-journey"></p>
+  <div id="dispatch-outcomes" class="comparisons"></div>
+  <p id="dispatch-result"></p>
+  <h3 id="dispatch-changes"></h3>
+  <p id="dispatch-reason"></p>
+  <ol id="dispatch-events"></ol>
+  <p class="dialog-help">Select a service to see its departure board. All changes here are simulated.</p>
+</dialog>
 <footer>Fictional timetable for Bracken Bay. Times use the local service clock. The diagram is schematic.</footer>
 {{atlas.json}}
 {{guide.js}}

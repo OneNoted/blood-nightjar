@@ -98,6 +98,7 @@ function writeLink() {
     if (["from", "to", "board"].includes(key)) params.set(key, code(value));
     else params.set(key, typeof value === "boolean" ? Number(value) : value);
   }
+  if (byId("dispatch-dialog").open) params.set("inspect", "1");
   const link = location.href.split("#")[0] + (params.size ? "#" + params : "");
   try { history.replaceState(null, "", link); } catch {}
 }
@@ -204,6 +205,10 @@ function serviceDetail(ride, leg, event) {
     const delay = ride.update.departure_delay_seconds;
     const message = delay === 0 ? "On time at departure" : elapsed(Math.abs(delay)) + (delay > 0 ? " late" : " early");
     info.append(element("p", "delay", message));
+    if (ride.update.simulated) {
+      const current = layers[state.layer].operations.find(item => item.trip === ride.trip && item.at === (leg?.start ?? event?.at));
+      info.append(element("p", "", current ? changeReason(current) : "This service includes a simulated delay."));
+    }
   }
   if (leg?.via.length) {
     const list = element("ul");
@@ -331,6 +336,8 @@ function departures() {
   for (const event of rows) {
     const { ride, at } = event;
     const row = element("details", "board-row");
+    row.dataset.trip = ride.trip;
+    row.dataset.at = at;
     const heading = element("summary", "line-heading");
     heading.append(element("time", "", clock(at)), linePill(ride), element("span", "", rideName(ride)), icon("arrow", "down"));
     row.append(heading);
@@ -394,6 +401,13 @@ function showBackups() {
   if (keepFocus) items.children[state.recovery].focus({ preventScroll: true });
 }
 
+function firstResult(layer) {
+  const panel = panelFor(layer);
+  if (isBoard()) return boardOptions(panel)[0]?.at ?? null;
+  const first = journeyOptions(panel)[0];
+  return !first ? null : state.reverse ? first.start : first.end;
+}
+
 function compareService() {
   const hasBackups = !!original?.backups?.length;
   const inRecovery = state.recovery >= 0;
@@ -402,6 +416,7 @@ function compareService() {
   byId("cases").hidden = inRecovery;
   byId("backups").hidden = !inRecovery;
   byId("compare-note").hidden = hasBackups;
+  byId("dispatch-info").hidden = inRecovery || dispatchLayer() < 0;
   if (inRecovery) return showBackups();
   const board = isBoard();
   const reverse = !board && state.reverse;
@@ -412,14 +427,106 @@ function compareService() {
   const cases = byId("cases");
   let baseline = null;
   for (const [i, layer] of layers.entries()) {
-    const panel = panelFor(layer);
-    const first = board ? boardOptions(panel)[0] : journeyOptions(panel)[0];
-    const value = !first ? null : board ? first.at : reverse ? first.start : first.end;
+    const value = firstResult(layer);
     if (i === 0) baseline = value;
     compareOutcome(cases.children[i], layer.name, state.layer === i, value, baseline);
   }
   byId("case-detail").hidden = state.layer === 0;
   byId("case-detail").textContent = layers[state.layer].description;
+}
+
+function dispatchLayer() {
+  const current = layers[state.layer];
+  if (current.reference_layer != null) return state.layer;
+  return layers.findIndex(layer => layer.reference_layer === state.layer);
+}
+
+function changeReason(event) {
+  const reasons = [];
+  if (event.hold_seconds) {
+    const from = event.held_for.map(index => trips[index].id).join(", ");
+    reasons.push("Held " + elapsed(event.hold_seconds) + " for passengers from " + from);
+  }
+  if (event.vehicle_seconds) {
+    const previous = trips[event.predecessor].id;
+    reasons.push("Turnaround after " + previous + " adds " + elapsed(event.vehicle_seconds));
+  }
+  return reasons.join(". ") + ".";
+}
+
+function openChangedService(index, event) {
+  byId("dispatch-dialog").close();
+  setState({ layer: index, board: event.stop, view: "board", at: Math.floor(event.at / 60) * 60 });
+  const result = Array.from(byId("steps").children).find(row =>
+    Number(row.dataset.trip) === event.trip && Number(row.dataset.at) === event.at);
+  if (result) {
+    result.open = true;
+    result.querySelector("summary").focus({ preventScroll: true });
+    result.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function changeRow(event, index) {
+  const layer = layers[index];
+  const row = element("li");
+  const button = element("button");
+  const time = element("span", "change-times");
+  time.append(element("strong", "", clock(event.at)), element("s", "", clock(event.before)));
+  const label = element("span", "change-label");
+  const service = element("span");
+  service.append(linePill(event), trips[event.trip].id + " at " + nameOf(event.stop));
+  label.append(service, element("small", "", changeReason(event)));
+  button.append(time, label);
+  const offered = panelFor(layer).board.some(item => item.stop === event.stop && item.ride.trip === event.trip && item.at === event.at);
+  if (offered) {
+    button.append(icon("arrow"));
+    button.onclick = () => openChangedService(index, event);
+  } else button.disabled = true;
+  row.append(button);
+  return row;
+}
+
+function dispatchOutcome(index, at) {
+  const button = element("button");
+  compareOutcome(button, layers[index].name, index === state.layer, at, null);
+  button.onclick = () => {
+    byId("dispatch-dialog").close();
+    setState({ layer: index });
+    byId("cases").children[index].focus({ preventScroll: true });
+  };
+  return button;
+}
+
+function compareDispatch() {
+  const index = dispatchLayer();
+  if (index < 0 || state.recovery >= 0) return;
+  pause();
+  const layer = layers[index];
+  const baseIndex = layer.reference_layer;
+  const a = firstResult(layers[baseIndex]);
+  const b = firstResult(layer);
+  const heading = isBoard() ? "Next departure at " + nameOf(state.board) :
+    (state.reverse ? "Departure" : "Arrival") + " for " + nameOf(state.from) + " → " + nameOf(state.to);
+  byId("dispatch-journey").textContent = heading;
+  byId("dispatch-outcomes").replaceChildren(dispatchOutcome(baseIndex, a), dispatchOutcome(index, b));
+  let summary = "No service in either scenario.";
+  if (a != null && b != null) {
+    summary = a === b ? "The time stays the same." :
+      elapsed(Math.abs(b - a)) + (b < a ? " earlier" : " later") + " with holds.";
+  } else if (a != null || b != null) {
+    summary = b != null ? "Only the protected option fits." : "Only the original option fits.";
+  }
+  byId("dispatch-result").textContent = summary;
+  byId("dispatch-changes").textContent = quantity(layer.operations.length, "changed departure");
+  const timing = layer.dispatch;
+  const verb = timing.held_departures === 1 ? " adds " : " add ";
+  byId("dispatch-reason").textContent = quantity(timing.held_departures, "hold") + verb +
+    elapsed(timing.total_hold_seconds) + " of waiting. Each vehicle needs " + elapsed(timing.turnaround_seconds) + " to turn around.";
+  byId("dispatch-events").replaceChildren(...layer.operations.map(item => changeRow(item, index)));
+  const dialog = byId("dispatch-dialog");
+  dialog.showModal();
+  dialog.scrollTop = 0;
+  writeLink();
 }
 
 const layout = {
@@ -793,6 +900,9 @@ function install() {
     throw new Error("The Bracken Bay template requires the matching stop layout.");
   }
   const format = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  byId("dispatch-info").onclick = compareDispatch;
+  byId("dispatch-close").onclick = () => byId("dispatch-dialog").close();
+  byId("dispatch-dialog").onclose = writeLink;
   byId("date").textContent = format.format(base).replace(",", "");
   byId("hours").textContent = clock(0) + " to " + clock(duration);
   for (const id of ["from", "to", "board-stop"]) {
@@ -837,10 +947,17 @@ function install() {
   };
   byId("play").onclick = play;
   seek.oninput = () => { pause(); seekTo(Number(seek.value)); };
-  window.addEventListener("hashchange", () => { readLink(); render(); });
+  window.addEventListener("hashchange", openLink);
   document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+  openLink();
+}
+
+function openLink() {
+  byId("dispatch-dialog").close();
+  const inspect = new URLSearchParams(location.hash.slice(1)).get("inspect") === "1";
   readLink();
   render();
+  if (inspect) compareDispatch();
 }
 
 try {
