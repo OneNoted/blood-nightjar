@@ -7,7 +7,7 @@ import random
 import re
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
@@ -40,6 +40,10 @@ class Graph:
 
     blocked: frozenset[int] = frozenset()
     limits: Constraints = Constraints()
+    exceptions: dict[tuple[int, int, str, str], int | None] = field(default_factory=dict)
+
+    def transfer(self, a, b, first, second):
+        return self.exceptions.get((a, b, first, second), self.rules.get((a, b), -1))
 
     def distances(self):
         cost = [[INF] * self.size for _ in range(self.size)]
@@ -61,16 +65,17 @@ class Graph:
             [(Event(b.stop, -b.time), Event(a.stop, -a.time), trip) for a, b, trip in self.rides],
             self.blocked,
             self.limits,
+            {(b, a, y, x): minimum for (a, b, x, y), minimum in self.exceptions.items()},
         )
 
     def outcomes(self, src, dst, start, require_ride=False):
         walk = self.distances()
         candidates = set()
-        heap = [(0, 0, Event(src, start))]
+        heap = [(0, 0, Event(src, start), "")]
         least_walked = {}
         while heap:
-            rides, walked, event = heapq.heappop(heap)
-            key = event, rides == 0
+            rides, walked, event, prior = heapq.heappop(heap)
+            key = event, prior
             if least_walked.get(key, INF) <= walked:
                 continue
             least_walked[key] = walked
@@ -79,10 +84,10 @@ class Graph:
                 candidates.add((event.time + home, rides, walked + home))
             if rides >= self.limits.rides:
                 continue
-            for board, alight, _ in self.rides:
+            for board, alight, trip in self.rides:
                 distance = duration = walk[event.stop][board.stop]
-                if rides and (event.stop, board.stop) in self.rules:
-                    minimum = self.rules[event.stop, board.stop]
+                minimum = self.transfer(event.stop, board.stop, prior, trip)
+                if rides and minimum != -1:
                     if minimum is None:
                         continue
                     if distance == INF:
@@ -91,7 +96,7 @@ class Graph:
                 if rides:
                     duration = max(duration, self.limits.minimum) + self.limits.buffer
                 if event.time + duration <= board.time and walked + distance <= self.limits.walk:
-                    heapq.heappush(heap, (rides + 1, walked + distance, alight))
+                    heapq.heappush(heap, (rides + 1, walked + distance, alight, trip))
         best = []
         for label in sorted(candidates):
             if not any(n <= label[1] and w <= label[2] for _, n, w in best):
@@ -174,10 +179,41 @@ def apply_closures(folder, graph, trips, seed, src, dst):
     graph.blocked = frozenset(blocked)
     after = graph.distances()
     graph.rides = [(a, b, t) for a, b, t in graph.rides if t != trip and stop not in (a.stop, b.stop)]
-    for a, b in graph.rules:
-        if before[a][b] < INF and after[a][b] == INF:
-            graph.rules[a, b] = None
+    for rules in [graph.rules, graph.exceptions]:
+        for pair in rules:
+            a, b = pair[:2]
+            if before[a][b] < INF and after[a][b] == INF:
+                rules[pair] = None
     return [f"Closed {kind} {key}  {reason}" for kind, key, reason in rows]
+
+
+def add_scopes(folder, graph, trips, seed):
+    rng = random.Random(seed ^ 0xC93)
+    lines = {t: ("r", "q")[i % 2] for i, (t, _, _) in enumerate(trips)}
+    write_table(folder, "routes", "route_id route_type route_short_name", [("r", 2, "R"), ("q", 3, "Q")])
+    write_table(folder, "trips", "trip_id route_id service_id", [(t, lines[t], day) for t, _, day in trips])
+    rows = [(a, b, 3 if m is None else 2, m, "", "", "", "") for (a, b), m in graph.rules.items()]
+    active = {(arrive.stop, depart.stop, first, second)
+              for _, arrive, first in graph.rides for depart, _, second in graph.rides
+              if 0 <= depart.time - arrive.time <= 1200 and first != second}
+    seen = set()
+    for a, b, first, second in rng.sample(sorted(active), min(20, len(active))):
+        if (a, b) in seen:
+            continue
+        seen.add((a, b))
+        x, y = lines[first], lines[second]
+        for selectors in [(x, y, "", ""), ("", "", first, ""), ("", "", first, second)]:
+            if rng.randrange(4) == 0:
+                continue
+            minimum = rng.choice([None, 0, 20, 200, 540, None])
+            rows.append((a, b, 3 if minimum is None else 2, minimum, *selectors))
+            for left, right in itertools.product(lines, repeat=2):
+                actual = (lines[left], lines[right], left, right)
+                if all(not wanted or wanted == value for wanted, value in zip(selectors, actual)):
+                    graph.exceptions[a, b, left, right] = minimum
+    rng.shuffle(rows)
+    columns = "from_stop_id to_stop_id transfer_type min_transfer_time from_route_id to_route_id from_trip_id to_trip_id"
+    write_table(folder, "transfers", columns, rows)
 
 
 def build_case(folder, seed, updated):
@@ -268,7 +304,8 @@ def check_result(text, graph, src, dst, start):
     begin, end, rides, walk = match.groups()
     cursor, location = start, src
     n_rides = walked = 0
-    alighted = margin = None
+    alighted = margin = synthetic = None
+    prior = ""
     prior_walk = 0
     first = True
     for line in details:
@@ -291,8 +328,11 @@ def check_result(text, graph, src, dst, start):
         if trip := re.search(r"\[(T\d+)\]", mode):
             assert (Event(a, departure), Event(b, arrival), trip[1]) in graph.rides
             if alighted:
-                minimum = graph.rules.get((alighted.stop, a), 0)
+                minimum = graph.transfer(alighted.stop, a, prior, trip[1])
                 assert minimum is not None
+                if synthetic is not None:
+                    assert synthetic == minimum
+                    synthetic = None
                 interval = departure - alighted.time
                 minimum = max(minimum, walked - prior_walk, graph.limits.minimum)
                 spare = interval - minimum - graph.limits.buffer
@@ -300,9 +340,11 @@ def check_result(text, graph, src, dst, start):
                 margin = None
             prior_walk = walked
             alighted = Event(b, arrival)
+            prior = trip[1]
             n_rides += 1
         elif mode == "transfer":
-            assert alighted and graph.rules[a, b] == arrival - departure
+            assert alighted and synthetic is None
+            synthetic = arrival - departure
             walked += arrival - departure
         else:
             at = a
@@ -318,7 +360,7 @@ def check_result(text, graph, src, dst, start):
         cursor, location = arrival, b
     assert (location, cursor) == (dst, seconds(end))
     assert (n_rides, walked) == (int(rides), int(walk))
-    assert margin is None and walked <= graph.limits.walk and n_rides <= graph.limits.rides
+    assert margin is None and synthetic is None and walked <= graph.limits.walk and n_rides <= graph.limits.rides
     assert cursor <= start + DAY
     return seconds(begin), cursor, n_rides, walked
 
@@ -366,6 +408,8 @@ def check_profile(binary, folder, graph, src, dst, start, changes, seed):
 def exercise(binary, folder, seed, options):
     updated, scenario, reach, profile = options.updates, options.scenario, options.reach, options.profile
     graph, src, dst, start, trips = build_case(folder, seed, updated)
+    if options.scoped:
+        add_scopes(folder, graph, trips, seed)
     changes = ["--updates", folder / "updates.json"] if updated else []
     headings = ["Snapshot 1000"] if updated else []
     if scenario:
@@ -409,6 +453,7 @@ def main():
     parser.add_argument("--seed", type=int, default=907)
     parser.add_argument("--cases", type=int, default=100)
     parser.add_argument("--updates", action="store_true", help="apply randomized per-run delays, cancellations and skipped stops")
+    parser.add_argument("--scoped", action="store_true", help="compare route and trip transfer exceptions")
     parser.add_argument("--scenario", action="store_true", help="close a trip, a walkway and sometimes a platform")
     parser.add_argument("--reach", action="store_true", help="also check every reachable platform in both directions")
     parser.add_argument("--profile", action="store_true", help="compare against every feasible first boarding time")
