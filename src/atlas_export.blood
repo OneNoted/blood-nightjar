@@ -8,6 +8,8 @@ struct AtlasOptions {
     output: str
     sites: str = ""
     variants: str = ""
+    demand: str = ""
+    capacity: str = ""
     guide: str = ""
     step_free: bool = false
     recovery: bool = false
@@ -38,6 +40,12 @@ fn atlas_options(words: Vec<str>) -> AtlasOptions fails { Invalid } {
         } else if flag == "--guide" && options.guide == "" {
             options.guide = option_path(words, i, flag)?
             i += 1
+        } else if flag == "--demand" && options.demand == "" {
+            options.demand = option_path(words, i, flag)?
+            i += 1
+        } else if flag == "--capacity" && options.capacity == "" {
+            options.capacity = option_path(words, i, flag)?
+            i += 1
         } else if flag == "--variants" && options.variants == "" {
             options.variants = option_path(words, i, flag)?
             i += 1
@@ -45,6 +53,8 @@ fn atlas_options(words: Vec<str>) -> AtlasOptions fails { Invalid } {
             fail Invalid { why: "unexpected or repeated atlas option '$flag'" }
         }
     }
+    if options.capacity != "" && options.demand == "" { fail Invalid { why: "--capacity requires --demand" } }
+    if options.demand != "" && options.variants == "" { fail Invalid { why: "--demand needs --variants with a dispatch policy" } }
     options
 }
 
@@ -105,6 +115,19 @@ fn atlas_variants(mut table: Table) -> Vec<Variant> fails { Invalid } {
     result
 }
 
+fn atlas_study(base: Feed, proposed: Feed, demand: Demand, capacities: Capacities, span: Span,
+    mut limits: IndexLimits) -> PolicyStudy fails { Invalid } {
+    for group in demand.groups {
+        if group.ready < span.lo || group.latest > span.hi {
+            fail Invalid { why: "demand group '${group.id}' extends outside the atlas window" }
+        }
+    }
+    let searches = demand.batches.len() * 2
+    if searches > limits.searches { fail Invalid { why: "too many passenger study searches, reduce demand groups" } }
+    limits.searches -= searches
+    policy_study(base, proposed, demand, capacities)?
+}
+
 fn build_atlas(base: Feed, options: AtlasOptions) -> Atlas needs { std.sys.Fs } fails { Invalid } {
     let sites = read_sites(base.places, options.sites)?
     let atlas = atlas_network(base, sites, options.span)
@@ -113,6 +136,12 @@ fn build_atlas(base: Feed, options: AtlasOptions) -> Atlas needs { std.sys.Fs } 
         let table = open_table(options.variants, read_text(options.variants)?, [])?
         variants = atlas_variants(mut table)?
     }
+    let capacities = read_capacities(base.catalog, options.capacity)?
+    let has_policy = false
+    for variant in variants {
+        if variant.files.dispatch != "" { has_policy = true; break }
+    }
+    if options.demand != "" && !has_policy { fail Invalid { why: "--demand needs a dispatch policy in the variants file" } }
     let limits = IndexLimits {}
     for variant in variants {
         let state = operating_state(base, variant.files)?
@@ -125,6 +154,12 @@ fn build_atlas(base: Feed, options: AtlasOptions) -> Atlas needs { std.sys.Fs } 
         if state.report is .Some(report) {
             layer.reference_layer = reference_layer(variants, variant.files)
             layer.operations = operating_changes(feed, report, options.span)?
+            if options.demand != "" {
+                let initial = state.unprojected ?? fail Invalid { why: "missing initial service for demand comparison" }
+                let demand = read_demand(feed.places, service_day(report.service_date)?, options.demand)?
+                let study = atlas_study(initial, feed, demand, capacities, options.span, mut limits)?
+                layer.study = .Some(move study)
+            }
         }
         if options.step_free {
             layer.step_free = .Some(indexed_panel(feed, sites, options.span, Rider { step_free: true }, options.recovery, mut limits)?)
@@ -146,6 +181,7 @@ fn atlas_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } 
     let searches: u64 = 0
     let count: u64 = 0
     for layer in atlas.layers {
+        if layer.study is .Some(study) { searches += study.baseline.totals.searches + study.proposed.totals.searches }
         searches += layer.standard.searches
         count += layer.standard.journeys.len()
         if layer.step_free is .Some(panel) {
