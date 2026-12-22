@@ -32,6 +32,7 @@ struct Trace {
     walk: u64 = 0
     prev: u64 = 0
     leg: Option<Leg> = .None
+    arrived_on: Option<u64> = .None
 }
 
 struct Journey {
@@ -59,25 +60,28 @@ fn align_end_walks(mut legs: Vec<Leg>) {
     }
 }
 
-fn annotate_changes(feed: Feed, query: Query, mut legs: Vec<Leg>) {
-    let previous: Option<u64> = .None
+fn annotate_changes(feed: Feed, query: Query, root: Trace, mut legs: Vec<Leg>) {
+    let previous = root.arrived_on.clone()
+    let stop = root.stop
+    let at = root.at
     let walk: u64 = 0
     for i in 0..legs.len() {
         let leg = legs[i]
         if leg.ride is .None { walk += leg.end - leg.start; continue }
-        if previous is .Some(j) {
-            let before = legs[j].ride ?? continue
-            let after = leg.ride ?? continue
-            let rules = feed.places.stops[legs[j].to].changes.get(leg.from) ?? TransferSet {}
-            let rule = select_transfer(rules, feed.catalog, before.run.trip, after.run.trip)
+        let after = leg.ride ?? continue
+        if previous is .Some(before) {
+            let rules = feed.places.stops[stop].changes.get(leg.from) ?? TransferSet {}
+            let rule = select_transfer(rules, feed.catalog, before, after.run.trip)
             let minimum = rider_minimum(query, transfer_minimum(walk, rule))
-            let interval = leg.start - legs[j].end
+            let interval = leg.start - at
             legs[i].connection_before = .Some(Connection {
                 interval_seconds: interval, walk_seconds: walk, minimum_seconds: minimum,
                 buffer_seconds: query.buffer, spare_seconds: interval - minimum - query.buffer,
             })
         }
-        previous = .Some(i)
+        previous = .Some(after.run.trip)
+        stop = leg.to
+        at = leg.end
         walk = 0
     }
 }
@@ -95,11 +99,15 @@ fn reconstruct(feed: Feed, state: Search, index: u64) -> Journey {
     if legs.len() == 0 {
         return Journey { from: finish.stop, to: finish.stop, start: finish.at, end: finish.at, rides: 0, walk: 0, legs: [] }
     }
-    align_end_walks(mut legs)
-    if finish.rides > 1 { annotate_changes(feed, state.query, mut legs) }
+    if step.arrived_on is .None { align_end_walks(mut legs) }
+    if finish.rides > 1 { annotate_changes(feed, state.query, step, mut legs) }
     let first = legs[0]
     let last = legs[legs.len() - 1]
-    Journey { from: first.from, to: last.to, start: first.start, end: last.end, rides: finish.rides, walk: finish.walk, legs: move legs }
+    let start = if step.arrived_on is .Some { step.at } else { first.start }
+    Journey {
+        from: first.from, to: last.to, start, end: last.end, rides: finish.rides - step.rides,
+        walk: finish.walk - step.walk, legs: move legs,
+    }
 }
 
 fn describe_leg(feed: Feed, leg: Leg) -> str {

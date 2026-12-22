@@ -133,6 +133,7 @@ fn finish_ride(mut state: Search, feed: Feed, series: Series, trip: Trip, seat: 
     }
     state.traces.push(Trace {
         stop: call.stop, at, rides: label.rides, walk: seat.walk, prev: seat.trace, leg: .Some(move leg),
+        arrived_on: .Some(series.trip),
     })
     spread(mut state, feed.places, trace, label.service)
 }
@@ -143,9 +144,8 @@ fn board_seat(mut state: Search, feed: Feed, series: Series, ready: Label, index
     let seat = Label { time: at, call: index, walk: ready.walk, rides: ready.rides, trace: ready.trace }
     let connection: Option<Crossing> = .None
     if ready.pending is .Some(link) {
-        let previous = state.traces[ready.trace].leg ?? return .None
-        let ride = previous.ride ?? return .None
-        let chosen = selected_link(feed, link, ready.platform, ride.run.trip, series.trip, query.reverse) ?? return .None
+        let prior = state.traces[ready.trace].arrived_on ?? return .None
+        let chosen = selected_link(feed, link, ready.platform, prior, series.trip, query.reverse) ?? return .None
         seat.walk += chosen.walk
         if seat.walk > query.max_walk { return .None }
         let change = chosen.change ?? return .None
@@ -192,6 +192,11 @@ fn search(feed: Feed, schedule: Timetable, origins: Vec<u64>) -> Search {
         state.traces.push(Trace { stop, at })
         spread(mut state, feed.places, index, 0)
     }
+    scan_rounds(mut state, feed, schedule)
+    state
+}
+
+fn scan_rounds(mut state: Search, feed: Feed, schedule: Timetable) {
     while state.next.len() > 0 {
         let frontier = state.next.clone()
         state.next = Map.new()
@@ -199,6 +204,28 @@ fn search(feed: Feed, schedule: Timetable, origins: Vec<u64>) -> Search {
             scan_trip(mut state, feed, schedule.series[index], frontier)
         }
     }
+}
+
+struct Handoff {
+    stop: u64
+    at: u64
+    trip: u64
+    rides: u64
+    walk: u64 = 0
+}
+
+fn resume_search(feed: Feed, schedule: Timetable, seed: Handoff) -> Search {
+    let state = Search { query: schedule.query }
+    let query = schedule.query
+    if query.reverse || seed.at < query.span.lo || seed.at > query.span.hi { return state }
+    if seed.walk > query.max_walk || seed.rides > query.max_rides || seed.rides == 0 { return state }
+    state.query.span.lo = seed.at
+    state.traces.push(Trace {
+        stop: seed.stop, at: seed.at, rides: seed.rides, walk: seed.walk, arrived_on: .Some(seed.trip),
+    })
+    let group = transfer_group(feed.places.stops[seed.stop].alighting, feed.catalog, seed.trip)
+    spread(mut state, feed.places, 0, group)
+    scan_rounds(mut state, feed, schedule)
     state
 }
 
