@@ -1,0 +1,71 @@
+namespace nightjar
+
+fn relief_feed() -> Feed fails { Invalid } {
+    let calls = "T,A,1,8:00:00,8:00:00,,\nT,B,2,8:10:00,8:10:00,,"
+    calls.push("\nU,C,1,8:12:00,8:12:00,,\nU,D,2,8:20:00,8:20:00,,")
+    calls.push("\nV,C,1,8:22:00,8:22:00,,\nV,D,2,8:30:00,8:30:00,,")
+    tiny_feed("T,R,D,1,\nU,B,D,1,\nV,B,D,1,", calls, "P,B,C,1,1,60", "B,C,2,90")?
+}
+
+test "testing the first second too late leaves the original journey untouched" {
+    let feed = relief_feed()?
+    let query = Query { span: morning()?, buffer: 15 }
+    let report = recover(feed, "A", "D", query, RecoveryOptions {})?
+    assert report.changes.len() == 1
+    let change = report.changes[0]
+    assert change.point.inbound == 0 && change.point.onward == 2
+    assert change.point.extra == 16 && change.point.spare == 15
+    assert change.point.seed.at == morning()?.lo + 616
+    assert change.point.seed.walk == 0 && change.point.seed.rides == 1
+    assert change.options[0].walk == 60 && change.options[0].rides == 1
+    assert change.options[0].end == morning()?.lo + 1800
+    assert report.original[0].end == morning()?.lo + 1200
+    let result = recovery_document(feed, "A", "D", query, report)
+    assert (result.changes[0].arrival_change_seconds ?? 0i64) == 600
+    assert !result.changes[0].connection_possible
+    assert result.changes[0].remaining[0].legs[1].wait_before_seconds == 644
+    assert show_recovery(feed, "A", "D", query, report).contains("arrival +600s")
+}
+
+test "an exact spare margin is feasible and a deadline extension opens rescue options" {
+    let feed = relief_feed()?
+    let query = Query { span: forward_span(morning()?.lo, 1200), reverse: true }
+    let options = RecoveryOptions { late: .Some(30) }
+    let exact = recover(feed, "A", "D", query, options)?
+    assert exact.changes[0].options[0].end == query.span.hi
+    assert recovery_document(feed, "A", "D", query, exact).changes[0].connection_possible
+    options.late = .Some(31)
+    let missed = recover(feed, "A", "D", query, options)?
+    assert missed.changes[0].options.len() == 0
+    options.overrun = 600
+    let later = recover(feed, "A", "D", query, options)?
+    assert later.changes[0].options[0].end == query.span.hi + 600
+    assert later.original[0].end == query.span.hi
+    assert later.cutoff == query.span.hi + 600
+}
+
+test "recovery distinguishes no initial journey, no transfer and no remaining service" {
+    let feed = relief_feed()?
+    let query = Query { span: morning()? }
+    let options = RecoveryOptions { late: .Some(3600) }
+    assert recover(feed, "D", "A", query, options)?.original.len() == 0
+    let direct = recover(feed, "A", "B", query, options)?
+    assert direct.original.len() == 1 && direct.changes.len() == 0
+    let missed = recover(feed, "A", "D", query, options)?
+    assert missed.changes.len() == 1 && missed.changes[0].options.len() == 0
+    assert recovery_document(feed, "A", "D", query, missed).changes[0].arrival_change_seconds is .None
+}
+
+test "recovery flags bound delay and restrict extensions to deadlines" {
+    let valid = parse_routing(["recover", "dir", "A", "D", "20261225", "08:40",
+        "--arrive-by", "--late", "0", "--overrun", "30", "--alternatives", "3", "--json"])?
+    assert valid.recovery.overrun == 1800 && (valid.recovery.late ?? 42) == 0
+    assert valid.query.alternatives == 3 && valid.query.json
+    for extra in [["--late"], ["--late", "86401"], ["--late", "2", "--late", "3"], ["--overrun", "1"],
+                  ["--geojson"], ["--arrive-by", "--overrun", "0"]] {
+        let words = ["recover", "dir", "A", "D", "20261225", "08:30"]
+        for flag in extra { words.push(flag.clone()) }
+        assert (try parse_routing(words)) is .Err
+    }
+    assert (try parse_query(["plan", "dir", "A", "D", "20261225", "08:30", "--late", "60"])) is .Err
+}

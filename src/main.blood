@@ -13,6 +13,7 @@ fn usage() -> str {
     help.push("\n  [--updates FILE] [--scenario FILE] [--json]")
     help.push("\nnightjar reach DIR STOP YYYYMMDD HH:MM[:SS] MINUTES [plan options except --hours and --alternatives]")
     help.push("\nnightjar coverage DIR STOP YYYYMMDD HH:MM[:SS] MINUTES [reach options including --updates or --scenario]")
+    help.push("\nnightjar recover DIR FROM TO YYYYMMDD HH:MM[:SS] [--late SECONDS] [--overrun MINUTES] [plan options except --geojson]")
     help.push("\nnightjar impact DIR FROM TO YYYYMMDD HH:MM[:SS] [--updates FILE|--scenario FILE] [plan options except --geojson]")
     help.push("\nnightjar board DIR STOP YYYYMMDD HH:MM[:SS] [LIMIT]")
     help.push("\n  [--step-free] [--bike] [--scheduled-only] [--json] [--updates FILE] [--scenario FILE]")
@@ -65,6 +66,7 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words[0] == "profile" && words.len() >= 7 { return profile_command(words)? }
     if words[0] == "reach" && words.len() >= 6 { return reach_command(words)? }
     if words[0] == "coverage" && words.len() >= 6 { return coverage_command(words)? }
+    if words[0] == "recover" && words.len() >= 6 { return recovery_command(words)? }
     if words[0] == "impact" && words.len() >= 6 { return impact_command(words)? }
     if words[0] == "fleet" && words.len() >= 3 { return fleet_command(words)? }
     if words[0] == "blocks" && words.len() >= 3 { return blocks_command(words)? }

@@ -51,6 +51,7 @@ struct ProfilePage {
 struct RoutingRequest {
     query: Query
     page: ProfilePage
+    recovery: RecoveryOptions = RecoveryOptions {}
 }
 
 fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
@@ -60,6 +61,7 @@ fn parse_query(words: Vec<str>) -> Query fails { Invalid } {
 fn parse_routing(words: Vec<str>) -> RoutingRequest fails { Invalid } {
     let profile = words[0] == "profile"
     let page = ProfilePage {}
+    let recovery = RecoveryOptions {}
     let reach = words[0] == "reach" || words[0] == "coverage"
     let at = if reach { instant(words[3], words[4])? } else { instant(words[4], words[5])? }
     let query = Query { span: Span { lo: at, hi: at } }
@@ -73,6 +75,13 @@ fn parse_routing(words: Vec<str>) -> RoutingRequest fails { Invalid } {
         if seen.contains(flag) { fail Invalid { why: "duplicate option $flag" } }
         seen.insert(flag.clone(), true)
         i += 1
+        if words[0] == "recover" && (flag == "--late" || flag == "--overrun") {
+            if i == words.len() { fail Invalid { why: "missing value for $flag" } }
+            if flag == "--late" { recovery.late = .Some(unsigned(words[i], DAY, flag)?) }
+            else { recovery.overrun = minute_budget(words[i])? }
+            i += 1
+            continue
+        }
         if profile {
             if flag == "--limit" || flag == "--offset" {
                 if i == words.len() { fail Invalid { why: "missing value for $flag" } }
@@ -91,7 +100,9 @@ fn parse_routing(words: Vec<str>) -> RoutingRequest fails { Invalid } {
         if flag == "--json" || flag == "--geojson" {
             if query.json || query.geojson { fail Invalid { why: "choose one of --json and --geojson" } }
             query.geojson = flag == "--geojson"
-            if query.geojson && words[0] == "impact" { fail Invalid { why: "impact does not take --geojson" } }
+            if query.geojson && (words[0] == "impact" || words[0] == "recover") {
+                fail Invalid { why: "${words[0]} does not take --geojson" }
+            }
             query.json = !query.geojson
             continue
         }
@@ -133,7 +144,9 @@ fn parse_routing(words: Vec<str>) -> RoutingRequest fails { Invalid } {
     }
     query.span = if query.reverse { backward_span(at, horizon) } else { forward_span(at, horizon) }
     if page.offset > query.span.hi - query.span.lo { fail Invalid { why: "--offset past end of window" } }
-    RoutingRequest { query, page }
+    if !query.reverse && recovery.overrun > 0 { fail Invalid { why: "--overrun requires --arrive-by" } }
+    if recovery.overrun > LAST_SECOND - query.span.hi { fail Invalid { why: "overrun extends past 99991231" } }
+    RoutingRequest { query, page, recovery }
 }
 
 fn preferred_time(reverse: bool, a: u64, b: u64) -> bool {
