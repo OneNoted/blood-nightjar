@@ -237,6 +237,7 @@ To reproduce a single static case, pass its seed to
 
 ## Releases
 
+- [0.6.0 · Block audits, empty movements and vehicle scheduling](docs/releases/v0.6.0.md)
 - [0.5.0 · Headways, departure profiles and connection margins](docs/releases/v0.5.0.md)
 - [0.4.0 · Reachability, network coverage and map layers](docs/releases/v0.4.0.md)
 - [0.3.0 · Service updates, closures and journey impact](docs/releases/v0.3.0.md)
