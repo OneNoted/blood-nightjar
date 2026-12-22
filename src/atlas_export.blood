@@ -115,11 +115,16 @@ fn build_atlas(base: Feed, options: AtlasOptions) -> Atlas needs { std.sys.Fs } 
     }
     let limits = IndexLimits {}
     for variant in variants {
-        let feed = apply_sources(base, variant.files)?
+        let state = operating_state(base, variant.files)?
+        let feed = state.feed
         let layer = AtlasLayer {
             name: variant.name.clone(), description: variant.description.clone(),
             dispatch: feed.dispatch.clone(), snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
             standard: indexed_panel(feed, sites, options.span, Rider {}, options.recovery, mut limits)?,
+        }
+        if state.report is .Some(report) {
+            layer.reference_layer = reference_layer(variants, variant.files)
+            layer.operations = operating_changes(feed, report, options.span)?
         }
         if options.step_free {
             layer.step_free = .Some(indexed_panel(feed, sites, options.span, Rider { step_free: true }, options.recovery, mut limits)?)

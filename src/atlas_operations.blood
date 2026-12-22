@@ -1,0 +1,73 @@
+namespace nightjar
+
+struct OperatingChange {
+    trip: u64
+    stop: u64
+    sequence: u64
+    before: i64
+    at: u64
+    hold_seconds: u64
+    vehicle_seconds: u64
+    held_for: Vec<u64> = []
+    predecessor: Option<u64> = .None
+}
+
+fn reference_layer(variants: Vec<Variant>, files: Sources) -> Option<u64> {
+    if files.dispatch == "" { return .None }
+    for i in 0..variants.len() {
+        let base = variants[i].files
+        if base.dispatch == "" && base.updates == files.updates && base.scenario == files.scenario {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+fn transfer_sources(catalog: Catalog, decisions: Vec<HoldDecision>) -> Map<str, Vec<u64>> fails { Invalid } {
+    let groups: Map<str, Vec<u64>> = Map.new()
+    for decision in decisions {
+        if decision.status != "held" { continue }
+        let link = decision.connection
+        let trip = catalog.trip_ids.get(link.from_trip_id) ?? fail Invalid { why: "unknown feeder ${link.from_trip_id}" }
+        let key = "${link.to_trip_id}/${link.to_sequence}"
+        let ids: Vec<u64> = groups.get(key) ?? []
+        if !ids.contains(trip) { ids.push(trip) }
+        groups.insert(move key, move ids)
+    }
+    groups
+}
+
+fn operating_changes(feed: Feed, report: DispatchReport, span: Span) -> Vec<OperatingChange> fails { Invalid } {
+    let day = service_day(report.service_date)?
+    let sources = transfer_sources(feed.catalog, report.decisions)?
+    let events: Vec<OperatingChange> = []
+    for shift in report.shifts {
+        let trip = feed.catalog.trip_ids.get(shift.trip_id) ?? fail Invalid { why: "unknown shifted trip ${shift.trip_id}" }
+        let index = fixed_revision(feed.snapshot, trip, day) ?? fail Invalid { why: "missing projection for ${shift.trip_id}" }
+        let calls = feed.snapshot.revisions[index].calls
+        let next: u64 = 0
+        for i in 0..calls.len() {
+            if i > 0 && next == shift.holds.len() { break }
+            let call = calls[i]
+            let vehicle = if i == 0 { shift.start_delay_seconds } else { 0u64 }
+            let hold: u64 = 0
+            if next < shift.holds.len() && call.sequence == shift.holds[next].sequence {
+                hold = shift.holds[next].extra_seconds
+                next += 1
+            }
+            if vehicle + hold == 0 { continue }
+            let time = day * DAY + call.departure
+            if time < span.lo || time > span.hi { continue }
+            let event = OperatingChange {
+                trip, stop: call.stop, sequence: call.sequence, at: time - span.lo,
+                before: time.to_i64() - span.lo.to_i64() - (vehicle + hold).to_i64(),
+                hold_seconds: hold, vehicle_seconds: vehicle,
+            }
+            if vehicle > 0 { event.predecessor = feed.catalog.trip_ids.get_view(shift.predecessor) }
+            if hold > 0 { event.held_for = sources.get("${shift.trip_id}/${call.sequence}") ?? [] }
+            events.push(move event)
+        }
+    }
+    events.sort_by_key(|event: OperatingChange| -> u64 { event.at })
+    events
+}

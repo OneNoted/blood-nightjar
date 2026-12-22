@@ -40,14 +40,14 @@ function clock(value, full = false) {
   return full || at % 60 ? short + ":" + two(at % 60) : short;
 }
 
-function elapsed(seconds) {
+function elapsed(seconds, compact = false) {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor(seconds / 60) % 60;
   const s = seconds % 60;
   const result = [];
-  if (h) result.push(h + " h");
-  if (m || !h && !s) result.push(m + " min");
-  if (s) result.push(s + " s");
+  if (h) result.push(h + (compact ? "h" : " h"));
+  if (m || !h && !s) result.push(m + (compact ? "m" : " min"));
+  if (s) result.push(s + (compact ? "s" : " s"));
   return result.join(" ");
 }
 
@@ -350,7 +350,8 @@ function compareOutcome(item, name, selected, value, baseline) {
   const outcome = element("span");
   outcome.append(element("strong", "", value == null ? "No trip" : clock(value)));
   if (baseline != null && value != null && value !== baseline) {
-    outcome.append(element("small", "", (value > baseline ? "+" : "−") + elapsed(Math.abs(value - baseline))));
+    const difference = elapsed(Math.abs(value - baseline), true);
+    outcome.append(element("small", "", (value > baseline ? "+" : "−") + difference));
   }
   item.setAttribute("aria-pressed", selected);
   item.replaceChildren(label, outcome);

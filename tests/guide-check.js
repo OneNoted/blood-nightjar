@@ -29,7 +29,7 @@
     expect(text("#summary").includes("08:00 – 08:58"), "default timetable");
     expect(text("#count") === "1 of 3" && get("#prev").disabled, "three options");
     expect(all(".trip-step").length === 5 && all(".station").length === 13, "journey steps and platforms");
-    expect(all("#cases strong").map(node => node.textContent).join("/") === "08:58/10:23/08:58/No trip", "arrival comparison");
+    expect(all("#cases strong").map(node => node.textContent).join("/") === "08:58/10:23/08:58/No trip/08:59:30", "arrival comparison");
     fits("timetable");
     click("#miss");
     expect(text("#compare-heading") === "Missed connections" && all("#backups button").length === 3, "recovery options");
@@ -70,6 +70,10 @@
     click("#cases button:nth-child(2)");
     expect(text("#summary").includes("10:23") && text("#case-detail").includes("cancelled"), "signal fault");
     fits("signal");
+    click("#cases button:nth-child(5)");
+    expect(text("#summary").includes("08:01 – 08:59:30"), "protected connection under the fault");
+    expect(text("#steps").includes("08:35:30") && text("#steps").includes("08:51:30"), "both revised departures");
+    fits("protected connection");
     click("#cases button:nth-child(4)");
     expect(text("#summary").includes("No trip") && get("#player").hidden, "storm");
     click("#summary button");

@@ -267,10 +267,14 @@ details[open] .down { transform: rotate(-90deg) }
 .compare-title h2 { font-size: 1.06rem }
 #compare-note { text-align: right; color: var(--muted); font-size: .86rem }
 .comparisons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px }
+@media (min-width: 601px) {
+  #cases:has(:nth-child(5):last-child) { grid-template-columns: repeat(5, minmax(0, 1fr)) }
+}
 .comparisons button {
   padding: 11px 14px;
   flex-direction: column;
   align-items: stretch;
+  justify-content: flex-start;
   gap: 5px;
   border-radius: 8px;
   border: 1px solid #c7d6de;
@@ -280,6 +284,7 @@ details[open] .down { transform: rotate(-90deg) }
 .comparisons button[aria-pressed=true] { background: #e4f6f2; border-color: var(--sea); box-shadow: inset 0 0 0 1px var(--sea); color: #005e66 }
 .comparisons button > span { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: .92rem; font-weight: 620 }
 .comparisons .icon { width: 17px; height: 17px }
+.comparisons span:has(strong) { flex-wrap: wrap; row-gap: 1px }
 .comparisons strong { font-size: 1.21rem; font-weight: 750; letter-spacing: -.02em }
 .comparisons small { font-size: .83rem; color: #a04312; font-weight: 670 }
 #miss, #original { color: var(--sea); border-radius: 6px; gap: 2px; padding: 3px 4px; font-size: .92rem }
@@ -349,6 +354,9 @@ footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); f
   .compare { padding-block: 13px }
   .comparisons { gap: 7px; grid-template-columns: repeat(2, 1fr) }
   .comparisons button { padding: 8px 11px; gap: 2px }
+  #cases button:last-child:nth-child(odd) { flex-direction: row; align-items: center; grid-column: 1 / -1; justify-content: space-between; gap: 10px }
+  #cases button:last-child:nth-child(odd) span:first-child { flex: none }
+  #cases button:last-child:nth-child(odd) span:last-child { justify-content: end; gap: 1px 9px }
   .comparisons button > span { font-size: .82rem }
   .comparisons strong { font-size: 1.06rem }
   #compare-note { font-size: .78rem }

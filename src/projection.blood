@@ -24,8 +24,11 @@ fn projection_index(mut snapshot: Snapshot, catalog: Catalog, trip: u64, day: u6
 }
 
 fn project_dispatch(source: Feed, options: VehicleOptions) -> Feed fails { Invalid } {
+    apply_projection(source, options.day, simulate_turns(source, options)?)?
+}
+
+fn apply_projection(source: Feed, day: u64, report: DispatchReport) -> Feed fails { Invalid } {
     if source.dispatch is .Some { .. } { fail Invalid { why: "dispatch policy already applied" } }
-    let report = simulate_turns(source, options)?
     let result = source.clone()
     result.dispatch = .Some(DispatchSummary {
         service_date: report.service_date.clone(), turnaround_seconds: report.turnaround_seconds,
@@ -34,7 +37,7 @@ fn project_dispatch(source: Feed, options: VehicleOptions) -> Feed fails { Inval
     })
     for shift in report.shifts {
         let trip = source.catalog.trip_ids.get(shift.trip_id) ?? fail Invalid { why: "unknown shifted trip ${shift.trip_id}" }
-        let index = projection_index(mut result.snapshot, source.catalog, trip, options.day)
+        let index = projection_index(mut result.snapshot, source.catalog, trip, day)
         let revision = result.snapshot.revisions[index].clone()
         revision.simulated = true
         let delay = shift.start_delay_seconds

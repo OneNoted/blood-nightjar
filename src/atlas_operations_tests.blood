@@ -1,0 +1,27 @@
+namespace nightjar
+
+test "atlas operating changes show only the decision at the affected call and preserve the boarding time" {
+    let source = meet_feed()?
+    let options = dispatch_table("20261225,120,")?
+    options.protect = test_protection(source, "U,2,T,3,120,1\nT,2,U,1,60,1")?
+    let report = simulate_turns(source, options)?
+    let projected = project_dispatch(source, options)?
+    let log = operating_changes(projected, report, morning()?)?
+    assert log.len() == 3 && log[0].trip == 2 && log[1].trip == 1 && log[2].trip == 0
+    assert log[0].hold_seconds == 60 && log[0].vehicle_seconds == 0 && log[0].held_for == [1]
+    assert log[0].at == 420 && log[0].sequence == 1 && log[0].predecessor is .None
+    assert log[1].at == 900 && log[1].stop == 3 && log[1].sequence == 3 && log[1].held_for == [2]
+    assert log[2].vehicle_seconds == 60 && log[2].hold_seconds == 0 && (log[2].predecessor ?? 42) == 2
+    let window = forward_span(instant("20261225", "08:14:30")?, 60)
+    let subset = operating_changes(projected, report, window)?
+    assert subset.len() == 1 && subset[0].at == 30 && subset[0].before == -90
+}
+
+test "an atlas pairs a policy only with the same base snapshot and closures" {
+    let table = open_table("variants", "name,updates,scenario,dispatch\nHold,X,,P\nOther,Y,,\nNone,X,,\nStorm,X,S,P\nTurn,,,P", [])?
+    let layers = atlas_variants(mut table)?
+    assert (reference_layer(layers, layers[1].files) ?? 99) == 3
+    assert reference_layer(layers, layers[2].files) is .None
+    assert reference_layer(layers, layers[4].files) is .None
+    assert (reference_layer(layers, layers[5].files) ?? 99) == 0
+}

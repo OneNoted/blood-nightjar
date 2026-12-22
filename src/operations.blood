@@ -18,7 +18,16 @@ fn operating_feed(root: str, files: Sources) -> Feed needs { std.sys.Fs } fails 
     apply_sources(read_feed(root)?, files)?
 }
 
+struct OperatingState {
+    feed: Feed
+    report: Option<DispatchReport> = .None
+}
+
 fn apply_sources(base: Feed, files: Sources) -> Feed needs { std.sys.Fs } fails { Invalid } {
+    operating_state(base, files)?.feed
+}
+
+fn operating_state(base: Feed, files: Sources) -> OperatingState needs { std.sys.Fs } fails { Invalid } {
     let feed = base.clone()
     if files.updates != "" {
         let snapshot = read_snapshot(feed, files.updates)?
@@ -30,9 +39,11 @@ fn apply_sources(base: Feed, files: Sources) -> Feed needs { std.sys.Fs } fails 
     }
     if files.dispatch != "" {
         let options = read_policy(feed, files.dispatch)?
-        return project_dispatch(feed, options)?
+        let report = simulate_turns(feed, options)?
+        feed = apply_projection(feed, options.day, report)?
+        return OperatingState { feed: move feed, report: .Some(move report) }
     }
-    feed
+    OperatingState { feed: move feed }
 }
 
 fn snapshot_heading(feed: Feed) -> str {

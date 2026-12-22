@@ -165,8 +165,16 @@ def bracken(binary, folder):
     base = datetime.fromisoformat(data["start"])
     indices = {stop["stop_id"]: i for i, stop in enumerate(data["stops"])}
     changes = [[], ["--updates", "examples/updates/channel.json"], ["--scenario", "examples/updates/lift.csv"],
-               ["--scenario", "examples/updates/storm.csv"]]
+               ["--scenario", "examples/updates/storm.csv"],
+               ["--updates", "examples/updates/channel.json", "--dispatch", "examples/operations/protect.csv"]]
     assert len(data["layers"]) == len(changes)
+    held = data["layers"][-1]
+    assert held["reference_layer"] == 1 and held["dispatch"]["total_hold_seconds"] == 240
+    assert [data["trips"][item["trip"]]["id"] for item in held["operations"]] == ["F0833", "R0835", "L0850", "F0852"]
+    for change in held["operations"]:
+        assert change["at"] == change["before"] + change["hold_seconds"] + change["vehicle_seconds"]
+        assert any(row["ride"]["trip"] == change["trip"] and row["at"] == change["at"]
+                   and row["stop"] == change["stop"] for row in held["standard"]["board"])
     trials = 0
     for layer, flags in zip(data["layers"], changes):
         for mode, rider in [("standard", []), ("step_free", ["--step-free"])]:
@@ -202,7 +210,7 @@ def main():
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
         checks, journeys = bracken(binary, Path(tmp))
-        print(f"{journeys} journey chains, {checks} live CLI comparisons and onward calls from 32 boards passed")
+        print(f"{journeys} journey chains, {checks} live CLI comparisons and onward calls from 40 boards passed")
         queries = sum(random_network(binary, Path(tmp), args.seed + i) for i in range(args.cases))
         print(f"{queries} atlas queries matched time-expanded results on {args.cases} mixed networks")
 
