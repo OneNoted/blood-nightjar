@@ -126,6 +126,21 @@ def main():
     assert not json.loads(run("blocks", "20261221", "--issues-only", *flags))["issues"]
     assert not json.loads(run("plan", "RID", "PARK", "20261221", "09:00", "--step-free", "--buffer", 1,
                               "--hours", 1, "--arrive-by", *flags))["journeys"]
+    groups = "examples/operations/demand.csv"
+    capacity = "examples/operations/capacity.csv"
+    case = ("study", protective, groups, "--updates", changes, "--capacity", capacity, "--json")
+    study = json.loads(run(*case))
+    assert study["change"] == {
+        "earlier": 17, "later": 111, "same": 14, "unavailable": 0, "gained": 8, "lost": 6,
+        "saved_seconds": 64020, "added_seconds": 13980, "net_saved_seconds": 50040, "comparable": 142}
+    assert [study[side]["totals"]["served"] for side in ["baseline", "proposed"]] == [148, 150]
+    assert [study[side]["loads"]["overloaded_runs"] for side in ["baseline", "proposed"]] == [0, 2]
+    assert study["proposed"]["loads"]["excess_passenger_seconds"] == 7320
+    reference = json.loads(run(*case, "--against", policy))
+    assert reference["baseline"]["dispatch"]["shifted_runs"] == 1
+    assert reference["proposed"] == study["proposed"]
+    rejected("missing file", "demand", fixture, "20261221", groups, "--capacity")
+    rejected("policy is for service", "demand", fixture, "20261225", groups, "--dispatch", policy)
     lift = "examples/updates/lift.csv"
     disabled = json.loads(run("dispatch", protective, "--updates", changes, "--scenario", lift, "--json"))
     assert disabled["held_departures"] == 0 and disabled["decisions"][0]["status"] == "no_path"
