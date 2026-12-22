@@ -13,8 +13,10 @@ struct Stop {
     platforms: Vec<u64> = []
     outgoing: Vec<u64> = []
     incoming: Vec<u64> = []
-    changes: Map<u64, Transfer> = Map.new()
-    reverse_changes: Map<u64, Transfer> = Map.new()
+    changes: Map<u64, TransferSet> = Map.new()
+    reverse_changes: Map<u64, TransferSet> = Map.new()
+    alighting: ScopeIndex = ScopeIndex {}
+    boarding: ScopeIndex = ScopeIndex {}
 }
 
 struct Places {

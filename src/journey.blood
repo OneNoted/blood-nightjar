@@ -59,14 +59,17 @@ fn align_end_walks(mut legs: Vec<Leg>) {
     }
 }
 
-fn annotate_changes(places: Places, query: Query, mut legs: Vec<Leg>) {
+fn annotate_changes(feed: Feed, query: Query, mut legs: Vec<Leg>) {
     let previous: Option<u64> = .None
     let walk: u64 = 0
     for i in 0..legs.len() {
         let leg = legs[i]
         if leg.ride is .None { walk += leg.end - leg.start; continue }
         if previous is .Some(j) {
-            let rule = places.stops[legs[j].to].changes.get(leg.from) ?? Transfer {}
+            let before = legs[j].ride ?? continue
+            let after = leg.ride ?? continue
+            let rules = feed.places.stops[legs[j].to].changes.get(leg.from) ?? TransferSet {}
+            let rule = select_transfer(rules, feed.catalog, before.run.trip, after.run.trip)
             let minimum = rider_minimum(query, transfer_minimum(walk, rule))
             let interval = leg.start - legs[j].end
             legs[i].connection_before = .Some(Connection {
@@ -79,7 +82,7 @@ fn annotate_changes(places: Places, query: Query, mut legs: Vec<Leg>) {
     }
 }
 
-fn reconstruct(places: Places, state: Search, index: u64) -> Journey {
+fn reconstruct(feed: Feed, state: Search, index: u64) -> Journey {
     let traces = state.traces
     let finish = traces[index]
     let legs: Vec<Leg> = []
@@ -93,7 +96,7 @@ fn reconstruct(places: Places, state: Search, index: u64) -> Journey {
         return Journey { from: finish.stop, to: finish.stop, start: finish.at, end: finish.at, rides: 0, walk: 0, legs: [] }
     }
     align_end_walks(mut legs)
-    if finish.rides > 1 { annotate_changes(places, state.query, mut legs) }
+    if finish.rides > 1 { annotate_changes(feed, state.query, mut legs) }
     let first = legs[0]
     let last = legs[legs.len() - 1]
     Journey { from: first.from, to: last.to, start: first.start, end: last.end, rides: finish.rides, walk: finish.walk, legs: move legs }

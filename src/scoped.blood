@@ -1,0 +1,104 @@
+namespace nightjar
+
+struct Selector {
+    trip: u64 = 0
+    route: u64 = 0
+}
+
+struct ScopeIndex {
+    active: bool = false
+    trips: Map<u64, bool> = Map.new()
+    routes: Map<u64, bool> = Map.new()
+}
+
+fn record_scope(mut index: ScopeIndex, scope: Selector) {
+    index.active = true
+    if scope.trip != 0 { index.trips.insert(scope.trip - 1, true) }
+    else if scope.route != 0 { index.routes.insert(scope.route - 1, true) }
+}
+
+fn transfer_group(index: ScopeIndex, catalog: Catalog, trip: u64) -> u64 {
+    if !index.active { return 0 }
+    if index.trips.contains(trip) { return 2 + catalog.routes.len() + trip }
+    let route = catalog.trips[trip].route
+    if index.routes.contains(route) { return 2 + route }
+    1
+}
+
+struct Exception {
+    before: Selector
+    after: Selector
+    rule: Transfer
+}
+
+struct TransferSet {
+    standard: Transfer = Transfer {}
+    exceptions: Vec<Exception> = []
+}
+
+fn selector(row: Row, catalog: Catalog, side: str) -> Selector fails { Invalid } {
+    let line = "${side}_route_id"
+    let service = "${side}_trip_id"
+    let value = Selector {}
+    if cell(row, line) != "" { value.route = reference(row, line, catalog.route_ids)? + 1 }
+    if cell(row, service) != "" {
+        let id = reference(row, service, catalog.trip_ids)?
+        let route = catalog.trips[id].route + 1
+        if value.route != 0 && value.route != route {
+            fail Invalid { why: "${row.source}: $service is not on $line" }
+        }
+        value.trip = id + 1
+        value.route = route
+    }
+    value
+}
+
+fn specificity(scope: Selector) -> u64 {
+    if scope.trip != 0 { return 3 }
+    if scope.route != 0 { return 1 }
+    0
+}
+
+fn overlap(a: Selector, b: Selector) -> bool {
+    if a.trip != 0 && b.trip != 0 { return a.trip == b.trip }
+    a.route == 0 || b.route == 0 || a.route == b.route
+}
+
+fn applies(scope: Selector, catalog: Catalog, trip: u64) -> bool {
+    if scope.trip != 0 { return scope.trip == trip + 1 }
+    scope.route == 0 || scope.route == catalog.trips[trip].route + 1
+}
+
+fn select_transfer(rules: TransferSet, catalog: Catalog, before: u64, after: u64) -> Transfer {
+    let best = rules.standard.clone()
+    for entry in rules.exceptions {
+        if entry.rule.rank <= best.rank { continue }
+        if applies(entry.before, catalog, before) && applies(entry.after, catalog, after) {
+            best = entry.rule.clone()
+        }
+    }
+    best
+}
+
+fn add_exception(mut rules: TransferSet, entry: Exception, source: str) fails { Invalid } {
+    for old in rules.exceptions {
+        if old.rule.rank == entry.rule.rank && overlap(old.before, entry.before) && overlap(old.after, entry.after) {
+            fail Invalid { why: "$source: overlapping transfer selectors of equal priority" }
+        }
+    }
+    rules.exceptions.push(entry.clone())
+}
+
+fn selected_link(feed: Feed, link: Crossing, source: u64, previous: u64, next: u64, reverse: bool) -> Option<Crossing> {
+    let from = if reverse { link.stop } else { source }
+    let to = if reverse { source } else { link.stop }
+    let rules = feed.places.stops[from].changes.get(to) ?? return .None
+    let before = if reverse { next } else { previous }
+    let after = if reverse { previous } else { next }
+    let rule = select_transfer(rules, feed.catalog, before, after)
+    if rule.kind == 3 || (link.transfer_only && rule.kind != 2) { return .None }
+    let result = link.clone()
+    if result.transfer_only { result.walk = rule.seconds }
+    result.change = .Some(transfer_minimum(result.walk, rule))
+    .Some(move result)
+}

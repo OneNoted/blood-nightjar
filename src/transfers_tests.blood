@@ -3,7 +3,7 @@ namespace nightjar
 fn test_transfers(rows: str) -> Places fails { Invalid } {
     let places = test_paths("link,A,C,1,1,60")?
     let table = open_table("transfers.txt", "from_stop_id,to_stop_id,transfer_type,min_transfer_time,from_route_id\n$rows", [])?
-    parse_transfers(mut places, mut table)?
+    parse_transfers(mut places, mut table, Catalog { calendar: Calendar {} })?
     places
 }
 
@@ -27,7 +27,7 @@ test "bans prevent reboarding without blocking public footpaths" {
 test "a transfer with no pathway does not imply a public or step-free walk" {
     let places = test_paths("")?
     let table = open_table("transfers", "from_stop_id,to_stop_id,transfer_type,min_transfer_time\nA,C,2,45", [])?
-    parse_transfers(mut places, mut table)?
+    parse_transfers(mut places, mut table, Catalog { calendar: Calendar {} })?
     assert show_changes(places, "A", false)?.contains("A -> C  45s minimum  transfer only")
     assert !show_changes(places, "A", true)?.contains("A -> C")
     assert show_walk(places, "A", "C", false)?.starts_with("No walking path")

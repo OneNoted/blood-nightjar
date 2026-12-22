@@ -32,7 +32,7 @@ fn best_arrival(feed: Feed, schedule: Timetable, origins: Vec<u64>, goals: Vec<u
 fn latest_choice(feed: Feed, schedule: Timetable, origins: Vec<u64>, goals: Vec<u64>) -> Journey fails { Invalid } {
     let state = search(feed, schedule, goals)
     let label = ranked(state, origins).first() ?? fail Invalid { why: "could not reconstruct a profile departure" }
-    reconstruct(feed.places, state, label.trace)
+    reconstruct(feed, state, label.trace)
 }
 
 fn departure_profile(feed: Feed, from: str, to: str, query: Query, page: ProfilePage) -> Profile fails { Invalid } {

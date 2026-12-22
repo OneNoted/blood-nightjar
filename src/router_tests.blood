@@ -5,8 +5,8 @@ fn tiny_feed(trips: str, calls: str, paths: str, transfers: str) -> Feed fails {
     let walk = open_table("pathways.txt", "pathway_id,from_stop_id,to_stop_id,pathway_mode,is_bidirectional,traversal_time\n$paths", [])?
     let rules = open_table("transfers.txt", "from_stop_id,to_stop_id,transfer_type,min_transfer_time\n$transfers", [])?
     parse_pathways(mut places, mut walk)?
-    parse_transfers(mut places, mut rules)?
     let catalog = test_catalog("R,2,R,\nB,3,B,", trips)?
+    parse_transfers(mut places, mut rules, catalog)?
     let times = open_table("stop_times.txt", "trip_id,stop_id,stop_sequence,arrival_time,departure_time,pickup_type,drop_off_type\n$calls", [])?
     parse_calls(mut catalog, places, mut times)?
     Feed { catalog: move catalog, places: move places }

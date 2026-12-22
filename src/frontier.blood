@@ -6,9 +6,13 @@ struct Label {
     walk: u64
     trace: u64
     call: u64 = 0
+    service: u64 = 0
+    platform: u64 = 0
+    pending: Option<Crossing> = .None
 }
 
 fn dominates(reverse: bool, a: Label, b: Label) -> bool {
+    if a.service != b.service || a.platform != b.platform { return false }
     !preferred_time(reverse, b.time, a.time) && a.rides <= b.rides && a.walk <= b.walk
 }
 

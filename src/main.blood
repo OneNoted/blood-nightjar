@@ -90,7 +90,7 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     }
     if words[0] == "trip" && words.len() == 3 { return show_trip(read_feed(words[1])?, words[2])? }
     if words[0] == "changes" && (words.len() == 3 || (words.len() == 4 && words[3] == "--step-free")) {
-        return show_changes(read_interchanges(words[1])?, words[2], words.len() == 4)?
+        return interchange_list(words[1], words[2], words.len() == 4)?
     }
     if words[0] == "walk" && (words.len() == 4 || (words.len() == 5 && words[4] == "--step-free")) {
         return show_walk(read_paths(words[1])?, words[2], words[3], words.len() == 5)?

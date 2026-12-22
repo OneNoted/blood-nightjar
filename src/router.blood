@@ -66,14 +66,27 @@ fn extend_walk(mut state: Search, index: u64, link: Crossing, at: u64) -> u64 {
     state.traces.len() - 1
 }
 
-fn spread(mut state: Search, places: Places, source: u64) {
+fn enqueue(mut state: Search, stop: u64, label: Label) {
+    if improve(mut state.ready, stop, label, state.query.reverse) {
+        let _ = improve(mut state.next, stop, label, state.query.reverse)
+    }
+}
+
+fn spread(mut state: Search, places: Places, source: u64, service: u64) {
     let base = state.traces[source]
     if !state.links.contains(base.stop) {
         state.links.insert(base.stop, crossings(places, base.stop, state.query.reverse, state.query.rider.step_free))
     }
     let links = state.links.get(base.stop) ?? return
     for link in links {
-        if link.transfer_only && base.rides == 0 { continue }
+        let deferred = base.rides > 0 && link.scoped
+        if deferred && base.rides < state.query.max_rides {
+            enqueue(mut state, link.stop, Label {
+                time: base.at, rides: base.rides, walk: base.walk, trace: source,
+                service, platform: base.stop, pending: .Some(link.clone()),
+            })
+        }
+        if link.transfer_only && (base.rides == 0 || deferred) { continue }
         let walk = base.walk + link.walk
         if walk > state.query.max_walk { continue }
         let at = advance(state.query, base.at, link.walk) ?? continue
@@ -82,16 +95,14 @@ fn spread(mut state: Search, places: Places, source: u64) {
         if !link.transfer_only && (!state.query.require_ride || base.rides > 0) {
             let _ = improve(mut state.arrivals, link.stop, label, state.query.reverse)
         }
-        if places.stops[link.stop].kind != 0 || base.rides >= state.query.max_rides { continue }
+        if deferred || places.stops[link.stop].kind != 0 || base.rides >= state.query.max_rides { continue }
         let delay = link.walk
         if base.rides > 0 {
             let change = link.change ?? continue
             delay = rider_minimum(state.query, change) + state.query.buffer
         }
         label.time = advance(state.query, base.at, delay) ?? continue
-        if improve(mut state.ready, link.stop, label, state.query.reverse) {
-            let _ = improve(mut state.next, link.stop, label, state.query.reverse)
-        }
+        enqueue(mut state, link.stop, label)
     }
 }
 
@@ -109,6 +120,9 @@ fn finish_ride(mut state: Search, feed: Feed, series: Series, trip: Trip, seat: 
     let at = if reverse { departure } else { arrival }
     let trace = state.traces.len()
     let label = Label { time: at, rides: seat.rides + 1, walk: seat.walk, trace }
+    let stop = feed.places.stops[call.stop]
+    if reverse { label.service = transfer_group(stop.boarding, feed.catalog, series.trip) }
+    else { label.service = transfer_group(stop.alighting, feed.catalog, series.trip) }
     if !improve(mut state.alighted, call.stop, label, reverse) { return }
     let ride = Ride {
         run: identify_run(feed, series, seat.time), board, alight,
@@ -120,7 +134,32 @@ fn finish_ride(mut state: Search, feed: Feed, series: Series, trip: Trip, seat: 
     state.traces.push(Trace {
         stop: call.stop, at, rides: label.rides, walk: seat.walk, prev: seat.trace, leg: .Some(move leg),
     })
-    spread(mut state, feed.places, trace)
+    spread(mut state, feed.places, trace, label.service)
+}
+
+fn board_seat(mut state: Search, feed: Feed, series: Series, ready: Label, index: u64, offset: u64) -> Option<Label> {
+    let query = state.query
+    let at = ready.time
+    let seat = Label { time: at, call: index, walk: ready.walk, rides: ready.rides, trace: ready.trace }
+    let connection: Option<Crossing> = .None
+    if ready.pending is .Some(link) {
+        let previous = state.traces[ready.trace].leg ?? return .None
+        let ride = previous.ride ?? return .None
+        let chosen = selected_link(feed, link, ready.platform, ride.run.trip, series.trip, query.reverse) ?? return .None
+        seat.walk += chosen.walk
+        if seat.walk > query.max_walk { return .None }
+        let change = chosen.change ?? return .None
+        at = advance(query, at, rider_minimum(query, change) + query.buffer) ?? return .None
+        connection = .Some(move chosen)
+    }
+    let run = if query.reverse { last_run(series, offset, at) } else { first_run(series, offset, at) }
+    seat.time = run ?? return .None
+    if seat.time + offset > query.span.hi || seat.time + offset < query.span.lo { return .None }
+    if connection is .Some(link) {
+        let end = advance(query, ready.time, link.walk) ?? return .None
+        seat.trace = extend_walk(mut state, ready.trace, link, end)
+    }
+    .Some(move seat)
 }
 
 fn scan_trip(mut state: Search, feed: Feed, series: Series, frontier: Map<u64, Vec<Label>>) {
@@ -139,10 +178,7 @@ fn scan_trip(mut state: Search, feed: Feed, series: Series, frontier: Map<u64, V
         let time = if reverse { call.arrival } else { call.departure }
         let offset = time - trip.calls[0].departure
         for ready in waiting {
-            let run = if reverse { last_run(series, offset, ready.time) } else { first_run(series, offset, ready.time) }
-            let start = run ?? continue
-            if start + offset > state.query.span.hi || start + offset < state.query.span.lo { continue }
-            let seat = Label { time: start, call: i, walk: ready.walk, rides: ready.rides, trace: ready.trace }
+            let seat = board_seat(mut state, feed, series, ready, i, offset) ?? continue
             let _ = retain_label(mut seats, seat, reverse)
         }
     }
@@ -154,7 +190,7 @@ fn search(feed: Feed, schedule: Timetable, origins: Vec<u64>) -> Search {
     for stop in origins {
         let index = state.traces.len()
         state.traces.push(Trace { stop, at })
-        spread(mut state, feed.places, index)
+        spread(mut state, feed.places, index, 0)
     }
     while state.next.len() > 0 {
         let frontier = state.next.clone()
@@ -175,7 +211,7 @@ fn journeys(feed: Feed, from: str, to: str, query: Query) -> Vec<Journey> fails 
     let state = search(feed, schedule, roots)
     let result: Vec<Journey> = []
     for label in ranked(state, goals) {
-        result.push(reconstruct(feed.places, state, label.trace))
+        result.push(reconstruct(feed, state, label.trace))
         if result.len() >= query.alternatives { break }
     }
     result
