@@ -68,10 +68,10 @@ class Graph:
             {(b, a, y, x): minimum for (a, b, x, y), minimum in self.exceptions.items()},
         )
 
-    def outcomes(self, src, dst, start, require_ride=False):
+    def outcomes(self, src, dst, start, require_ride=False, *, prior_trip="", spent_rides=0, spent_walk=0):
         walk = self.distances()
         candidates = set()
-        heap = [(0, 0, Event(src, start), "")]
+        heap = [(spent_rides, spent_walk, Event(src, start), prior_trip)]
         least_walked = {}
         while heap:
             rides, walked, event, prior = heapq.heappop(heap)
