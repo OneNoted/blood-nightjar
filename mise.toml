@@ -24,6 +24,7 @@ run = [
   "python3 tests/fleet.py",
   "python3 tests/dispatch.py",
   "python3 tests/demand.py",
+  "python3 tests/stress.py",
   "python3 tests/atlas.py",
   "python3 tests/recovery.py",
   "python3 tests/oracle.py",
