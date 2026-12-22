@@ -139,7 +139,8 @@ in `shifts` or use `total_hold_seconds` to count each wait once.
 Each shift has a `start_delay_seconds` due to vehicle availability,
 a list of held departures and the final `delay_seconds` at release.
 The sum of release delays includes downstream effects. It is not a
-passenger-weighted cost.
+passenger-weighted cost. To measure changes in passenger travel time
+and compare deadlines, use a [policy study](demand.md#compare-two-policies).
 
 The model assumes no running time recovery, capacity limits, reserve
 vehicles, crew constraints or platform conflicts. It does not infer a

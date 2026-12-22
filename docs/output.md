@@ -20,6 +20,11 @@ distinguishes a simulated revision from an ordinary prediction. The
 entity ID stays intact for revised snapshot entries. For a newly
 projected run it takes the form `dispatch/YYYYMMDD/TRIP_ID`.
 
+The [passenger reports](demand.md) use the same local time convention.
+A demand report includes one optional journey per group and an
+optional list of used runs with call loads. A policy study includes
+both sets of arrivals and passenger counts by outcome.
+
 ## Plans
 
 The top level gives the requested `from` and `to` IDs, the `arrive_by`

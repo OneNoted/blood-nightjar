@@ -39,6 +39,15 @@ The timetable is fictional. Everything runs in the file.
    departure to open its board with the revised call expanded.
    Open the file with `#layer=4&inspect=1` to go straight to this
    comparison.
+9. Open **Passengers** to filter the study by outcome or requirement
+   for step-free travel. Expand a group to see its deadline. Select
+   a feasible arrival to restore its origin, destination, ready time,
+   access and scenario in the planner. The planner uses the rest of
+   the morning window, so other alternatives can miss that deadline.
+10. In **Capacity**, choose either case and select a peak to open that
+    board. The dark tick marks the planning limit. Red indicates
+    excess demand. The passenger and load views also have direct
+    links at `#layer=4&inspect=2` and `#layer=4&inspect=3`.
 
 Only journeys entirely inside the window appear. A departure board may
 include a vehicle whose last stop falls outside it. A scenario applies
@@ -107,6 +116,16 @@ separate accessible index to every layer.
 search across destinations with the same inbound trip, platform,
 available time and spent rides and walking. These searches and
 their results count against the same export limits.
+
+Use `--demand FILE` with at least one dispatch variant for a
+[passenger study](demand.md). Add `--capacity FILE` for peak loads.
+Each study compares that policy against its own snapshot and closures
+before dispatch. Include this matching baseline as a separate layer
+to enable the comparison controls in the guide. All requests must
+fit inside the atlas window. Each batch adds two searches for every
+policy layer. The exported file includes group labels, endpoints,
+access requirements and times even for groups outside the selected
+sites. Use only inputs suitable for sharing.
 
 ## Why the index works
 
@@ -189,6 +208,11 @@ added at this particular call. A `predecessor` trip required the
 incoming vehicle. The trip indices in `held_for` identify passengers'
 inbound services. A later call carrying only inherited delay has no
 separate entry. The dispatch summary covers the whole service date.
+
+When present, the layer's `study` uses the full
+[study document](demand.md#compare-two-policies) with local ISO
+arrival times and service-clock departures. These times differ
+from the relative seconds in `operations`.
 
 ## HTML templates
 
