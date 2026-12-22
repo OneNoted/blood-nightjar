@@ -1,0 +1,101 @@
+namespace nightjar
+
+fn indexed_options(index: JourneyIndex, from: u64, to: u64, query: Query) -> Vec<Label> {
+    let labels: Vec<Label> = []
+    for journey in index.journeys {
+        if journey.from != from || journey.to != to || journey.start < query.span.lo || journey.end > query.span.hi { continue }
+        let time = if query.reverse { journey.start } else { journey.end }
+        let label = Label { time, rides: journey.rides, walk: journey.walk, trace: 0 }
+        let _ = retain_label(mut labels, label, query.reverse)
+    }
+    for walk in index.walks {
+        if walk.from != from || walk.to != to || walk.seconds > query.span.hi - query.span.lo { continue }
+        let time = if query.reverse { query.span.hi - walk.seconds } else { query.span.lo + walk.seconds }
+        let _ = retain_label(mut labels, Label { time, rides: 0, walk: walk.seconds, trace: 0 }, query.reverse)
+    }
+    labels
+}
+
+fn verify_index(feed: Feed, index: JourneyIndex, from: u64, to: u64, query: Query) fails { Invalid } {
+    let choices = indexed_options(index, from, to, query)
+    let expected = journeys(feed, feed.places.stops[from].id, feed.places.stops[to].id, query)?
+    assert choices.len() == expected.len()
+    for journey in expected {
+        let time = if query.reverse { journey.start } else { journey.end }
+        let found = false
+        for label in choices {
+            if time == label.time && journey.rides == label.rides && journey.walk == label.walk { found = true }
+        }
+        assert found
+    }
+}
+
+test "all-pairs profiles retain time and walking trade-offs for either travel direction" {
+    let feed = interchange_feed("B,C,2,120")?
+    let span = morning()?
+    let index = build_index(feed, [0, 1, 2, 3, 6], span, Rider {}, IndexLimits {})?
+    assert index.walks.len() == 4
+    for reverse in [false, true] {
+        for seconds in [0u64, 1u64, 120u64, 121u64, 540u64, 660u64, 720u64, 1139u64, 1140u64, 3600u64] {
+            let query = Query { span, reverse, alternatives: 50 }
+            if reverse { query.span.hi = span.lo + seconds }
+            else { query.span.lo = span.lo + seconds }
+            verify_index(feed, index, 0, 3, query)?
+            verify_index(feed, index, 6, 3, query)?
+            verify_index(feed, index, 1, 2, query)?
+        }
+    }
+}
+
+test "a sweep shifts first boarding times by access walks from unserved entrances" {
+    let feed = interchange_feed("B,C,2,120")?
+    let index = build_index(feed, [6, 3], morning()?, Rider {}, IndexLimits {})?
+    assert index.journeys.len() == 1 && index.walks.len() == 0
+    assert index.journeys[0].start == morning()?.lo + 615
+    assert index.journeys[0].walk == 105 && index.journeys[0].rides == 1
+    assert index.board.len() == 0
+}
+
+test "a profile sweep keeps each frequency trade-off and enforces work budgets" {
+    let feed = frequency_feed("T,08:00:00,09:00:00,600,1")?
+    let index = build_index(feed, [0, 2], morning()?, Rider {}, IndexLimits {})?
+    assert index.board.len() == 6 && index.searches == 6
+    assert index.journeys.len() == 5
+    for limits in [IndexLimits { searches: 5 }, IndexLimits { departures: 3 }, IndexLimits { journeys: 4 }] {
+        assert (try build_index(feed, [0, 2], morning()?, Rider {}, limits)) is .Err
+    }
+}
+
+test "indexing handles scoped changes and continuous walks at closed and accessible stops" {
+    let feed = scoped_feed("P,B,C,1,1,60", "S,S,3,,,,,\nB,C,2,90,,,GOOD,FIRST")?
+    let query = Query { span: morning()?, alternatives: 50, rider: Rider { step_free: true } }
+    let index = build_index(feed, [0, 1, 2, 3], query.span, query.rider, IndexLimits {})?
+    verify_index(feed, index, 0, 3, query)?
+    let closed = close_for_test(feed, "pathway,P,Works")?
+    let disabled = build_index(closed, [0, 1, 2, 3], query.span, query.rider, IndexLimits {})?
+    verify_index(closed, disabled, 0, 3, query)?
+    assert disabled.walks.len() == 0
+}
+
+test "the sweep discards an overtaken trip even when the discarded run is still on the board" {
+    let calls = "SLOW,A,1,8:00:00,8:00:00,,\nSLOW,D,2,8:20:00,8:20:00,,"
+    calls.push("\nFAST,A,1,8:05:00,8:05:00,,\nFAST,D,2,8:15:00,8:15:00,,")
+    let feed = tiny_feed("SLOW,R,D,,\nFAST,R,D,,", calls, "", "")?
+    let index = build_index(feed, [0, 3], morning()?, Rider {}, IndexLimits {})?
+    assert index.journeys.len() == 1 && index.board.len() == 2
+    assert index.journeys[0].start == morning()?.lo + 300
+    assert (try build_index(feed, [0, 5], morning()?, Rider {}, IndexLimits {})) is .Err
+    assert (try build_index(feed, [0, 0], morning()?, Rider {}, IndexLimits {})) is .Err
+}
+
+test "index boundaries include revised departures and the next day of service" {
+    let feed = update_feed()?
+    let day = service_day("20261225")?
+    feed.catalog.calendar.services[0].changes.insert(day + 1, true)
+    feed.snapshot = forecast(feed, ",\"delay\":90")?
+    let span = forward_span(morning()?.lo + 90, DAY + 810)
+    let index = build_index(feed, [0, 2], span, Rider {}, IndexLimits {})?
+    assert index.journeys.len() == 2 && index.journeys[0].end == span.hi && index.journeys[1].start == span.lo
+    assert index.board[0].run.revision is .Some && index.board[1].run.revision is .None
+    assert index.board[0].run.start == span.lo - 90
+}

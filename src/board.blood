@@ -30,8 +30,14 @@ struct BoardingWindow {
 }
 
 fn boarding_windows(feed: Feed, stops: Vec<u64>, span: Span, rider: Rider) -> Vec<BoardingWindow> {
+    let selected: Map<u64, bool> = Map.new()
+    for stop in stops { selected.insert(stop, true) }
+    selected_windows(feed, selected, span, rider, service_series(feed, span))
+}
+
+fn selected_windows(feed: Feed, stops: Map<u64, bool>, span: Span, rider: Rider, runs: Vec<Series>) -> Vec<BoardingWindow> {
     let result: Vec<BoardingWindow> = []
-    for series in service_series(feed, span) {
+    for series in runs {
         let trip = operating_trip(feed, series)
         if !allowed_trip(trip, series, rider) { continue }
         for i in 0..trip.calls.len() - 1 {
