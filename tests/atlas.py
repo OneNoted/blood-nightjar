@@ -44,6 +44,11 @@ def audit(data, panel):
                 assert trip["stops"][ride["board"]] == current
                 assert trip["stops"][ride["alight"]] == leg["to"]
                 assert ride["board"] < ride["alight"]
+                assert [v["stop"] for v in leg["via"]] == trip["stops"][ride["board"] + 1:ride["alight"]]
+                last = leg["start"]
+                for visit in leg["via"]:
+                    assert last <= visit["arrive"] <= visit["depart"] <= leg["end"]
+                    last = visit["depart"]
                 if previous is not None:
                     change = leg["change"]
                     assert change["interval_seconds"] == leg["start"] - previous

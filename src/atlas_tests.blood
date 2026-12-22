@@ -59,3 +59,29 @@ test "site and comparison files keep meaningful names and resolve paths beside t
         assert (try atlas_variants(mut invalid)) is .Err
     }
 }
+
+test "replay timings use actual intermediate dwell and distinguish a skipped or closed platform" {
+    let feed = update_feed()?
+    let change = ",\"stopTimeUpdate\":[{\"stopSequence\":4,\"arrival\":{\"delay\":30},\"departure\":{\"delay\":100}}]"
+    feed.snapshot = forecast(feed, change)?
+    let limits = IndexLimits {}
+    let panel = atlas_panel(feed, [0, 2], morning()?, false, mut limits)?
+    let via = panel.legs[0].via[0]
+    assert via.stop == 1 && via.arrive == 330 && via.depart == 520 && !via.skipped
+    feed.snapshot = forecast(feed, ",\"stopTimeUpdate\":[{\"stopSequence\":4,\"scheduleRelationship\":\"SKIPPED\"}]")?
+    assert atlas_panel(feed, [0, 2], morning()?, false, mut limits)?.legs[0].via[0].skipped
+    feed.snapshot = Snapshot {}
+    let closed = close_for_test(feed, "stop,B,Works")?
+    let pass = atlas_panel(closed, [0, 2], morning()?, false, mut limits)?.legs[0].via[0]
+    assert pass.closed && !pass.skipped && pass.depart == 420
+}
+
+test "replay offsets follow the chosen headway instance and respect early estimates" {
+    let feed = frequency_feed("T,08:00:00,08:30:00,600,0")?
+    let span = forward_span(morning()?.lo + 5, 2700)
+    let limits = IndexLimits {}
+    let panel = atlas_panel(feed, [0, 2], span, false, mut limits)?
+    let first = panel.legs[panel.journeys[0].legs[0]]
+    assert first.start == 1195
+    assert first.via[0].arrive == 1615 && first.via[0].depart == 1675 && first.via[0].estimated
+}

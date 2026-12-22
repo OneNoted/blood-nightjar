@@ -33,6 +33,15 @@ struct AtlasDeparture {
     ride: AtlasRide
 }
 
+struct AtlasVisit {
+    stop: u64
+    arrive: u64
+    depart: u64
+    estimated: bool
+    skipped: bool
+    closed: bool
+}
+
 struct AtlasLeg {
     from: u64
     to: u64
@@ -41,6 +50,7 @@ struct AtlasLeg {
     ride: Option<AtlasRide> = .None
     paths: Vec<u64>
     change: Option<Connection>
+    via: Vec<AtlasVisit> = []
 }
 
 struct AtlasJourney {
@@ -113,6 +123,33 @@ fn atlas_ride(feed: Feed, run: Run, board: u64, alight: Option<u64>, estimated: 
     }
 }
 
+fn ride_visits(feed: Feed, ride: Ride, start: u64) -> Vec<AtlasVisit> {
+    let visits: Vec<AtlasVisit> = []
+    if ride.alight == ride.board + 1 { return visits }
+    let template = feed.catalog.trips[ride.run.trip]
+    let calls = template.calls.clone()
+    let skipped: Vec<u64> = []
+    if ride.run.revision is .Some(i) {
+        calls = feed.snapshot.revisions[i].calls.clone()
+        skipped = feed.snapshot.revisions[i].skipped.clone()
+    }
+    let first = ride.run.start - ride.run.day * DAY
+    let approximate = false
+    for band in template.bands {
+        if first >= band.start && first < band.end { approximate = !band.exact; break }
+    }
+    let base = calls[ride.board].departure
+    for i in ride.board + 1..ride.alight {
+        let call = calls[i]
+        visits.push(AtlasVisit {
+            stop: call.stop, arrive: start + call.arrival - base, depart: start + call.departure - base,
+            estimated: approximate || call.estimated, skipped: skipped.contains(call.sequence),
+            closed: closed_stop(feed.places, call.stop),
+        })
+    }
+    visits
+}
+
 fn atlas_leg(feed: Feed, segment: Leg, lo: u64) -> AtlasLeg {
     let leg = AtlasLeg {
         from: segment.from, to: segment.to, start: segment.start - lo, end: segment.end - lo,
@@ -120,6 +157,7 @@ fn atlas_leg(feed: Feed, segment: Leg, lo: u64) -> AtlasLeg {
     }
     if segment.ride is .Some(ride) {
         leg.ride = .Some(atlas_ride(feed, ride.run, ride.board, .Some(ride.alight), ride.estimated))
+        leg.via = ride_visits(feed, ride, leg.start)
     }
     leg
 }
