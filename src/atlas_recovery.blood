@@ -1,0 +1,61 @@
+namespace nightjar
+
+struct AtlasBackup {
+    available: u64
+    remaining: Option<AtlasJourney> = .None
+}
+
+struct RecoveryGroup {
+    seed: Handoff
+    targets: Map<u64, u64> = Map.new()
+}
+
+fn recovery_groups(mut panel: AtlasPanel, journeys: Vec<Journey>, lo: u64) -> Vec<RecoveryGroup> fails { Invalid } {
+    let ids: Map<str, u64> = Map.new()
+    let groups: Vec<RecoveryGroup> = []
+    for i in 0..journeys.len() {
+        let journey = journeys[i]
+        if journey.rides < 2 { continue }
+        for transfer in change_points(journey, .None)? {
+            let seed = transfer.seed
+            let key = "${seed.stop}/${seed.trip}/${seed.at}/${seed.rides}/${seed.walk}"
+            let group = ids.get(key) ?? groups.len()
+            if group == groups.len() {
+                ids.insert(move key, group)
+                groups.push(RecoveryGroup { seed })
+            }
+            let backup = groups[group].targets.get(journey.to) ?? panel.backups.len()
+            if backup == panel.backups.len() {
+                groups[group].targets.insert(journey.to, backup)
+                panel.backups.push(AtlasBackup { available: seed.at - lo })
+            }
+            panel.journeys[i].backups.push(backup)
+        }
+    }
+    groups
+}
+
+fn add_backups(mut panel: AtlasPanel, mut legs: Map<str, u64>, feed: Feed, journeys: Vec<Journey>,
+    query: Query, mut limits: IndexLimits) fails { Invalid } {
+    let groups = recovery_groups(mut panel, journeys, query.span.lo)?
+    if groups.len() == 0 { return }
+    let schedule = timetable(feed, query)
+    for group in groups {
+        if group.seed.at > query.span.hi { continue }
+        if limits.searches == 0 { fail Invalid { why: "too many recovery searches, select fewer stops or shorten the window" } }
+        limits.searches -= 1
+        panel.searches += 1
+        let state = resume_search(feed, schedule, group.seed)
+        let targets = group.targets.keys()
+        targets.sort()
+        for to in targets {
+            let id = group.targets.get(to) ?? continue
+            let label = ranked(state, [to]).first() ?? continue
+            if limits.journeys == 0 { fail Invalid { why: "too many recovery journeys, select fewer stops" } }
+            limits.journeys -= 1
+            let journey = reconstruct(feed, state, label.trace)
+            let option = store_journey(mut panel.legs, mut legs, feed, journey, query.span.lo)
+            panel.backups[id].remaining = .Some(move option)
+        }
+    }
+}

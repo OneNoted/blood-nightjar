@@ -61,6 +61,7 @@ struct AtlasJourney {
     rides: u64
     walk: u64
     legs: Vec<u64> = []
+    backups: Vec<u64> = []
 }
 
 struct AtlasPanel {
@@ -69,6 +70,7 @@ struct AtlasPanel {
     board: Vec<AtlasDeparture> = []
     legs: Vec<AtlasLeg> = []
     journeys: Vec<AtlasJourney> = []
+    backups: Vec<AtlasBackup> = []
 }
 
 struct AtlasLayer {
@@ -162,8 +164,26 @@ fn atlas_leg(feed: Feed, segment: Leg, lo: u64) -> AtlasLeg {
     leg
 }
 
-fn atlas_panel(feed: Feed, sites: Vec<u64>, span: Span, step_free: bool, mut limits: IndexLimits) -> AtlasPanel fails { Invalid } {
-    let index = build_index(feed, sites, span, Rider { step_free }, limits)?
+fn store_journey(mut legs: Vec<AtlasLeg>, mut ids: Map<str, u64>, feed: Feed, journey: Journey, lo: u64) -> AtlasJourney {
+    let plan = AtlasJourney {
+        from: journey.from, to: journey.to, start: journey.start - lo,
+        end: journey.end - lo, rides: journey.rides, walk: journey.walk,
+    }
+    for leg in journey.legs {
+        let key = std.json.encode(leg)
+        let id = ids.get(key) ?? legs.len()
+        if id == legs.len() {
+            ids.insert(move key, id)
+            legs.push(atlas_leg(feed, leg, lo))
+        }
+        plan.legs.push(id)
+    }
+    plan
+}
+
+fn indexed_panel(feed: Feed, sites: Vec<u64>, span: Span, rider: Rider,
+    recovery: bool, mut limits: IndexLimits) -> AtlasPanel fails { Invalid } {
+    let index = build_index(feed, sites, span, rider, limits)?
     limits.searches -= index.searches
     limits.departures -= index.departures
     limits.journeys -= index.journeys.len()
@@ -176,20 +196,11 @@ fn atlas_panel(feed: Feed, sites: Vec<u64>, span: Span, step_free: bool, mut lim
     }
     let ids: Map<str, u64> = Map.new()
     for journey in index.journeys {
-        let plan = AtlasJourney {
-            from: journey.from, to: journey.to, start: journey.start - span.lo,
-            end: journey.end - span.lo, rides: journey.rides, walk: journey.walk,
-        }
-        for leg in journey.legs {
-            let key = std.json.encode(leg)
-            let id = ids.get(key) ?? panel.legs.len()
-            if id == panel.legs.len() {
-                ids.insert(move key, id)
-                panel.legs.push(atlas_leg(feed, leg, span.lo))
-            }
-            plan.legs.push(id)
-        }
+        let plan = store_journey(mut panel.legs, mut ids, feed, journey, span.lo)
         panel.journeys.push(move plan)
+    }
+    if recovery {
+        add_backups(mut panel, mut ids, feed, index.journeys, Query { span, rider }, mut limits)?
     }
     panel
 }

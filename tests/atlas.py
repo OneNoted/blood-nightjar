@@ -31,14 +31,21 @@ def audit(data, panel):
         assert data["trips"][ride["trip"]]["stops"][ride["board"]] == departure["stop"]
         assert 0 <= departure["at"] <= data["duration"]
     walks = {(item["from"], item["to"]): item["seconds"] for item in panel["walks"]}
-    for row in panel["journeys"]:
+    trials = [(row, False) for row in panel["journeys"]]
+    trials += [(b["remaining"], True) for b in panel["backups"] if b["remaining"]]
+    for row, resumed in trials:
         current, time = row["from"], row["start"]
-        direct = walks.get((current, row["to"]))
-        assert direct is None or direct > min(row["walk"], row["end"] - time)
-        assert current in stops and row["to"] in stops and row["to"] != current
+        if not resumed:
+            direct = walks.get((current, row["to"]))
+            assert direct is None or direct > min(row["walk"], row["end"] - time)
+            assert current in stops and row["to"] != current
+            assert len(row["backups"]) == row["rides"] - 1
+        else:
+            assert not row["backups"]
+        assert row["to"] in stops
         assert 0 <= time <= row["end"] <= data["duration"]
         walk = rides = 0
-        previous = None
+        previous = time if resumed else None
         for index in row["legs"]:
             leg = panel["legs"][index]
             assert leg["from"] == current and time <= leg["start"] <= leg["end"]
@@ -72,6 +79,26 @@ def audit(data, panel):
         assert (current, time, walk, rides) == (row["to"], row["end"], row["walk"], row["rides"])
 
 
+def check_backups(data, panel, graph, start):
+    for item in panel["journeys"]:
+        rides = [panel["legs"][i] for i in item["legs"] if panel["legs"][i]["ride"]]
+        for j, index in enumerate(item["backups"]):
+            incoming, change = rides[j], rides[j + 1]["change"]
+            prior = data["trips"][incoming["ride"]["trip"]]["id"]
+            node, target = incoming["to"], item["to"]
+            ready = incoming["end"] + change["spare_seconds"] + 1
+            backup = panel["backups"][index]
+            assert backup["available"] == ready
+            outcomes = graph.outcomes(node, target, start + ready, prior_trip=prior, spent_rides=1)
+            outcomes = [(t - start, n - 1, w) for t, n, w in outcomes if t - start <= data["duration"]]
+            remaining = backup["remaining"]
+            if outcomes:
+                assert remaining and (remaining["start"], remaining["from"], remaining["to"]) == (ready, node, target)
+                assert (remaining["end"], remaining["rides"], remaining["walk"]) == outcomes[0]
+            else:
+                assert remaining is None
+
+
 def random_network(binary, folder, seed):
     graph, src, dst, start, trips = build_case(folder, seed, updated=True)
     add_scopes(folder, graph, trips, seed)
@@ -79,10 +106,11 @@ def random_network(binary, folder, seed):
     layers = folder / "variants.txt"
     write_table(folder, "variants", "name updates scenario", [("Mixed", "updates.json", "closures.txt")])
     output = folder / "small.json"
-    run_cli(binary, "atlas", folder, date(0), clock(start), 90, output, "--replace", "--variants", layers)
+    run_cli(binary, "atlas", folder, date(0), clock(start), 90, output, "--replace", "--variants", layers, "--with-recovery")
     data = json.loads(output.read_text())
     panel = data["layers"][1]["standard"]
     audit(data, panel)
+    check_backups(data, panel, graph, start)
     rev = graph.reversed()
     checks = 0
     rng = random.Random(seed ^ 0xAF)
@@ -101,7 +129,7 @@ def random_network(binary, folder, seed):
 def bracken(binary, folder):
     fixture = "examples/bracken"
     output = folder / "bracken.json"
-    args = ("atlas", fixture, "20261221", "07:00", 300, output, "--variants", "examples/guide.csv", "--include-step-free")
+    args = ("atlas", fixture, "20261221", "07:00", 300, output, "--variants", "examples/guide.csv", "--include-step-free", "--with-recovery")
     run_cli(binary, *args)
     raw = output.read_bytes()
     rejected = subprocess.run([binary, "run", "--", *map(str, args)], cwd=ROOT, capture_output=True, timeout=10)

@@ -10,6 +10,7 @@ struct AtlasOptions {
     variants: str = ""
     guide: str = ""
     step_free: bool = false
+    recovery: bool = false
     replace: bool = false
 }
 
@@ -29,6 +30,7 @@ fn atlas_options(words: Vec<str>) -> AtlasOptions fails { Invalid } {
         let flag = words[i]
         i += 1
         if flag == "--replace" && !options.replace { options.replace = true }
+        else if flag == "--with-recovery" && !options.recovery { options.recovery = true }
         else if flag == "--include-step-free" && !options.step_free { options.step_free = true }
         else if flag == "--sites" && options.sites == "" {
             options.sites = option_path(words, i, flag)?
@@ -123,10 +125,10 @@ fn build_atlas(base: Feed, options: AtlasOptions) -> Atlas needs { std.sys.Fs } 
         let layer = AtlasLayer {
             name: variant.name.clone(), description: variant.description.clone(),
             snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
-            standard: atlas_panel(feed, sites, options.span, false, mut limits)?,
+            standard: indexed_panel(feed, sites, options.span, Rider {}, options.recovery, mut limits)?,
         }
         if options.step_free {
-            layer.step_free = .Some(atlas_panel(feed, sites, options.span, true, mut limits)?)
+            layer.step_free = .Some(indexed_panel(feed, sites, options.span, Rider { step_free: true }, options.recovery, mut limits)?)
         }
         atlas.layers.push(move layer)
     }
