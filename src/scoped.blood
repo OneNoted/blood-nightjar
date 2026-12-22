@@ -96,6 +96,10 @@ fn selected_link(feed: Feed, link: Crossing, source: u64, previous: u64, next: u
     let before = if reverse { next } else { previous }
     let after = if reverse { previous } else { next }
     let rule = select_transfer(rules, feed.catalog, before, after)
+    realize_crossing(link, rule)
+}
+
+fn realize_crossing(link: Crossing, rule: Transfer) -> Option<Crossing> {
     if rule.kind == 3 || (link.transfer_only && rule.kind != 2) { return .None }
     let result = link.clone()
     if result.transfer_only { result.walk = rule.seconds }

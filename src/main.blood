@@ -19,7 +19,7 @@ fn usage() -> str {
     help.push("\nnightjar fleet DIR YYYYMMDD [--turnaround SECONDS] [--moves FILE] [--summary] [--updates FILE] [--scenario FILE] [--json]")
     help.push("\nnightjar blocks DIR YYYYMMDD [--turnaround SECONDS] [--moves FILE] [--issues-only] [--updates FILE] [--scenario FILE] [--json]")
     help.push("\nnightjar walk DIR FROM TO [--step-free]")
-    help.push("\nnightjar changes DIR STOP [--step-free]")
+    help.push("\nnightjar changes DIR STOP [--between TRIP TRIP] [--step-free]")
     help.push("\nnightjar validate DIR")
     help.push("\nnightjar updates DIR FILE")
     help.push("\nnightjar stops DIR [TERM]")
@@ -89,9 +89,7 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
         return feed_summary(feed)
     }
     if words[0] == "trip" && words.len() == 3 { return show_trip(read_feed(words[1])?, words[2])? }
-    if words[0] == "changes" && (words.len() == 3 || (words.len() == 4 && words[3] == "--step-free")) {
-        return interchange_list(words[1], words[2], words.len() == 4)?
-    }
+    if words[0] == "changes" && words.len() >= 3 { return interchange_command(words)? }
     if words[0] == "walk" && (words.len() == 4 || (words.len() == 5 && words[4] == "--step-free")) {
         return show_walk(read_paths(words[1])?, words[2], words[3], words.len() == 5)?
     }

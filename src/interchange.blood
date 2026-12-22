@@ -1,0 +1,119 @@
+namespace nightjar
+
+struct Inspection {
+    before: str = ""
+    after: str = ""
+    step_free: bool = false
+}
+
+fn inspect_options(words: Vec<str>) -> Inspection fails { Invalid } {
+    let result = Inspection {}
+    let i: u64 = 3
+    while i < words.len() {
+        let flag = words[i]
+        i += 1
+        if flag == "--step-free" && !result.step_free {
+            result.step_free = true
+        } else if flag == "--between" && result.before == "" {
+            if i + 1 >= words.len() || words[i] == "" || words[i + 1] == ""
+                || words[i].starts_with("--") || words[i + 1].starts_with("--") {
+                fail Invalid { why: "--between requires incoming and outgoing trip IDs" }
+            }
+            result.before = words[i].clone()
+            result.after = words[i + 1].clone()
+            i += 2
+        } else {
+            fail Invalid { why: "unexpected or repeated changes option '$flag'" }
+        }
+    }
+    result
+}
+
+fn scope_name(catalog: Catalog, value: Selector) -> str {
+    if value.trip > 0 { return "trip ${catalog.trips[value.trip - 1].id}" }
+    if value.route > 0 { return "route ${catalog.routes[value.route - 1].id}" }
+    "any service"
+}
+
+fn rule_source(catalog: Catalog, rules: TransferSet, before: u64, after: u64, selected: Transfer) -> str {
+    for entry in rules.exceptions {
+        if entry.rule.rank != selected.rank { continue }
+        if !applies(entry.before, catalog, before) || !applies(entry.after, catalog, after) { continue }
+        return "${scope_name(catalog, entry.before)} to ${scope_name(catalog, entry.after)}"
+    }
+    "general rule"
+}
+
+fn crossing_text(link: Crossing) -> str {
+    let minimum = link.change ?? return "prohibited"
+    if link.transfer_only { return "${minimum}s minimum  transfer only" }
+    "${minimum}s minimum  ${link.walk}s walking"
+}
+
+fn inspection_detail(feed: Feed, before: u64, after: u64, from: u64, to: u64, link: Option<Crossing>, step_free: bool) -> str {
+    let rules = feed.places.stops[from].changes.get(to) ?? TransferSet {}
+    let rule = select_transfer(rules, feed.catalog, before, after)
+    let result = "\n${feed.places.stops[from].id} -> ${feed.places.stops[to].id}  "
+    let missing = if step_free { "no step-free path" } else { "no path" }
+    if rule.kind == 3 { result.push("prohibited") }
+    else if link is .Some(value) {
+        if realize_crossing(value, rule) is .Some(chosen) {
+            result.push(crossing_text(chosen))
+        } else { result.push(missing) }
+    } else { result.push(missing) }
+    result.push("\n  ${rule_source(feed.catalog, rules, before, after, rule)}")
+    if rule.kind == 2 { result.push("  ${rule.seconds}s required") }
+    if rule.kind == 1 { result.push("  timed transfer") }
+    result
+}
+
+fn connection_stops(trip: Trip, pickup: bool) -> Vec<u64> {
+    let stops: Vec<u64> = []
+    for i in 0..trip.calls.len() {
+        if (pickup && i + 1 == trip.calls.len()) || (!pickup && i == 0) { continue }
+        let call = trip.calls[i]
+        if enters(call, !pickup) && !stops.contains(call.stop) { stops.push(call.stop) }
+    }
+    stops
+}
+
+fn explain_change(feed: Feed, id: str, inbound: str, outbound: str, step_free: bool) -> str fails { Invalid } {
+    let origins = platforms(feed.places, id)?
+    let before = feed.catalog.trip_ids.get(inbound) ?? fail Invalid { why: "unknown trip_id '$inbound'" }
+    let after = feed.catalog.trip_ids.get(outbound) ?? fail Invalid { why: "unknown trip_id '$outbound'" }
+    if step_free {
+        for trip in [before, after] {
+            if feed.catalog.trips[trip].wheelchair != 1 {
+                return "${feed.catalog.trips[trip].id} lacks confirmed wheelchair access"
+            }
+        }
+    }
+    let arrivals = connection_stops(feed.catalog.trips[before], false)
+    let pickups = connection_stops(feed.catalog.trips[after], true)
+    let result = "Transfer rules from $inbound to $outbound at $id"
+    let served = false
+    let found = false
+    for from in origins {
+        if !arrivals.contains(from) { continue }
+        served = true
+        let paths: Map<u64, Crossing> = Map.new()
+        for link in crossings(feed.places, from, false, step_free) {
+            paths.insert(link.stop, link.clone())
+        }
+        let stop = feed.places.stops[from]
+        for to in pickups {
+            if !paths.contains(to) && !stop.changes.contains(to) && !origins.contains(to) { continue }
+            found = true
+            result.push(inspection_detail(feed, before, after, from, to, paths.get_view(to), step_free))
+        }
+    }
+    if !served { result.push("\nNo drop-off on $inbound at $id") }
+    else if !found { result.push("\nNo connected pickup on $outbound") }
+    result
+}
+
+fn interchange_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    let options = inspect_options(words)?
+    if options.before == "" { return interchange_list(words[1], words[2], options.step_free)? }
+    explain_change(read_feed(words[1])?, words[2], options.before, options.after, options.step_free)?
+}

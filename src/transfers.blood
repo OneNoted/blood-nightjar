@@ -128,11 +128,7 @@ fn show_changes(places: Places, id: str, step_free: bool) -> str fails { Invalid
             let to = places.stops[link.stop]
             if to.kind != 0 { continue }
             result.push("\n${places.stops[from].id} -> ${to.id}  ")
-            if link.change is .Some(seconds) {
-                result.push("${seconds}s minimum")
-                if link.transfer_only { result.push("  transfer only") }
-                else { result.push("  ${link.walk}s walking") }
-            } else { result.push("prohibited") }
+            result.push(crossing_text(link))
             if link.scoped { result.push("  service exceptions") }
         }
     }
