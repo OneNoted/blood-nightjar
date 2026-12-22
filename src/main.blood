@@ -7,6 +7,7 @@ fn usage() -> str {
     help.push("\n  [--max-rides N] [--min-change SECONDS] [--buffer SECONDS] [--step-free] [--bike] [--scheduled-only]")
     help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS] [--json|--geojson]")
     help.push("\n  [--updates FILE] [--scenario FILE]")
+    help.push("\nnightjar atlas DIR YYYYMMDD HH:MM[:SS] MINUTES OUTPUT [--sites FILE] [--variants FILE] [--include-step-free] [--replace]")
     help.push("\nnightjar profile DIR FROM TO YYYYMMDD HH:MM[:SS] MINUTES [--limit N] [--offset SECONDS]")
     help.push("\n  [--step-free] [--bike] [--scheduled-only] [--max-rides N] [--min-change SECONDS] [--buffer SECONDS] [--max-walk SECONDS]")
     help.push("\n  [--updates FILE] [--scenario FILE] [--json]")
@@ -60,6 +61,7 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if words.len() == 0 || (words.len() == 1 && words[0] == "--help") { return usage() }
     if words[0] == "--version" && words.len() == 1 { return "nightjar $VERSION" }
     if words[0] == "plan" && words.len() >= 6 { return plan_command(words)? }
+    if words[0] == "atlas" && words.len() >= 6 { return atlas_command(words)? }
     if words[0] == "profile" && words.len() >= 7 { return profile_command(words)? }
     if words[0] == "reach" && words.len() >= 6 { return reach_command(words)? }
     if words[0] == "coverage" && words.len() >= 6 { return coverage_command(words)? }

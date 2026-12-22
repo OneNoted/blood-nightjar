@@ -1,0 +1,61 @@
+namespace nightjar
+
+test "atlas times are seconds from the lower bound and retain trip identity" {
+    let feed = interchange_feed("B,C,2,120")?
+    let limits = IndexLimits {}
+    let panel = atlas_panel(feed, [0, 3], morning()?, false, mut limits)?
+    assert panel.journeys.len() == 2 && panel.board.len() == 2
+    assert panel.journeys[0].start == 120 && panel.journeys[0].end == 1140
+    assert panel.journeys[1].start == 0 && panel.journeys[1].end == 3600
+    assert panel.board[0].at == 0 && panel.board[1].at == 120
+    let legs = panel.journeys[0].legs
+    let last = panel.legs[legs[2]]
+    let ride = last.ride ?? fail Invalid { why: "missing bus" }
+    assert ride.service_date == "20261225" && ride.start_time == "08:12:00"
+    assert feed.catalog.trips[ride.trip].id == "BUS"
+    assert (last.change ?? fail Invalid { why: "missing margin" }).minimum_seconds == 120
+    assert limits.searches == 4998
+}
+
+test "atlas output keeps a delayed departure separate from the planned service clock" {
+    let feed = update_feed()?
+    feed.snapshot = forecast(feed, ",\"delay\":90")?
+    let limits = IndexLimits {}
+    let panel = atlas_panel(feed, [0, 2], morning()?, false, mut limits)?
+    let run = panel.board[0].ride
+    assert run.start_time == "08:00:00" && panel.board[0].at == 90
+    assert (run.update ?? fail Invalid { why: "missing revision" }).departure_delay_seconds == 90
+}
+
+test "atlas options keep comparisons explicit and reject invalid windows" {
+    let options = atlas_options(["atlas", "feed", "20261225", "07:00", "300", "day.json",
+        "--sites", "places.csv", "--include-step-free", "--variants", "cases.csv", "--replace"])?
+    assert options.step_free && options.replace && options.span.hi - options.span.lo == 18000
+    assert options.variants == "cases.csv" && options.sites == "places.csv"
+    for extra in [["--sites"], ["--replace", "--replace"], ["--variants", "--replace"], ["--bike"]] {
+        let words = ["atlas", "feed", "20261225", "07:00", "300", "day.json"]
+        for flag in extra { words.push(flag.clone()) }
+        assert (try atlas_options(words)) is .Err
+    }
+    assert (try atlas_options(["atlas", "feed", "20261225", "07:00", "0", "day.json"])) is .Err
+    assert (try atlas_options(["atlas", "feed", "99991231", "23:59", "2", "day.json"])) is .Err
+}
+
+test "site and comparison files keep meaningful names and resolve paths beside the CSV" {
+    let places = interchange_feed("")?.places
+    let sites = open_table("places", "stop_id\nG\nA", [])?
+    let stops = atlas_sites(places, mut sites)?
+    assert stops[0] == 6 && stops[1] == 0
+    for rows in ["A", "A\nA", "A\nUnknown", "S\nB"] {
+        let invalid = open_table("sites", "stop_id\n$rows", [])?
+        assert (try atlas_sites(places, mut invalid)) is .Err
+    }
+    let table = open_table("cases/list.csv", "name,updates,scenario\nLate,train.json,\nClosed,,gate.csv", [])?
+    let variants = atlas_variants(mut table)?
+    assert variants.len() == 3 && variants[0].name == "Timetable"
+    assert variants[1].files.updates == "cases/train.json" && variants[2].files.scenario == "cases/gate.csv"
+    for rows in ["Closed,,", "Timetable,,gate.csv", "Late,A,\nLate,B,", ",,gate.csv", ""] {
+        let invalid = open_table("cases.csv", "name,updates,scenario\n$rows", [])?
+        assert (try atlas_variants(mut invalid)) is .Err
+    }
+}

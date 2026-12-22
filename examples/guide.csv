@@ -1,0 +1,4 @@
+name,description,updates,scenario
+Signal fault,"R0800 skips Mill Lane and runs late to the docks. The 09:00 sailing is cancelled and the 09:15 Crosstown bus starts four minutes late.",updates/channel.json,
+Lift outage,"Dock Rail lift closed. The stairs remain open. Try a step-free trip to Glass Island.",,updates/lift.csv
+High winds,"Ferries suspended. The 08:14 express is withdrawn and Old Steps is closed.",,updates/storm.csv
