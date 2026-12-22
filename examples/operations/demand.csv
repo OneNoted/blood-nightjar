@@ -1,0 +1,13 @@
+group_id,from_stop_id,to_stop_id,ready,minutes,passengers,step_free
+Island shift,RID,PARK,07:56,90,8,1
+Walking club,RID,PARK,07:56,180,10,0
+Island visitors,RID,PARK,07:56,180,2,1
+Pier commuters,PIER,ISL,08:20,60,42,0
+Park staff,ISL,PARK,08:38,30,13,0
+Westbound crossing,ISL,PIER,08:48,90,35,0
+Ridge students,DR,RID,08:30,65,21,0
+Dock crew,DR,RID,08:35:10,45,5,0
+Hospital appointment,RID,HOS,07:56,70,3,1
+School pickup,PIER,ISL,08:31,17,6,0
+Theatre staff,JB,ART,09:12,30,7,0
+Pier access,DE,PIER,08:18,10,4,1

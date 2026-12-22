@@ -1,0 +1,58 @@
+namespace nightjar
+
+fn sample_demand(feed: Feed, rows: str) -> Demand fails { Invalid } {
+    let header = "group_id,from_stop_id,to_stop_id,ready,minutes,passengers,step_free"
+    let table = open_table("demand.csv", "$header\n$rows", [])?
+    read_groups(feed.places, service_day("20261225")?, mut table)?
+}
+
+test "shared passenger searches keep separate time budgets, walking totals and availability" {
+    let feed = interchange_feed("B,C,2,120")?
+    let rows = "short,A,D,08:00,18,5,0\nregular,A,D,08:00,19,10,0\ntrain,A,B,08:00,11,2,0"
+    rows.push("\naccess,A,D,08:00,19,3,1\nwalk,G,C,08:02,2,4,0")
+    let demand = sample_demand(feed, rows)?
+    let result = assign_groups(feed, demand)?
+    let totals = result.totals
+    assert totals.searches == 3 && totals.passengers == 24 && totals.served == 19 && totals.unserved == 5
+    assert totals.step_free_passengers == 3 && totals.step_free_served == 3
+    assert totals.boardings == 28 && totals.walk_seconds == 13 * 60 + 4 * 105
+    assert totals.wait_seconds == 15 * 120 + 13 * 60
+    assert totals.ride_seconds == 15 * 480 + 13 * 420
+    let report = demand_document(feed, demand, result)
+    assert report.groups[0].journey is .None && report.groups[0].passengers == 5
+    let first = report.groups[1].journey ?? fail Invalid { why: "missing group" }
+    assert first.arrival == "2026-12-25T08:19:00" && first.wait_seconds == 60
+    assert (report.groups[1].origin_wait_seconds ?? 0) == 120
+    assert (report.groups[4].journey ?? first).rides == 0
+}
+
+test "a terminal can be reached from its station and a closure strands only affected groups" {
+    let source = interchange_feed("B,C,2,120")?
+    let demand = sample_demand(source, "platform,A,S,08:00,10,1,0\nclinic,S,D,08:05,20,8,1")?
+    let live = close_for_test(source, "trip,BUS,Cancelled")?
+    let result = assign_groups(live, demand)?
+    assert result.totals.served == 1 && result.totals.step_free_served == 0
+    assert result.totals.step_free_passengers == 8 && result.totals.unserved == 8
+}
+
+test "passenger batches include approximate departures crossing midnight" {
+    let feed = frequency_feed("T,24:00:00,25:00:00,900,0")?
+    let demand = sample_demand(feed, "night,A,C,24:01,27,6,0")?
+    let result = assign_groups(feed, demand)?
+    let report = demand_document(feed, demand, result)
+    assert result.totals.estimated_passengers == 6 && result.totals.wait_seconds == 6 * 14 * 60
+    assert report.groups[0].ready == "2026-12-26T00:01:00"
+    assert report.groups[0].latest == "2026-12-26T00:28:00"
+}
+
+test "demand rejects duplicate groups, unknown stops, missing budgets and invalid counts" {
+    let feed = turn_feed()?
+    for row in [
+        "", "g,A,A,08:01,10,1,0", "bad,A,Z,08:00,10,1,0", "x,A,B,48:00,10,1,0",
+        "x,A,B,08:00,,1,1", "x,A,B,08:00,0,1,1", "x,A,B,08:00,5,0,1", "x,A,B,08:00,5,1,2",
+        "x,A,B,08:00,5,1000001,1", "x,A,B,08:00,5,1,1\nx,A,B,09:00,5,2,0",
+    ] {
+        let why = try { let _ = sample_demand(feed, row)?; "" } catch { Invalid { why } => why }
+        assert why.starts_with("demand.csv")
+    }
+}
