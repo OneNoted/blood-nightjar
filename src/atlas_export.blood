@@ -8,6 +8,7 @@ struct AtlasOptions {
     output: str
     sites: str = ""
     variants: str = ""
+    guide: str = ""
     step_free: bool = false
     replace: bool = false
 }
@@ -31,6 +32,9 @@ fn atlas_options(words: Vec<str>) -> AtlasOptions fails { Invalid } {
         else if flag == "--include-step-free" && !options.step_free { options.step_free = true }
         else if flag == "--sites" && options.sites == "" {
             options.sites = option_path(words, i, flag)?
+            i += 1
+        } else if flag == "--guide" && options.guide == "" {
+            options.guide = option_path(words, i, flag)?
             i += 1
         } else if flag == "--variants" && options.variants == "" {
             options.variants = option_path(words, i, flag)?
@@ -136,7 +140,8 @@ fn atlas_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } 
     if exists && !options.replace { fail Invalid { why: "$file already exists, use --replace to overwrite it" } }
     let atlas = build_atlas(read_feed(words[1])?, options)?
     let data = std.json.encode(atlas)
-    std.sys.write_text(file, data) ?? fail Invalid { why: "cannot write $file" }
+    if options.guide != "" { data = assemble_guide(read_guide(options.guide)?, data)? }
+    write_atlas(file, data)?
     let searches: u64 = 0
     let count: u64 = 0
     for layer in atlas.layers {
