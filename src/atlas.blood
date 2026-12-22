@@ -28,6 +28,7 @@ struct AtlasRide {
 }
 
 struct AtlasDeparture {
+    pattern: u64
     at: u64
     stop: u64
     ride: AtlasRide
@@ -68,6 +69,7 @@ struct AtlasPanel {
     searches: u64
     walks: Vec<PublicWalk>
     board: Vec<AtlasDeparture> = []
+    patterns: Vec<Vec<CallOffset>> = []
     legs: Vec<AtlasLeg> = []
     journeys: Vec<AtlasJourney> = []
     backups: Vec<AtlasBackup> = []
@@ -170,6 +172,24 @@ fn store_journey(mut legs: Vec<AtlasLeg>, mut ids: Map<str, u64>, feed: Feed, jo
     plan
 }
 
+fn save_board(mut panel: AtlasPanel, feed: Feed, board: Vec<Departure>, lo: u64, rider: Rider) {
+    let ids: Map<str, u64> = Map.new()
+    for event in board {
+        let calls = run_calls(feed, event.run)
+        let key = "trip/${event.run.trip}/${calls.approximate}"
+        if event.run.revision is .Some(i) { key = "revision/$i" }
+        let pattern = ids.get(key) ?? panel.patterns.len()
+        if pattern == panel.patterns.len() {
+            ids.insert(move key, pattern)
+            panel.patterns.push(call_offsets(feed.places, calls, rider))
+        }
+        panel.board.push(AtlasDeparture {
+            at: event.at - lo, stop: event.stop, pattern,
+            ride: atlas_ride(feed, event.run, event.call, .None, event.estimated),
+        })
+    }
+}
+
 fn indexed_panel(feed: Feed, sites: Vec<u64>, span: Span, rider: Rider,
     recovery: bool, mut limits: IndexLimits) -> AtlasPanel fails { Invalid } {
     let index = build_index(feed, sites, span, rider, limits)?
@@ -177,12 +197,7 @@ fn indexed_panel(feed: Feed, sites: Vec<u64>, span: Span, rider: Rider,
     limits.departures -= index.departures
     limits.journeys -= index.journeys.len()
     let panel = AtlasPanel { searches: index.searches, walks: index.walks.clone() }
-    for event in index.board {
-        panel.board.push(AtlasDeparture {
-            at: event.at - span.lo, stop: event.stop,
-            ride: atlas_ride(feed, event.run, event.call, .None, event.estimated),
-        })
-    }
+    save_board(mut panel, feed, index.board, span.lo, rider)
     let ids: Map<str, u64> = Map.new()
     for journey in index.journeys {
         let plan = store_journey(mut panel.legs, mut ids, feed, journey, span.lo)

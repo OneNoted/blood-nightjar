@@ -119,3 +119,19 @@ test "an absent backup is distinct from a guide without any recovery analysis" {
     let searches = IndexLimits { searches: 1 }
     assert (try indexed_panel(feed, [0, 3], morning()?, Rider {}, true, mut searches)) is .Err
 }
+
+test "board patterns separate revised and approximate runs and share ordinary frequency rows" {
+    let feed = frequency_feed("T,08:00:00,08:30:00,600,1\nT,08:30:00,09:00:00,600,0")?
+    let exception = live_entity("late", ",\"startTime\":\"08:10:00\"",
+        ",\"delay\":60,\"stopTimeUpdate\":[{\"stopSequence\":2,\"scheduleRelationship\":\"SKIPPED\"}]")
+    feed.snapshot = parse_snapshot(feed, message_with(exception))?
+    let limits = IndexLimits {}
+    let panel = indexed_panel(feed, [0, 1, 2], morning()?, Rider {}, false, mut limits)?
+    assert panel.patterns.len() == 3
+    assert panel.board[0].pattern == panel.board[1].pattern
+    let changed = panel.board[2]
+    assert changed.at == 660 && panel.patterns[changed.pattern][1].status == "skipped"
+    assert panel.patterns[panel.board[0].pattern][1].status == "open"
+    assert !panel.patterns[panel.board[0].pattern][2].estimated
+    assert panel.patterns[panel.board[panel.board.len() - 1].pattern][2].estimated
+}

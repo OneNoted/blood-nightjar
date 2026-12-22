@@ -200,7 +200,7 @@ details[open] .down { transform: rotate(-90deg) }
 .board-row { padding: 13px 0; border-top: 1px solid var(--line) }
 .board-row time { min-width: 52px; font-weight: 730 }
 .board-row .line-heading { gap: 9px; font-weight: 610; font-size: .96rem }
-.board-row .detail, .board-row p { font-size: .86rem; color: var(--muted); padding-left: 61px }
+.board-row .detail { font-size: .86rem; color: var(--muted); padding-left: 61px }
 .board-row .delay { margin-top: 4px; color: #a04312 }
 .map-area { grid-area: map; display: grid; grid-template-rows: minmax(0,1fr) auto; min-width: 0 }
 #map-holder { isolation: isolate; position: relative; overflow: hidden; background: #bce6f1 }

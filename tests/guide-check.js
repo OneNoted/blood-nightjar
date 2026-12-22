@@ -80,6 +80,10 @@
     expect(text("#steps").includes("08:33") && text("#steps").includes("09:00"), "pier departures");
     click("#cases button:nth-child(2)");
     expect(!text("#steps").includes("09:00"), "cancellation absent from board");
+    station("RID").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    click("#steps .board-row summary");
+    expect(text("#steps .board-row[open]").includes("Mill Lane skipped"), "removed stop on delayed service");
+    expect(text("#steps .board-row[open]").includes("08:20 to 08:22"), "actual dwell on delayed service");
     station("JR").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(text("#steps").includes("08:22") && text("#steps").includes("3 min late"), "keyboard stop and prediction");
     fits("departures");

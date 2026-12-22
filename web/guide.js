@@ -169,7 +169,33 @@ function rideName(ride) {
   return trip.headsign || nameOf(trip.stops.at(-1));
 }
 
-function serviceDetail(ride, leg) {
+function boardCalls(event) {
+  const pattern = currentPanel().patterns[event.pattern];
+  const trip = trips[event.ride.trip];
+  const offset = event.at - pattern[event.ride.board].depart;
+  const list = element("ul");
+  const status = {
+    closed: "closed", restricted: "no regular drop-off", access_unknown: "access unconfirmed",
+    inaccessible: "no step-free access", estimate_excluded: "estimate excluded"
+  };
+  for (let i = event.ride.board + 1; i < pattern.length; i++) {
+    const call = pattern[i];
+    const label = nameOf(trip.stops[i]);
+    if (call.status === "skipped") {
+      list.append(element("li", "delay", label + " skipped"));
+      continue;
+    }
+    const arrival = offset + call.arrive;
+    const departure = offset + call.depart;
+    const time = clock(arrival) + (departure > arrival ? " to " + clock(departure) : "");
+    const note = status[call.status] || (call.estimated ? "estimated" : "");
+    const suffix = note ? " (" + note + ")" : "";
+    list.append(element("li", call.status === "open" ? "" : "delay", time + "  " + label + suffix));
+  }
+  return list;
+}
+
+function serviceDetail(ride, leg, event) {
   const trip = trips[ride.trip];
   const info = element("div", "detail");
   info.append(element("p", "", routeOf(ride).name + " (" + trip.id + ")"));
@@ -182,7 +208,11 @@ function serviceDetail(ride, leg) {
   if (leg?.via.length) {
     const list = element("ul");
     for (const visit of leg.via) {
-      const mark = visit.skipped ? " (skipped)" : visit.closed ? " (closed)" : visit.estimated ? " (estimated)" : "";
+      if (visit.skipped) {
+        list.append(element("li", "delay", nameOf(visit.stop) + " (skipped)"));
+        continue;
+      }
+      const mark = visit.closed ? " (closed)" : visit.estimated ? " (estimated)" : "";
       const time = clock(visit.arrive) + (visit.depart > visit.arrive ? " to " + clock(visit.depart) : "");
       list.append(element("li", "", time + "  " + nameOf(visit.stop) + mark));
     }
@@ -192,10 +222,7 @@ function serviceDetail(ride, leg) {
     const change = leg.change;
     info.append(element("p", "", "Change time " + elapsed(change.interval_seconds) + ", minimum " + elapsed(change.minimum_seconds) + "."));
   }
-  if (!leg) {
-    const calls = trip.stops.slice(ride.board + 1).map(nameOf);
-    info.append(element("p", "", "Scheduled stops include " + calls.join(", ") + "."));
-  }
+  if (event) info.append(boardCalls(event));
   return info;
 }
 
@@ -301,7 +328,8 @@ function departures() {
     const reset = state.access ? "Show all service" : state.at ? "Use the full window" : "";
     emptyResults("No departures from " + nameOf(state.board), hint, reset, state.access ? { access: false } : { at: 0 });
   }
-  for (const { ride, at } of rows) {
+  for (const event of rows) {
+    const { ride, at } = event;
     const row = element("details", "board-row");
     const heading = element("summary", "line-heading");
     heading.append(element("time", "", clock(at)), linePill(ride), element("span", "", rideName(ride)), icon("arrow", "down"));
@@ -311,7 +339,7 @@ function departures() {
       const copy = change ? elapsed(Math.abs(change)) + (change > 0 ? " late" : " early") : ride.estimated ? "Estimated" : "On time";
       heading.lastElementChild.before(element("small", "delay", copy));
     }
-    row.append(serviceDetail(ride));
+    row.append(serviceDetail(ride, null, event));
     byId("steps").append(row);
   }
 }

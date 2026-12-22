@@ -126,6 +126,30 @@ def random_network(binary, folder, seed):
     return checks
 
 
+def check_board(binary, data, panel, fixture, stop, flags):
+    base = datetime.fromisoformat(data["start"])
+    board = json.loads(run_cli(binary, "board", fixture, stop, "20261221", "07:00", 100, "--json", "--calls", *flags))
+    expected = [entry for entry in board["departures"] if entry["departure"] <= data["end"]]
+    records = [row for row in panel["board"] if data["stops"][row["stop"]]["stop_id"] == stop]
+    for event, entry in zip(records, expected, strict=True):
+        ride = event["ride"]
+        trip = data["trips"][ride["trip"]]
+        pattern = panel["patterns"][event["pattern"]]
+        assert event["at"] == (datetime.fromisoformat(entry["departure"]) - base).total_seconds()
+        assert trip["id"] == entry["run"]["trip_id"] and ride["start_time"] == entry["run"]["start_time"]
+        assert len(trip["stops"]) == len(pattern) == ride["board"] + 1 + len(entry["calls"])
+        at = event["at"] - pattern[ride["board"]]["depart"]
+        for i, call in enumerate(entry["calls"], ride["board"] + 1):
+            offset = pattern[i]
+            assert data["stops"][trip["stops"][i]] == call["stop"]
+            assert all(offset[key] == call[key] for key in ["sequence", "status", "estimated"])
+            if call["status"] == "skipped":
+                assert call["arrival"] is None and call["departure"] is None
+            else:
+                assert at + offset["arrive"] == (datetime.fromisoformat(call["arrival"]) - base).total_seconds()
+                assert at + offset["depart"] == (datetime.fromisoformat(call["departure"]) - base).total_seconds()
+
+
 def bracken(binary, folder):
     fixture = "examples/bracken"
     output = folder / "bracken.json"
@@ -164,15 +188,8 @@ def bracken(binary, folder):
                 actual = panel_results(panel, indices[source], indices[target], lo, hi, reverse)
                 assert actual == expected, (layer["name"], mode, source, target, at, actual, expected)
                 trials += 1
-            board = json.loads(run_cli(binary, "board", fixture, "PIER", "20261221", "07:00", 100, "--json", *flags, *rider))
-            expected = []
-            for row in board["departures"]:
-                offset = int((datetime.fromisoformat(row["departure"]) - base).total_seconds())
-                if offset <= data["duration"]:
-                    expected.append((offset, row["run"]["trip_id"]))
-            actual = [(row["at"], data["trips"][row["ride"]["trip"]]["id"]) for row in panel["board"]
-                      if row["stop"] == indices["PIER"]]
-            assert actual == expected
+            for stop in ["RID", "PIER", "ART", "JB"]:
+                check_board(binary, data, panel, fixture, stop, flags + rider)
     return trials, sum(len(layer[k]["journeys"]) for k in ("standard", "step_free") for layer in data["layers"])
 
 
@@ -185,7 +202,7 @@ def main():
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as tmp:
         checks, journeys = bracken(binary, Path(tmp))
-        print(f"{journeys} journey chains, {checks} live CLI comparisons and 8 boards passed")
+        print(f"{journeys} journey chains, {checks} live CLI comparisons and onward calls from 32 boards passed")
         queries = sum(random_network(binary, Path(tmp), args.seed + i) for i in range(args.cases))
         print(f"{queries} atlas queries matched time-expanded results on {args.cases} mixed networks")
 
