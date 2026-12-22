@@ -6,12 +6,14 @@ to catch a train, walk to a ferry and connect to the island bus.
 
 ## Open the passenger guide
 
-Download `bracken.html` from the 0.9.0 release and open it directly in
+Download `bracken.html` from the 0.10.0 release and open it directly in
 a browser with JavaScript enabled. The [guide](docs/atlas.md) contains
 the whole morning timetable, an interactive schematic, journey replay
 and comparisons with three disruptions. Select a stop on the map for
 departures. Open **Missed connections** to try the next ferry, or
-compare step-free journeys during the lift outage.
+compare step-free journeys during the lift outage. Select **Signal fault**
+and **Compare holds** to see how protecting the ferry affects the
+return train, ferry and island bus.
 
 To build the same file from source, install the tools below and run
 `mise run demo`. Open `build/bracken.html` locally. No server, map
@@ -107,6 +109,21 @@ one minute short of its five-minute turnaround. It also finds a bus
 that finishes at a different stop from its next assignment. Add
 `--moves examples/operations/moves.csv` to allow a timed empty bus
 movement between those stops.
+
+### Protect a connection
+
+```sh
+mise run run -- connections examples/bracken 20261221 examples/operations/connections.csv --updates examples/updates/channel.json
+mise run run -- dispatch examples/bracken examples/operations/protect.csv --updates examples/updates/channel.json
+mise run run -- plan examples/bracken RID PARK 20261221 07:56 --step-free --updates examples/updates/channel.json --dispatch examples/operations/protect.csv
+```
+
+With the signal fault, the train leaves just two minutes to catch
+the ferry. The [dispatch policy](docs/dispatch.md) allows the boat
+to wait up to three minutes. A hold of 150 seconds makes the lift
+transfer possible. The island bus waits another 90 seconds and reaches
+Lantern Park at 08:59:30. This policy also delays the returning train
+and ferry. The ordinary timetable and input snapshot remain intact.
 
 ### Plan a fleet
 
@@ -262,7 +279,9 @@ updates and closures against an independent time-expanded reference.
 A further 35 networks combine those disruptions with route and trip
 transfer rules, checked against explicit pairs of connecting trips.
 The suite independently expands headways in 48 schedules and checks
-64 small fleet plans against exhaustive vehicle assignment.
+64 small fleet plans against exhaustive vehicle assignment. For
+dispatch it recalculates every arrival and departure to convergence
+on 36 more schedules, checking vehicle turns, decisions and boards.
 The mixed cases compare every reachable platform and enumerate possible
 first boarding times to check departure profiles. CLI examples cross-check
 GeoJSON layers against the corresponding JSON. Atlas verification
@@ -276,6 +295,7 @@ To reproduce a single static case, pass its seed to
 
 ## Releases
 
+- [0.10.0 · Protected connections and vehicle delay simulation](docs/releases/v0.10.0.md)
 - [0.9.0 · Missed connections and updated stops on departure boards](docs/releases/v0.9.0.md)
 - [0.8.0 · Offline passenger map, journey replay and atlas export](docs/releases/v0.8.0.md)
 - [0.7.0 · Service-specific transfers and interchange inspection](docs/releases/v0.7.0.md)

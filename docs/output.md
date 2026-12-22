@@ -12,6 +12,14 @@ calendar dates and times, without a UTC offset. The inclusive `earliest`
 and `latest` values bound the query. A valid query that finds nothing
 returns an empty result array. Input errors still use stderr and status 2.
 
+When using [dispatch](dispatch.md), the optional `dispatch` summary
+identifies the simulated service date, turnaround, shifted runs, extra
+release time across those runs and totals for direct holds. The input
+snapshot timestamp stays unchanged. A run's `update.simulated` flag
+distinguishes a simulated revision from an ordinary prediction. The
+entity ID stays intact for revised snapshot entries. For a newly
+projected run it takes the form `dispatch/YYYYMMDD/TRIP_ID`.
+
 ## Plans
 
 The top level gives the requested `from` and `to` IDs, the `arrive_by`

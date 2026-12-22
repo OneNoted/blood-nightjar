@@ -34,6 +34,11 @@ The timetable is fictional. Everything runs in the file.
    inbound platform after the setback. Each choice is independent.
    The guide shows the earliest recovery through noon even if
    it exceeds your deadline. Use **Original trip** to compare.
+8. Select **Signal fault** or **Fault + holds** and open **Compare
+   holds**. Compare the first choice under each policy. Select a
+   departure to open its board with the revised call expanded.
+   Open the file with `#layer=4&inspect=1` to go straight to this
+   comparison.
 
 Only journeys entirely inside the window appear. A departure board may
 include a vehicle whose last stop falls outside it. A scenario applies
@@ -90,7 +95,9 @@ PARK
 `--variants FILE` adds named comparisons to the usual timetable.
 Include the columns `name,updates,scenario`. An optional `description`
 appears with the comparison. Paths resolve beside the CSV. Each
-variant must name at least one [snapshot or closure file](updates.md).
+variant must name a [snapshot or closure file](updates.md), a
+[dispatch policy](dispatch.md) in the optional `dispatch` column,
+or a combination of these.
 See [the example](../examples/guide.csv). Every variant uses the same
 base feed, endpoints and time window. `--include-step-free` adds a
 separate accessible index to every layer.
@@ -165,6 +172,23 @@ The optional `update` field identifies the snapshot entity and signed
 delay. An intermediate visit distinguishes a skipped call, a closed
 platform and an estimated time. Connection fields use the same units
 as [plan JSON](output.md).
+
+## Operating changes
+
+A policy layer includes a `dispatch` summary and a list of
+`operations` sorted by actual departure. The optional `reference_layer`
+is the index of the first layer with the same snapshot and closures
+and no dispatch simulation. Matching uses the resolved file names.
+The guide uses that pair for **Compare holds**.
+
+Every operating change identifies a `trip`, a `stop` and an original
+stop `sequence`. The new departure `at` is inside the atlas window.
+The earlier `before` is measured on the same axis and may be negative.
+The difference is the sum of `hold_seconds` and `vehicle_seconds`
+added at this particular call. A `predecessor` trip required the
+incoming vehicle. The trip indices in `held_for` identify passengers'
+inbound services. A later call carrying only inherited delay has no
+separate entry. The dispatch summary covers the whole service date.
 
 ## HTML templates
 

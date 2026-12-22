@@ -64,12 +64,11 @@ affirmative wheelchair information inherited from a parent where
 necessary. A positive flag cannot establish actual lift availability,
 widths or slopes.
 
-A minimum
-transfer time includes walking. The planner uses the larger of that
+A minimum transfer time includes walking. The planner uses the larger of that
 minimum and the shortest physical crossing. Type 3 forbids a transfer
 without closing the footpath to people starting or ending there.
-Type 0 and type 1 allow a connection over existing paths. Vehicles
-are never held beyond their timetable. By default same-platform
+Type 0 and type 1 allow a connection over existing paths. Type 1 alone does not retime vehicles. Use a
+[dispatch policy](dispatch.md) to model an actual hold. Same-platform
 changes need no extra time. An explicit type 2 between unconnected
 platforms supplies a transfer-only link. It cannot be used for access,
 egress or a step-free trip. In-seat block continuations are unsupported.

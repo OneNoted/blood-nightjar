@@ -32,7 +32,13 @@ When one trip finishes where the next begins, the margin is the gap
 less the turnaround. A negative margin indicates a `short_turn`.
 A feasible pair is marked `ready`. These checks describe consecutive
 assignments. They do not propagate delays forward or examine work
-on neighboring service dates.
+on neighboring service dates. For a simulation that propagates
+delays through the rest of each block, try [dispatch](dispatch.md).
+Pass `--dispatch FILE` to audit the resulting work or optimize a
+new fleet for it. The policy must use the requested service date.
+Both vehicle commands inherit its movement table and turnaround.
+Explicit `--moves` or `--turnaround` options override these assumptions
+in the subsequent audit or optimization only.
 
 In Bracken the island bus finishes at Lantern Park at 08:58. Its next
 assignment starts at Glass Island at 09:18. This pair needs a vehicle
