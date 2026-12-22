@@ -48,6 +48,13 @@ The timetable is fictional. Everything runs in the file.
     board. The dark tick marks the planning limit. Red indicates
     excess demand. The passenger and load views also have direct
     links at `#layer=4&inspect=2` and `#layer=4&inspect=3`.
+11. Use **Delays** or **Test delays** from an expanded group to
+    explore late arrivals at Dock Rail. The bars, slider and arrows
+    choose among the sampled delays. Select a different group to
+    compare journeys in the same case. The URL fragment keeps the
+    extra seconds and zero-based group index. Try
+    `#layer=4&inspect=4&delay=31&group=9`. This experiment does
+    not change other views.
 
 Only journeys entirely inside the window appear. A departure board may
 include a vehicle whose last stop falls outside it. A scenario applies
@@ -126,6 +133,12 @@ fit inside the atlas window. Each batch adds two searches for every
 policy layer. The exported file includes group labels, endpoints,
 access requirements and times even for groups outside the selected
 sites. Use only inputs suitable for sharing.
+
+Add `--delays FILE` with `--demand FILE` to include a
+[delay study](stress.md) for each dispatch layer. All sampled
+arrivals must fit inside the window before dispatch. The first
+sample reuses the ordinary study. Each further sample adds two
+searches per batch. These counts share the overall export limit.
 
 ## Why the index works
 
@@ -212,7 +225,8 @@ separate entry. The dispatch summary covers the whole service date.
 When present, the layer's `study` uses the full
 [study document](demand.md#compare-two-policies) with local ISO
 arrival times and service-clock departures. These times differ
-from the relative seconds in `operations`.
+from the relative seconds in `operations`. The optional `stress`
+field is the matching [delay report](stress.md#json-version-1).
 
 ## HTML templates
 

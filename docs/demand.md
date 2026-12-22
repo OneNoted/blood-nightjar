@@ -123,4 +123,6 @@ alongside this number. For example, School pickup loses its feasible
 crossing even though the full study saves time.
 
 See [the offline guide](atlas.md) for the corresponding passenger
-filters and links from peaks to departure boards.
+filters and links from peaks to departure boards. A
+[delay study](stress.md) repeats the comparison across a range of
+possible arrival times at one stop.

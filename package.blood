@@ -1,6 +1,6 @@
 Package {
     name: "nightjar"
-    version: "0.11.0"
+    version: "0.12.0"
     src: "src"
     entry: "nightjar.main"
 }

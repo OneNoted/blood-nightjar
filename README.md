@@ -6,7 +6,7 @@ to catch a train, walk to a ferry and connect to the island bus.
 
 ## Open the passenger guide
 
-Download `bracken.html` from the 0.11.0 release and open it directly in
+Download `bracken.html` from the 0.12.0 release and open it directly in
 a browser with JavaScript enabled. The [guide](docs/atlas.md) contains
 the whole morning timetable, an interactive schematic, journey replay
 and comparisons with three disruptions. Select a stop on the map for
@@ -15,6 +15,7 @@ compare step-free journeys during the lift outage. Select **Signal fault**
 and **Compare holds** to see how protecting the ferry affects the
 return train, ferry and island bus. Switch to **Passengers** to see
 who misses a deadline and **Capacity** to find overloaded services.
+In **Delays**, try adding 30 seconds to the train, then 31 seconds.
 
 To build the same file from source, install the tools below and run
 `mise run demo`. Open `build/bracken.html` locally. No server, map
@@ -138,6 +139,18 @@ their own travel budgets. Holding connections brings eight people
 within their deadlines and puts six outside theirs. The protected
 ferry carries seven more people than its example capacity. The
 island bus carries three extra. Capacity is a diagnostic only.
+
+### Test a hold limit
+
+```sh
+mise run run -- stress examples/bracken examples/operations/protect.csv examples/operations/demand.csv examples/operations/delays.csv --updates examples/updates/channel.json --capacity examples/operations/capacity.csv
+```
+
+The [delay study](docs/stress.md) reruns both timetables for thirteen
+different train arrivals at Dock Rail. At 08:31:30 the crew can still
+hold the ferry. One second later the transfer exceeds the limit and
+the ferry leaves on schedule. Compare the Island shift and School pickup
+groups to see how this decision changes who arrives on time.
 
 ### Plan a fleet
 
@@ -298,6 +311,9 @@ dispatch it recalculates every arrival and departure to convergence
 on 36 more schedules, checking vehicle turns, decisions and boards.
 Another 24 schedules test passenger group assignments and count
 onboard passengers independently from their boarding intervals.
+The delay study repeats those event calculations over six extra
+running times on each of 16 networks and checks four separate
+snapshot replays of the Bracken example.
 The mixed cases compare every reachable platform and enumerate possible
 first boarding times to check departure profiles. CLI examples cross-check
 GeoJSON layers against the corresponding JSON. Atlas verification
@@ -306,12 +322,13 @@ with fresh CLI searches and samples all endpoint pairs in 20 small
 networks. Another 45 random schedules test how journeys continue
 from a missed connection. With local Chromium installed, `mise run test-demo` also
 exercises the complete HTML file at four viewport sizes, including
-every sample group journey and load link.
+every sample group journey, load link and delay outcome.
 To reproduce a single static case, pass its seed to
 `python3 tests/oracle.py --seed 907 --cases 1`.
 
 ## Releases
 
+- [0.12.0 · Weighted delay studies and interactive hold limits](docs/releases/v0.12.0.md)
 - [0.11.0 · Passenger demand, policy comparisons and vehicle loads](docs/releases/v0.11.0.md)
 - [0.10.0 · Protected connections and vehicle delay simulation](docs/releases/v0.10.0.md)
 - [0.9.0 · Missed connections and updated stops on departure boards](docs/releases/v0.9.0.md)

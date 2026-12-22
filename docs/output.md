@@ -23,7 +23,9 @@ projected run it takes the form `dispatch/YYYYMMDD/TRIP_ID`.
 The [passenger reports](demand.md) use the same local time convention.
 A demand report includes one optional journey per group and an
 optional list of used runs with call loads. A policy study includes
-both sets of arrivals and passenger counts by outcome.
+both sets of arrivals and passenger counts by outcome. A
+[delay report](stress.md#json-version-1) includes the modeled
+outcomes of every sample and exact integer weights.
 
 ## Plans
 
