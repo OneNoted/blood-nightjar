@@ -31,6 +31,7 @@ mise run run -- routes examples/bracken 20261221
 mise run run -- trip examples/bracken R0800
 mise run run -- board examples/bracken JCT 20261221 08:15 5
 mise run run -- changes examples/bracken DOC
+mise run run -- changes examples/bracken JCT --between R0800 C0825
 mise run run -- walk examples/bracken DR PIER --step-free
 mise run run -- when 20261225 24:20:00
 mise run run -- plan examples/bracken RID PARK 20261225 23:40
@@ -50,6 +51,11 @@ limit. Enter a date as YYYYMMDD and local agency time as HH:MM or
 H:MM:SS. Extended service hours are valid up to 47:59:59. An estimate
 appears as `~estimated` in text. Times describe the timetable, with
 no timezone conversion or daylight-saving adjustment.
+
+Check the [connection rules](docs/feeds.md#service-exceptions) with
+`changes`. At Bracken Junction the 08:00 train has a four-minute
+minimum change to the 08:25 bus, half the usual time between those
+lines. Use `plan` to check the actual wait on your travel date.
 
 ### Choose when to leave
 
@@ -227,6 +233,8 @@ The examples contain original fictional data.
 With Python 3.10 or later, `mise run verify` also exercises the CLI and
 compares 100 static networks, 40 with service updates and 30 with both
 updates and closures against an independent time-expanded reference.
+A further 35 networks combine those disruptions with route and trip
+transfer rules, checked against explicit pairs of connecting trips.
 The suite independently expands headways in 48 schedules and checks
 64 small fleet plans against exhaustive vehicle assignment.
 The mixed cases compare every reachable platform and enumerate possible
@@ -237,6 +245,7 @@ To reproduce a single static case, pass its seed to
 
 ## Releases
 
+- [0.7.0 · Service-specific transfers and interchange inspection](docs/releases/v0.7.0.md)
 - [0.6.0 · Block audits, empty movements and vehicle scheduling](docs/releases/v0.6.0.md)
 - [0.5.0 · Headways, departure profiles and connection margins](docs/releases/v0.5.0.md)
 - [0.4.0 · Reachability, network coverage and map layers](docs/releases/v0.4.0.md)

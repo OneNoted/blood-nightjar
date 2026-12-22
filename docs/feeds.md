@@ -64,8 +64,7 @@ affirmative wheelchair information inherited from a parent where
 necessary. A positive flag cannot establish actual lift availability,
 widths or slopes.
 
-Stop-specific transfer rules take precedence over station defaults.
-Rules of equal specificity for the same pair are rejected. A minimum
+A minimum
 transfer time includes walking. The planner uses the larger of that
 minimum and the shortest physical crossing. Type 3 forbids a transfer
 without closing the footpath to people starting or ending there.
@@ -73,8 +72,36 @@ Type 0 and type 1 allow a connection over existing paths. Vehicles
 are never held beyond their timetable. By default same-platform
 changes need no extra time. An explicit type 2 between unconnected
 platforms supplies a transfer-only link. It cannot be used for access,
-egress or a step-free trip. Route-specific and trip-specific transfer
-rules are unsupported, as are in-seat block continuations.
+egress or a step-free trip. In-seat block continuations are unsupported.
+
+## Service exceptions
+
+On a transfer between two stops, narrow either end with
+`from_route_id`, `to_route_id`, `from_trip_id` or `to_trip_id`.
+Leave a field empty to match any service. When both route and trip
+appear on one side, the trip must belong to that route. A trip selector
+applies to every operating date and frequency instance of its template.
+
+Nightjar picks a single rule in descending priority.
+
+1. Both trips.
+2. A trip and the other route.
+3. One trip.
+4. Both routes.
+5. One route.
+6. No service selectors.
+
+Within a level, a pair of platforms beats a station and a platform,
+which beats two stations. Two rules that could match the same services
+and platform pair with equal priority are rejected, even if they agree.
+
+`changes DIR STOP` lists the general rules and flags exceptions.
+Add `--between INCOMING_TRIP OUTGOING_TRIP` to restrict the list
+to scheduled drop-offs and connecting pickup platforms, including
+the selected rule and the physical crossing. `--step-free` checks
+both trips and the path. This lookup uses the original call patterns
+without checking dates, times or disruptions. Use `plan` for a dated
+journey and `--buffer` for extra time at each change.
 
 ## Map geometry
 

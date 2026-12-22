@@ -113,6 +113,13 @@ def main():
     assert all(f"[{trip}]" in daytime for trip in ("R0800", "F0833", "L0850"))
     overnight = run("plan", "RID", "PARK", "20261225", "23:40")
     assert "20261226 00:48:00" in overnight and "[F2420] service 20261225" in overnight
+    exact = run("changes", "JCT", "--between", "R0800", "C0825")
+    assert "240s minimum  120s walking" in exact and "trip R0800 to trip C0825" in exact
+    general = run("changes", "JCT", "--step-free", "--between", "R0710", "C0825")
+    assert "480s minimum" in general and "route RIDGE to route CROSS" in general
+    for flags, at in [([], "07:56"), (["--arrive-by"], "08:42")]:
+        result = run("plan", "RID", "HOS", "20261221", at, *flags)
+        assert "change 420s  minimum 240s  buffer 0s  spare 180s" in result
     routes = run("plan", "RID", "JB", "20261221", "07:56", "--alternatives", 4)
     assert routes.count("RID -> JB") == 2 and routes.index("[R0800]") < routes.index("[B0810]")
     assert "[B0810]" in run("plan", "RID", "JB", "20261221", "07:56", "--prefer", "walk")
