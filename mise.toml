@@ -31,3 +31,7 @@ run = [
 
 [tasks.demo]
 run = "transfusion run -- atlas examples/bracken 20261221 07:00 300 build/bracken.html --variants examples/guide.csv --include-step-free --guide web --replace"
+
+[tasks.test-demo]
+depends = ["demo"]
+run = "python3 tests/guide.py build/bracken.html"

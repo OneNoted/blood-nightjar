@@ -1,0 +1,110 @@
+(() => {
+  const report = { checks: 0 };
+  const get = selector => document.querySelector(selector);
+  const all = selector => [...document.querySelectorAll(selector)];
+  const click = selector => get(selector).click();
+  const text = selector => get(selector).textContent;
+  const set = (selector, value, type = "change") => {
+    const field = get(selector);
+    field.value = value;
+    field.dispatchEvent(new Event(type, { bubbles: true }));
+  };
+  const select = (selector, name) => {
+    const option = [...get(selector).options].find(row => row.text === name);
+    set(selector, option.value);
+  };
+  const station = id => get('[data-stop="' + id + '"]');
+  const expect = (condition, message) => {
+    if (!condition) throw new Error(message);
+    report.checks += 1;
+  };
+  const fits = label => {
+    expect(document.documentElement.scrollWidth <= document.documentElement.clientWidth, label + " page overflow");
+    for (const selector of [".controls", "#results", "#cases", "#player"]) {
+      const area = get(selector);
+      expect(area.scrollWidth <= area.clientWidth + 1, label + " " + selector + " overflow");
+    }
+  };
+  try {
+    expect(text("#summary").includes("08:00 – 08:58"), "default timetable");
+    expect(text("#count") === "1 of 3" && get("#prev").disabled, "three options");
+    expect(all(".trip-step").length === 5 && all(".station").length === 13, "journey steps and platforms");
+    expect(all("#cases strong").map(node => node.textContent).join("/") === "08:58/10:23/08:58/No trip", "arrival comparison");
+    fits("timetable");
+    click("#steps summary");
+    expect(text("#steps details[open]").includes("Mill Lane (estimated)"), "intermediate stop");
+    set("#seek", 4710, "input");
+    expect(text("#now") === "08:18:30" && text("#playing").includes("Junction Rail"), "train dwelling at junction");
+    expect(get("#vehicle").getAttribute("transform") === "translate(378 220)", "marker at rail station");
+    set("#seek", 5340, "input");
+    expect(text("#now") === "08:29:00" && text("#playing") === "Walk to Bracken Ferry, Pier 3", "at the pier walkway");
+    set("#seek", 6000, "input");
+    expect(text("#playing") === "F to Glass Island", "crossing the channel");
+    click("#play");
+    expect(get("#play").title === "Pause journey", "start replay");
+    click("#play");
+    expect(get("#play").title === "Play journey", "pause replay");
+    click("#next");
+    expect(text("#count") === "2 of 3" && text("#summary").includes("08:14 – 09:26"), "next journey");
+    expect(get("#vehicle").getAttribute("visibility") === "hidden", "stale marker cleared");
+    click("#prev");
+    click("#access");
+    expect(text("#steps").includes("via the lift") && text("#steps").includes("30 s spare"), "step-free margin");
+    click("#cases button:nth-child(3)");
+    expect(text("#summary").includes("08:10 – 09:26") && text("#steps").includes("Dock Street"), "lift outage detour");
+    fits("lift");
+    click("#cases button:nth-child(2)");
+    expect(text("#summary").includes("10:23") && text("#case-detail").includes("cancelled"), "signal fault");
+    fits("signal");
+    click("#cases button:nth-child(4)");
+    expect(text("#summary").includes("No trip") && get("#player").hidden, "storm");
+    click("#summary button");
+    expect(text("#summary").includes("08:58") && !get("#player").hidden, "restore service");
+    click("#reset");
+    station("PIER").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(get("#board-tab").getAttribute("aria-pressed") === "true", "map opens board");
+    expect(text("#steps").includes("08:33") && text("#steps").includes("09:00"), "pier departures");
+    click("#cases button:nth-child(2)");
+    expect(!text("#steps").includes("09:00"), "cancellation absent from board");
+    station("JR").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(text("#steps").includes("08:22") && text("#steps").includes("3 min late"), "keyboard stop and prediction");
+    fits("departures");
+    click("#pick-from");
+    expect(get("#from").selectedOptions[0].text.includes("Junction Rail"), "set origin from departure board");
+    click("#reset");
+    set("#time", "09:00");
+    set("#mode", "arrive");
+    expect(text("#summary").includes("08:00 – 08:58") && text("#compare-heading") === "Compare departures", "arrive by");
+    click("#swap");
+    expect(get("#to").selectedOptions[0].text === "Ridge Gardens", "reverse endpoints");
+    click("#reset");
+    select("#to", "Bracken Junction Bus");
+    expect(text("#steps").includes("Dock Rail"), "earliest arrival by rail");
+    set("#sort", "walk");
+    expect(text("#steps").includes("Dock Street") && !text("#summary").includes("walk"), "least walking by bus");
+    select("#to", "Bracken Ferry, Pier 3");
+    select("#from", "Dock Rail");
+    click("#access");
+    expect(text("#count") === "1 of 1" && text("#summary").includes("08:00:30"), "continuous walk only");
+    const final = get(".trip-step:last-child time").getBoundingClientRect();
+    expect(final.right < get(".trip-step:last-child .node").getBoundingClientRect().left, "precise times clear the stop marker");
+    fits("walk");
+    select("#to", "Dock Rail");
+    expect(text("#summary").includes("Already there"), "same endpoint");
+    set("#time", "06:00");
+    expect(!get("#time-error").hidden && text("#time-error").includes("07:00"), "out-of-range time");
+    click("#reset");
+    click("#plus");
+    expect(get("#map").classList.contains("zoomed") && !get("#minus").disabled, "zoom in");
+    click("#fit");
+    expect(!get("#map").classList.contains("zoomed") && get("#minus").disabled, "reset zoom");
+    expect(performance.getEntriesByType("resource").every(entry => !entry.name.startsWith("http")), "no network loads");
+  } catch (error) {
+    report.error = error.stack || error.message;
+  }
+  const result = document.createElement("pre");
+  result.id = "verification";
+  result.textContent = JSON.stringify(report);
+  document.head.replaceChildren();
+  document.body.replaceChildren(result);
+})();
