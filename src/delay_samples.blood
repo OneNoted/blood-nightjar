@@ -1,0 +1,91 @@
+namespace nightjar
+
+const MAX_DELAY_SAMPLES: u64 = 128
+const MAX_DELAY_WEIGHT: u64 = 1000
+
+struct DelayPoint {
+    extra_seconds: u64
+    weight: u64
+}
+
+struct DelaySamples {
+    day: u64
+    target: CallRef
+    arrival: u64
+    room: u64
+    points: Vec<DelayPoint> = []
+    total_weight: u64 = 0
+}
+
+fn delay_target(feed: Feed, day: u64, row: Row) -> DelaySamples fails { Invalid } {
+    let target = scheduled_point(feed.catalog, row, "trip_id", "stop_sequence")?
+    if target.pos == 0 { fail Invalid { why: "${row.source}: choose an arrival after the first stop" } }
+    let trip = feed.catalog.trips[target.trip]
+    let instance = call_state(feed, day, target, false)
+    if instance.missing != "" {
+        fail Invalid { why: "${row.source}: ${trip.id} arrival unavailable (${instance.missing})" }
+    }
+    let last = trip.calls.len() - 1
+    let finish = trip.calls[last].departure
+    if fixed_revision(feed.snapshot, target.trip, day) is .Some(i) {
+        finish = feed.snapshot.revisions[i].calls[last].departure
+    }
+    DelaySamples { day, target, arrival: instance.call.arrival, room: 2 * DAY - 1 - finish }
+}
+
+fn append_delay(mut samples: DelaySamples, row: Row) fails { Invalid } {
+    if samples.points.len() >= MAX_DELAY_SAMPLES {
+        fail Invalid { why: "${row.source}: maximum $MAX_DELAY_SAMPLES delay samples" }
+    }
+    let extra = unsigned(field(row, "extra_seconds")?, samples.room, "${row.source}: extra_seconds")?
+    let weight = unsigned(field(row, "weight")?, MAX_DELAY_WEIGHT, "${row.source}: weight")?
+    if weight == 0 { fail Invalid { why: "${row.source}: weight must be positive" } }
+    if samples.total_weight + weight > MAX_DELAY_WEIGHT {
+        fail Invalid { why: "${row.source}: total sample weight exceeds $MAX_DELAY_WEIGHT" }
+    }
+    if samples.points.len() == 0 {
+        if extra != 0 { fail Invalid { why: "${row.source}: first sample must have zero extra seconds" } }
+    } else if extra <= samples.points[samples.points.len() - 1].extra_seconds {
+        fail Invalid { why: "${row.source}: extra_seconds must strictly increase" }
+    }
+    samples.total_weight += weight
+    samples.points.push(DelayPoint { extra_seconds: extra, weight })
+}
+
+fn delay_samples(feed: Feed, day: u64, mut table: Table) -> DelaySamples fails { Invalid } {
+    let columns = ["trip_id", "stop_sequence", "extra_seconds", "weight"]
+    require_columns(table, columns)?
+    if table.columns.len() != columns.len() { fail Invalid { why: "${table.file}: unexpected delay column" } }
+    let first = next_row(mut table)? ?? fail Invalid { why: "${table.file}: no delay samples" }
+    let samples = delay_target(feed, day, first)?
+    append_delay(mut samples, first)?
+    loop {
+        let row = next_row(mut table)? ?? break
+        let point = scheduled_point(feed.catalog, row, "trip_id", "stop_sequence")?
+        if samples.target.trip != point.trip || samples.target.pos != point.pos {
+            fail Invalid { why: "${row.source}: use one trip and stop sequence for every sample" }
+        }
+        append_delay(mut samples, row)?
+    }
+    if samples.points.len() < 2 { fail Invalid { why: "${table.file}: expected at least two delay samples" } }
+    samples
+}
+
+fn read_delays(feed: Feed, day: u64, file: str) -> DelaySamples needs { std.sys.Fs } fails { Invalid } {
+    let table = open_table(file, read_text(file)?, [])?
+    delay_samples(feed, day, mut table)?
+}
+
+fn delayed_feed(source: Feed, samples: DelaySamples, point: DelayPoint) -> Feed {
+    let feed = source.clone()
+    if point.extra_seconds == 0 { return feed }
+    let index = projection_index(mut feed.snapshot, source.catalog, samples.target.trip, samples.day, "stress")
+    let revision = feed.snapshot.revisions[index].clone()
+    revision.simulated = true
+    for i in samples.target.pos..revision.calls.len() {
+        revision.calls[i].arrival += point.extra_seconds
+        revision.calls[i].departure += point.extra_seconds
+    }
+    feed.snapshot.revisions[index] = move revision
+    feed
+}

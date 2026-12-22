@@ -29,11 +29,10 @@ struct ConnectionReview {
     status: str = "no_path"
 }
 
-fn protected_call(catalog: Catalog, row: Row, side: str) -> CallRef fails { Invalid } {
-    let index = reference(row, "${side}_trip_id", catalog.trip_ids)?
+fn scheduled_point(catalog: Catalog, row: Row, id_column: str, field_name: str) -> CallRef fails { Invalid } {
+    let index = reference(row, id_column, catalog.trip_ids)?
     let trip = catalog.trips[index]
     if trip.bands.len() > 0 { fail Invalid { why: "${row.source}: ${trip.id} is a frequency template" } }
-    let field_name = "${side}_sequence"
     let sequence = unsigned(field(row, field_name)?, 4294967295, "${row.source}: $field_name")?
     let lo: u64 = 0
     let hi = trip.calls.len()
@@ -43,11 +42,19 @@ fn protected_call(catalog: Catalog, row: Row, side: str) -> CallRef fails { Inva
     }
     let label = "${row.source}: ${trip.id} sequence $sequence"
     if lo == trip.calls.len() || trip.calls[lo].sequence != sequence { fail Invalid { why: "$label not found" } }
-    if side == "from" && (lo == 0 || trip.calls[lo].dropoff != 0) { fail Invalid { why: "$label cannot drop off" } }
-    if side == "to" && (lo + 1 == trip.calls.len() || trip.calls[lo].pickup != 0) {
+    CallRef { trip: index, pos: lo }
+}
+
+fn protected_call(catalog: Catalog, row: Row, side: str) -> CallRef fails { Invalid } {
+    let point = scheduled_point(catalog, row, "${side}_trip_id", "${side}_sequence")?
+    let trip = catalog.trips[point.trip]
+    let call = trip.calls[point.pos]
+    let label = "${row.source}: ${trip.id} sequence ${call.sequence}"
+    if side == "from" && (point.pos == 0 || call.dropoff != 0) { fail Invalid { why: "$label cannot drop off" } }
+    if side == "to" && (point.pos + 1 == trip.calls.len() || call.pickup != 0) {
         fail Invalid { why: "$label cannot pick up" }
     }
-    CallRef { trip: index, pos: lo }
+    point
 }
 
 fn protections(catalog: Catalog, mut table: Table) -> Vec<Protection> fails { Invalid } {

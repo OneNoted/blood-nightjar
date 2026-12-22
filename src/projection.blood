@@ -9,11 +9,11 @@ struct DispatchSummary {
     total_hold_seconds: u64
 }
 
-fn projection_index(mut snapshot: Snapshot, catalog: Catalog, trip: u64, day: u64) -> u64 {
+fn projection_index(mut snapshot: Snapshot, catalog: Catalog, trip: u64, day: u64, source: str) -> u64 {
     if fixed_revision(snapshot, trip, day) is .Some(i) { return i }
     let entries: Vec<u64> = snapshot.by_trip.get(trip) ?? []
     let template = catalog.trips[trip]
-    let id = "dispatch/${date_name(day)}/${template.id}"
+    let id = "$source/${date_name(day)}/${template.id}"
     let index = snapshot.revisions.len()
     snapshot.revisions.push(Revision {
         id, trip, day, start: template.calls[0].departure, calls: template.calls.clone(),
@@ -37,7 +37,7 @@ fn apply_projection(source: Feed, day: u64, report: DispatchReport) -> Feed fail
     })
     for shift in report.shifts {
         let trip = source.catalog.trip_ids.get(shift.trip_id) ?? fail Invalid { why: "unknown shifted trip ${shift.trip_id}" }
-        let index = projection_index(mut result.snapshot, source.catalog, trip, day)
+        let index = projection_index(mut result.snapshot, source.catalog, trip, day, "dispatch")
         let revision = result.snapshot.revisions[index].clone()
         revision.simulated = true
         let delay = shift.start_delay_seconds

@@ -1,0 +1,55 @@
+namespace nightjar
+
+fn sample_delays(feed: Feed, rows: str) -> DelaySamples fails { Invalid } {
+    let table = open_table("test.csv", "trip_id,stop_sequence,extra_seconds,weight\n$rows", [])?
+    delay_samples(feed, service_day("20261225")?, mut table)?
+}
+
+test "a delay sample starts on the approach and leaves the input prediction intact" {
+    let feed = turn_feed()?
+    feed.snapshot = forecast(feed, ",\"delay\":60")?
+    let samples = sample_delays(feed, "T,2,0,9\nT,2,61,1")?
+    assert samples.total_weight == 10 && samples.points.len() == 2 && samples.arrival == 29460
+    let original = feed.snapshot.revisions[0]
+    let revised = delayed_feed(feed, samples, samples.points[1])
+    let actual = revised.snapshot.revisions[0]
+    assert actual.simulated && actual.id == original.id && actual.start == original.start
+    assert actual.calls[0].departure == 28920
+    assert actual.calls[1].arrival == 29521 && actual.calls[1].departure == 29581
+    assert feed.snapshot.revisions[0].calls[1].arrival == 29460
+    assert !delayed_feed(feed, samples, samples.points[0]).snapshot.revisions[0].simulated
+    let options = VehicleOptions { day: samples.day, turnaround: 240 }
+    let report = simulate_turns(revised, options)?
+    assert report.shifts.len() == 1 && report.shifts[0].start_delay_seconds == 121
+}
+
+test "extra running time moves later calls together without changing the scheduled run" {
+    let calls = "T,A,1,8:00:00,8:00:00,,\nT,B,4,8:11:00,8:12:00,,\nT,A,8,8:45:00,8:45:00,,"
+    let feed = tiny_feed("T,R,D,1,1", calls, "", "")?
+    let samples = sample_delays(feed, "T,4,0,1\nT,4,300,1")?
+    let revised = delayed_feed(feed, samples, samples.points[1])
+    let actual = revised.snapshot.revisions[0]
+    assert actual.id == "stress/20261225/T" && actual.start == 28800
+    assert actual.calls[0].departure == 28800 && actual.calls[1].departure == 29820
+    assert actual.calls[2].arrival == 31800
+    let board = departures(revised, [1], forward_span(instant("20261225", "08:14")?, 300), 1, Rider {})
+    assert board.len() == 1 && board[0].at == instant("20261225", "08:17")?
+    assert feed.snapshot.revisions.len() == 0
+}
+
+test "samples require a single active approach and a bounded ordered distribution" {
+    let feed = turn_feed()?
+    let cases = ["", "T,2,0,1", "T,2,1,1\nT,2,2,1", "T,2,0,1\nT,2,0,1",
+        "T,2,0,1\nT,2,10,1\nT,2,3,1", "T,2,0,1\nU,2,20,1", "T,2,0,1\nT,2,10,0",
+        "T,2,0,999\nT,2,10,2", "T,2,0,10\nT,2,150000,5", "T,1,0,1\nT,1,10,1",
+        "T,3,0,1\nT,3,50,1", "X,2,0,1\nX,2,10,1"]
+    for rows in cases { assert (try sample_delays(feed, rows)) is .Err }
+    let large = "T,2,0,1"
+    for i in 1..129 { large.push("\nT,2,$i,1") }
+    assert (try sample_delays(feed, large)) is .Err
+    feed.snapshot = forecast(feed, ",\"delay\":60")?
+    feed.snapshot.revisions[0].skipped.push(2)
+    assert (try sample_delays(feed, "T,2,0,1\nT,2,60,1")) is .Err
+    feed.snapshot.revisions[0].canceled = true
+    assert (try sample_delays(feed, "T,2,0,1\nT,2,60,1")) is .Err
+}
