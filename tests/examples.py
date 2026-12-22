@@ -109,7 +109,26 @@ def main():
     assert predicted["dispatch"] == solved["dispatch"]
     rejected("policy is for service", "blocks", fixture, "20261222", *projected)
     rejected("unknown dispatch option", "dispatch", fixture, policy, *projected)
+    protective = "examples/operations/protect.csv"
+    requests = "examples/operations/connections.csv"
+    hold = json.loads(run("dispatch", protective, "--updates", changes, "--json"))
+    assert [row["status"] for row in hold["decisions"]] == ["held", "held", "ready"]
+    assert hold["held_departures"] == 2 and hold["total_hold_seconds"] == 240
+    assert {row["trip_id"]: row["delay_seconds"] for row in hold["shifts"]} == {
+        "F0833": 150, "R0835": 60, "L0850": 90, "F0852": 150}
+    flags = ("--dispatch", protective, "--updates", changes, "--json")
+    checked = json.loads(run("connections", "20261221", requests, *flags))
+    assert [row["margin_seconds"] for row in checked["connections"]] == [0, 0, 60]
+    held = json.loads(run("plan", "RID", "PARK", "20261221", "07:56", "--step-free", *flags))
+    assert held["journeys"][0]["arrival"] == "2026-12-21T08:59:30"
+    reverse = json.loads(run("plan", "RID", "PARK", "20261221", "09:00", "--step-free", "--arrive-by", *flags))
+    assert reverse["journeys"][0]["departure"] == "2026-12-21T08:01:00"
+    assert not json.loads(run("blocks", "20261221", "--issues-only", *flags))["issues"]
+    assert not json.loads(run("plan", "RID", "PARK", "20261221", "09:00", "--step-free", "--buffer", 1,
+                              "--hours", 1, "--arrive-by", *flags))["journeys"]
     lift = "examples/updates/lift.csv"
+    disabled = json.loads(run("dispatch", protective, "--updates", changes, "--scenario", lift, "--json"))
+    assert disabled["held_departures"] == 0 and disabled["decisions"][0]["status"] == "no_path"
     storm = "examples/updates/storm.csv"
     detour = run("plan", "RID", "PARK", "20261221", "07:56", "--step-free", "--scenario", lift)
     assert "[B0810]" in detour and "09:26:00" in detour and "lift out of service" in detour
