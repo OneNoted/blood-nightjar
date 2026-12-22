@@ -49,6 +49,37 @@ The top level identifies the requested `stop_id`. Each entry in
 wheelchair boarding code and a `point` containing latitude and longitude
 or null when no coordinates are available.
 
+With `--calls`, each departure includes a `calls` array of subsequent
+stops on the run, in order. Otherwise the field is null. A call has a
+`stop`, original `sequence`, local `arrival` and `departure`, an
+`estimated` flag and a drop-off `status`.
+
+| Status | Meaning |
+| --- | --- |
+| `open` | Ordinary drop-off is possible with these rider options. |
+| `skipped` | The update removed this call. Both timestamps are null. |
+| `closed` | The platform or its station is closed in the scenario. |
+| `restricted` | The service does not allow ordinary drop-off. |
+| `inaccessible`, `access_unknown` | The step-free filter excludes this platform. |
+| `estimate_excluded` | The scheduled-only filter excludes this time. |
+| `outside_calendar` | Arrival falls beyond year 9999. Unsupported timestamps are null. |
+
+## Recovery
+
+A [recovery report](recovery.md) wraps the first choice in a `plan`
+document and gives the inclusive `cutoff` for fallback journeys.
+Each element of `changes` describes a separate setback. The zero-based
+`inbound_leg` and `onward_leg` index rides in the original itinerary.
+An intervening walk has yet to start. At the `available` instant the
+passenger has used `spent_rides` and `spent_walk_seconds`.
+
+`connection_possible` is true if `extra_seconds` fits in
+`spare_seconds`. Each journey in `remaining` starts at `available`
+and includes the initial wait. Its first ride still has a connection
+margin. `arrival_change_seconds` compares the first option's arrival
+to the original arrival. It is null if the array is empty. No changes
+are listed for a direct journey or an empty plan.
+
 ## Reach
 
 A reach document has a `stop_id` for the requested anchor, an

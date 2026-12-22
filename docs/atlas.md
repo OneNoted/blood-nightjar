@@ -27,7 +27,13 @@ The timetable is fictional. Everything runs in the file.
 6. Select a scenario under the map. Each figure compares the first
    option for the current search and sorting preference, independent
    of which individual departure you have paged to. In Departures,
-   the figures compare the next boardable service.
+   the figures compare the next boardable service. Open a row for
+   later calls, including any closures, skips and estimates.
+7. For journeys with a transfer, open **Missed connections** and
+   select one missed departure. The map and replay start at the
+   inbound platform after the setback. Each choice is independent.
+   The guide shows the earliest recovery through noon even if
+   it exceeds your deadline. Use **Original trip** to compare.
 
 Only journeys entirely inside the window appear. A departure board may
 include a vehicle whose last stop falls outside it. A scenario applies
@@ -45,7 +51,8 @@ failure for a passenger who needs a step-free transfer.
 ```sh
 mise run run -- plan examples/bracken RID PARK 20261221 07:56
 mise run run -- plan examples/bracken RID PARK 20261221 07:56 --step-free --scenario examples/updates/lift.csv
-mise run run -- board examples/bracken PIER 20261221 07:56 --updates examples/updates/channel.json
+mise run run -- board examples/bracken RID 20261221 07:56 1 --calls --updates examples/updates/channel.json
+mise run run -- recover examples/bracken RID PARK 20261221 07:56
 ```
 
 Look for the same arrival time, boarding count and walking duration.
@@ -88,6 +95,12 @@ See [the example](../examples/guide.csv). Every variant uses the same
 base feed, endpoints and time window. `--include-step-free` adds a
 separate accessible index to every layer.
 
+`--with-recovery` includes the earliest onward journey after each
+[missed connection](recovery.md). The exporter shares one additional
+search across destinations with the same inbound trip, platform,
+available time and spent rides and walking. These searches and
+their results count against the same export limits.
+
 ## Why the index works
 
 For each origin, the exporter finds every platform reachable on foot.
@@ -115,7 +128,7 @@ of all frequency departures.
 ## JSON version 1
 
 Indices are zero-based. The top-level `start` and `end` are ISO local
-times in the agency's `timezone`. All event times, including journey
+times in the agency's `timezone`. All absolute event times, including journey
 and leg `start` and `end`, board `at` and intermediate `arrive` and
 `depart`, are seconds from the inclusive lower bound. `duration` is
 the upper bound in the same units. No UTC conversion is applied.
@@ -128,10 +141,22 @@ the upper bound in the same units. No UTC conversion is applied.
 | `paths` | Directed edges referenced by walk segments. Each has a mode and duration in seconds. |
 | `layers` | One per variant. The first is scheduled service. Each holds its name, description, optional update timestamp and closures. |
 | `standard`, `step_free` | Per-layer passenger panels. The second is null unless requested. |
-| `panel.board` | Sorted departures with a stop index and ride metadata. |
+| `panel.board` | Sorted departures with a stop index, a pattern index and ride metadata. |
+| `panel.patterns` | Arrays of shared call offsets, stop sequences, estimates and drop-off status. |
 | `panel.walks` | Flexible direct walks with endpoint indices, seconds and path references. |
 | `panel.journeys` | Endpoints, times, ride count, walk seconds and ordered indices into `panel.legs`. |
 | `panel.legs` | Shared actions with endpoints, times, paths, optional ride, intermediate visits and the preceding connection margin. |
+| `panel.backups` | Shared recoveries indexed by each journey's `backups` in change order. |
+
+Each backup gives the passenger's `available` time in seconds from
+the lower bound and one `remaining` journey, or null if none fits.
+The latter reuses the panel's leg array and has no backups of its own.
+
+For a board row, get `pattern = panel.patterns[row.pattern]`. Subtract
+`pattern[row.ride.board].depart` from `row.at`, then add each later
+call's `arrive` or `depart` to obtain the event time. The offsets are
+relative to the first arrival on the vehicle. Ignore times for a
+skipped call. See [board status codes](output.md#boards).
 
 A ride identifies its trip, original service date and scheduled first
 departure, including extended times. The board and alight positions

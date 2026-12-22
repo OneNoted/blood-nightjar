@@ -6,11 +6,12 @@ to catch a train, walk to a ferry and connect to the island bus.
 
 ## Open the passenger guide
 
-Download `bracken.html` from the 0.8.0 release and open it directly in
+Download `bracken.html` from the 0.9.0 release and open it directly in
 a browser with JavaScript enabled. The [guide](docs/atlas.md) contains
 the whole morning timetable, an interactive schematic, journey replay
 and comparisons with three disruptions. Select a stop on the map for
-departures. Try the step-free option during the lift outage.
+departures. Open **Missed connections** to try the next ferry, or
+compare step-free journeys during the lift outage.
 
 To build the same file from source, install the tools below and run
 `mise run demo`. Open `build/bracken.html` locally. No server, map
@@ -42,6 +43,7 @@ mise run run -- services examples/bracken 20261225
 mise run run -- routes examples/bracken 20261221
 mise run run -- trip examples/bracken R0800
 mise run run -- board examples/bracken JCT 20261221 08:15 5
+mise run run -- board examples/bracken RID 20261221 07:56 1 --calls --updates examples/updates/channel.json
 mise run run -- changes examples/bracken DOC
 mise run run -- changes examples/bracken JCT --between R0800 C0825
 mise run run -- walk examples/bracken DR PIER --step-free
@@ -57,9 +59,9 @@ platforms. Use an entrance ID to include the walk inside the station.
 `plan` finds the earliest arrival over the next 24 hours. With
 `--arrive-by` the time is a deadline and the search finds the latest
 departure. Set `--hours N` to search 1 to 168 hours in either direction.
-`board` lists
-up to ten boardable departures by default, or 1 to 100 if you give a
-limit. Enter a date as YYYYMMDD and local agency time as HH:MM or
+`board` lists up to ten boardable departures by default, or 1 to 100
+if you give a limit. Add `--calls` for remaining stops on each run,
+including revised times, skipped stops and drop-off restrictions. Enter a date as YYYYMMDD and local agency time as HH:MM or
 H:MM:SS. Extended service hours are valid up to 47:59:59. An estimate
 appears as `~estimated` in text. Times describe the timetable, with
 no timezone conversion or daylight-saving adjustment.
@@ -68,6 +70,18 @@ Check the [connection rules](docs/feeds.md#service-exceptions) with
 `changes`. At Bracken Junction the 08:00 train has a four-minute
 minimum change to the 08:25 bus, half the usual time between those
 lines. Use `plan` to check the actual wait on your travel date.
+
+### What if I miss the ferry?
+
+```sh
+mise run run -- recover examples/bracken RID PARK 20261221 07:56
+mise run run -- recover examples/bracken RID PARK 20261221 09:00 --arrive-by --overrun 30 --step-free
+```
+
+The train leaves a minute to spare for the 08:33 ferry. Lose 61 seconds
+after alighting and the next crossing gets you to the park at 09:26.
+The [recovery report](docs/recovery.md) tests each change independently.
+Try `--late 30` to see which connections survive a fixed delay.
 
 ### Choose when to leave
 
@@ -223,7 +237,7 @@ disappear from the shorter search window.
 
 ## Machine-readable results
 
-Add `--json` to `plan`, `reach`, `board` or `impact` for one versioned document on stdout.
+Add `--json` to `plan`, `recover`, `reach`, `board` or `impact` for one versioned document on stdout.
 Local timestamps include the calendar date. Each vehicle run also has
 its service date and extended first-stop time. See the [output fields](docs/output.md).
 
@@ -254,13 +268,15 @@ first boarding times to check departure profiles. CLI examples cross-check
 GeoJSON layers against the corresponding JSON. Atlas verification
 reconstructs every saved Bracken journey, compares boards and itineraries
 with fresh CLI searches and samples all endpoint pairs in 20 small
-networks. With local Chromium installed, `mise run test-demo` also
+networks. Another 45 random schedules test how journeys continue
+from a missed connection. With local Chromium installed, `mise run test-demo` also
 exercises the complete HTML file at four viewport sizes.
 To reproduce a single static case, pass its seed to
 `python3 tests/oracle.py --seed 907 --cases 1`.
 
 ## Releases
 
+- [0.9.0 · Missed connections and updated stops on departure boards](docs/releases/v0.9.0.md)
 - [0.8.0 · Offline passenger map, journey replay and atlas export](docs/releases/v0.8.0.md)
 - [0.7.0 · Service-specific transfers and interchange inspection](docs/releases/v0.7.0.md)
 - [0.6.0 · Block audits, empty movements and vehicle scheduling](docs/releases/v0.6.0.md)
