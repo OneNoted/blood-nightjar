@@ -74,7 +74,8 @@ fn departures(feed: Feed, stops: Vec<u64>, span: Span, limit: u64, rider: Rider)
     board
 }
 
-fn show_board(feed: Feed, id: str, span: Span, board: Vec<Departure>) -> str {
+fn show_board(feed: Feed, id: str, request: BoardRequest, board: Vec<Departure>) -> str {
+    let span = request.span
     let result = "$id  departures from ${civil(span.lo)}"
     if board.len() == 0 { return "$result\nNo departures through ${civil(span.hi)}" }
     for item in board {
@@ -86,16 +87,18 @@ fn show_board(feed: Feed, id: str, span: Span, board: Vec<Departure>) -> str {
         if item.run.day != item.at / DAY { result.push("  service ${date_name(item.run.day)}") }
         if item.estimated { result.push("  ~estimated") }
         result.push(prediction_text(prediction(feed, item.run, item.call, .None)))
+        if request.calls { result.push(show_onward(downstream(feed, item, request.rider), item.at)) }
     }
     result
 }
 
 struct BoardRequest {
     span: Span
-    limit: u64
-    rider: Rider
-    files: Sources
-    json: bool
+    limit: u64 = 10
+    rider: Rider = Rider {}
+    files: Sources = Sources {}
+    json: bool = false
+    calls: bool = false
 }
 
 fn board_request(words: Vec<str>) -> BoardRequest fails { Invalid } {
@@ -113,6 +116,7 @@ fn board_request(words: Vec<str>) -> BoardRequest fails { Invalid } {
     }
     let rider = Rider {}
     let json = false
+    let calls = false
     let files = Sources {}
     let seen: Map<str, bool> = Map.new()
     while i < words.len() {
@@ -121,13 +125,14 @@ fn board_request(words: Vec<str>) -> BoardRequest fails { Invalid } {
         if seen.contains(flag) { fail Invalid { why: "duplicate option $flag" } }
         seen.insert(flag.clone(), true)
         if flag == "--json" { json = true; continue }
+        if words[0] == "board" && flag == "--calls" { calls = true; continue }
         if set_source(mut files, words, i, flag)? {
             i += 1
             continue
         }
         if !set_preference(mut rider, flag) { fail Invalid { why: "unknown ${words[0]} option '$flag'" } }
     }
-    BoardRequest { span: forward_span(at, horizon), limit, rider, files: move files, json }
+    BoardRequest { span: forward_span(at, horizon), limit, rider, files: move files, json, calls }
 }
 
 fn board_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
@@ -135,6 +140,6 @@ fn board_command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } 
     let feed = operating_feed(words[1], request.files)?
     let stops = platforms(feed.places, words[2])?
     let board = departures(feed, stops, request.span, request.limit, request.rider)
-    if request.json { return std.json.encode(board_document(feed, words[2], request.span, board)) }
-    "${snapshot_heading(feed)}${show_board(feed, words[2], request.span, board)}"
+    if request.json { return std.json.encode(board_document(feed, words[2], request, board)) }
+    "${snapshot_heading(feed)}${show_board(feed, words[2], request, board)}"
 }

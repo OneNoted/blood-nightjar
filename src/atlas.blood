@@ -128,24 +128,13 @@ fn atlas_ride(feed: Feed, run: Run, board: u64, alight: Option<u64>, estimated: 
 fn ride_visits(feed: Feed, ride: Ride, start: u64) -> Vec<AtlasVisit> {
     let visits: Vec<AtlasVisit> = []
     if ride.alight == ride.board + 1 { return visits }
-    let template = feed.catalog.trips[ride.run.trip]
-    let calls = template.calls.clone()
-    let skipped: Vec<u64> = []
-    if ride.run.revision is .Some(i) {
-        calls = feed.snapshot.revisions[i].calls.clone()
-        skipped = feed.snapshot.revisions[i].skipped.clone()
-    }
-    let first = ride.run.start - ride.run.day * DAY
-    let approximate = false
-    for band in template.bands {
-        if first >= band.start && first < band.end { approximate = !band.exact; break }
-    }
-    let base = calls[ride.board].departure
+    let trip = run_calls(feed, ride.run)
+    let base = trip.calls[ride.board].departure
     for i in ride.board + 1..ride.alight {
-        let call = calls[i]
+        let call = trip.calls[i]
         visits.push(AtlasVisit {
             stop: call.stop, arrive: start + call.arrival - base, depart: start + call.departure - base,
-            estimated: approximate || call.estimated, skipped: skipped.contains(call.sequence),
+            estimated: trip.approximate || call.estimated, skipped: trip.skipped.contains(call.sequence),
             closed: closed_stop(feed.places, call.stop),
         })
     }

@@ -1,0 +1,107 @@
+namespace nightjar
+
+struct RunCalls {
+    calls: Vec<Call>
+    skipped: Vec<u64> = []
+    approximate: bool = false
+}
+
+struct CallOffset {
+    arrive: u64
+    depart: u64
+    sequence: u64
+    estimated: bool
+    status: str
+}
+
+struct OnwardCall {
+    stop: StopRecord
+    sequence: u64
+    arrival: Option<str> = .None
+    departure: Option<str> = .None
+    estimated: bool
+    status: str
+}
+
+fn run_calls(feed: Feed, run: Run) -> RunCalls {
+    if run.revision is .Some(i) {
+        let revised = feed.snapshot.revisions[i]
+        return RunCalls { calls: revised.calls.clone(), skipped: revised.skipped.clone() }
+    }
+    let template = feed.catalog.trips[run.trip]
+    let start = run.start - run.day * DAY
+    let result = RunCalls { calls: template.calls.clone() }
+    for band in template.bands {
+        if start >= band.start && start < band.end { result.approximate = !band.exact; break }
+    }
+    result
+}
+
+fn dropoff_status(places: Places, rider: Rider, trip: RunCalls, call: Call) -> str {
+    if trip.skipped.contains(call.sequence) { return "skipped" }
+    if closed_stop(places, call.stop) { return "closed" }
+    if call.dropoff != 0 { return "restricted" }
+    if rider.step_free {
+        let access = boarding_access(places, call.stop)
+        if access == 0 { return "access_unknown" }
+        if access == 2 { return "inaccessible" }
+    }
+    if rider.scheduled_only && (call.estimated || trip.approximate) { return "estimate_excluded" }
+    "open"
+}
+
+fn call_offsets(places: Places, trip: RunCalls, rider: Rider) -> Vec<CallOffset> {
+    let offsets: Vec<CallOffset> = []
+    let first = trip.calls[0].arrival
+    for call in trip.calls {
+        offsets.push(CallOffset {
+            arrive: call.arrival - first, depart: call.departure - first, sequence: call.sequence,
+            estimated: trip.approximate || call.estimated, status: dropoff_status(places, rider, trip, call),
+        })
+    }
+    offsets
+}
+
+fn downstream(feed: Feed, row: Departure, rider: Rider) -> Vec<OnwardCall> {
+    let trip = run_calls(feed, row.run)
+    let offsets = call_offsets(feed.places, trip, rider)
+    let at = row.at - offsets[row.call].depart
+    let result: Vec<OnwardCall> = []
+    for i in row.call + 1..trip.calls.len() {
+        let point = offsets[i]
+        let entry = OnwardCall {
+            stop: stop_record(feed.places, trip.calls[i].stop), sequence: point.sequence,
+            estimated: point.estimated, status: point.status.clone(),
+        }
+        if point.status != "skipped" {
+            if at + point.arrive <= LAST_SECOND { entry.arrival = .Some(local_time(at + point.arrive)) }
+            else { entry.status = "outside_calendar" }
+            if at + point.depart <= LAST_SECOND { entry.departure = .Some(local_time(at + point.depart)) }
+        }
+        result.push(move entry)
+    }
+    result
+}
+
+fn board_clock(value: str, day: str) -> str {
+    if value[0..10] == day[0..10] { return value[11..].clone() }
+    "${value[0..10]} ${value[11..]}"
+}
+
+fn show_onward(calls: Vec<OnwardCall>, boarding: u64) -> str {
+    let day = local_time(boarding)
+    let text = ""
+    for call in calls {
+        text.push("\n  ")
+        if call.arrival is .Some(at) {
+            text.push("${board_clock(at, day)}  ")
+            if call.departure is .Some(departs) {
+                if departs != at { text.push("until ${board_clock(departs, day)}  ") }
+            }
+        }
+        text.push("${call.stop.stop_id} (${call.stop.name})")
+        if call.status != "open" { text.push("  ${call.status}") }
+        if call.estimated && call.status != "skipped" { text.push("  ~estimated") }
+    }
+    text
+}

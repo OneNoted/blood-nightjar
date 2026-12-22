@@ -36,8 +36,8 @@ test "boards include yesterday's overnight service and mark its actual service d
     assert departures(feed, [0], forward_span(at - 600, 700), 4, Rider {}).len() == 0
     let first = forward_span(at, 60)
     let second = forward_span(at + 1, 60)
-    assert show_board(feed, "B", first, departures(feed, [1], first, 10, Rider {})).contains("service 20261225  ~estimated")
-    assert show_board(feed, "B", second, departures(feed, [1], second, 10, Rider {})).contains("No departures")
+    assert show_board(feed, "B", BoardRequest { span: first }, departures(feed, [1], first, 10, Rider {})).contains("service 20261225  ~estimated")
+    assert show_board(feed, "B", BoardRequest { span: second }, departures(feed, [1], second, 10, Rider {})).contains("No departures")
     assert (try platforms(feed.places, "Z")) is .Err
 }
 

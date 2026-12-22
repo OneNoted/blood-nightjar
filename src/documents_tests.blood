@@ -21,7 +21,7 @@ test "JSON itinerary preserves original IDs and partitions waiting from walking"
 test "board JSON distinguishes overnight run identity from local display time" {
     let feed = frequency_feed("T,24:00:00,25:00:00,900,0")?
     let span = forward_span(instant("20261226", "00:20")?, DAY)
-    let result = board_document(feed, "B", span, departures(feed, [1], span, 1, Rider {}))
+    let result = board_document(feed, "B", BoardRequest { span }, departures(feed, [1], span, 1, Rider {}))
     let entry = result.departures[0]
     assert entry.departure == "2026-12-26T00:23:00"
     assert entry.run.service_date == "20261225" && entry.run.start_time == "24:15:00"

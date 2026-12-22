@@ -72,6 +72,7 @@ struct BoardRow {
     stop: StopRecord
     departure: str
     run: RunRecord
+    calls: Option<Vec<OnwardCall>> = .None
 }
 
 struct BoardDocument {
@@ -160,14 +161,17 @@ fn plan_document(feed: Feed, from: str, to: str, query: Query, journeys: Vec<Jou
     document
 }
 
-fn board_document(feed: Feed, id: str, span: Span, board: Vec<Departure>) -> BoardDocument {
+fn board_document(feed: Feed, id: str, request: BoardRequest, board: Vec<Departure>) -> BoardDocument {
+    let span = request.span
     let document = BoardDocument {
         snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
         timezone: feed.catalog.timezone.clone(), stop_id: id.clone(), earliest: local_time(span.lo), latest: local_time(span.hi),
     }
     for row in board {
         let run = run_record(feed, row.run, row.call, .None, row.estimated)
-        document.departures.push(BoardRow { stop: stop_record(feed.places, row.stop), departure: local_time(row.at), run: move run })
+        let entry = BoardRow { stop: stop_record(feed.places, row.stop), departure: local_time(row.at), run: move run }
+        if request.calls { entry.calls = .Some(downstream(feed, row, request.rider)) }
+        document.departures.push(move entry)
     }
     document
 }

@@ -1,0 +1,39 @@
+namespace nightjar
+
+test "calls reflect the chosen delayed instance and skip downstream stops explicitly" {
+    let feed = update_feed()?
+    feed.snapshot = forecast(feed, ",\"delay\":90,\"stopTimeUpdate\":[{\"stopSequence\":4,\"scheduleRelationship\":\"SKIPPED\"}]")?
+    let event = departures(feed, [0], morning()?, 1, Rider {})[0]
+    let stops = downstream(feed, event, Rider {})
+    assert stops.len() == 2 && stops[0].status == "skipped" && stops[0].arrival is .None
+    assert stops[0].sequence == 4 && stops[1].stop.stop_id == "C"
+    assert (stops[1].arrival ?? "") == "2026-12-25T08:16:30"
+    assert stops[1].status == "open" && !stops[1].estimated
+    let query = board_request(["board", "dir", "A", "20261225", "08:00", "--calls", "--json"])?
+    let record = board_document(feed, "A", query, [event])
+    let calls = record.departures[0].calls ?? fail Invalid { why: "no onward calls" }
+    assert calls[0].status == "skipped"
+}
+
+test "an intermediate boarding only lists later calls on its exact overnight run" {
+    let feed = frequency_feed("T,24:00:00,25:00:00,900,0")?
+    let span = forward_span(instant("20261226", "00:20")?, DAY)
+    let board = departures(feed, [1], span, 1, Rider {})
+    let calls = downstream(feed, board[0], Rider {})
+    assert calls.len() == 1 && calls[0].estimated
+    assert (calls[0].arrival ?? "") == "2026-12-26T00:28:00"
+    let request = board_request(["board", "dir", "B", "20261226", "00:20", "1"])?
+    assert board_document(feed, "B", request, board).departures[0].calls is .None
+    assert (try board_request(["headways", "dir", "B", "20261225", "08:00", "30", "--calls"])) is .Err
+}
+
+test "the call list separates an inaccessible, restricted or closed drop-off" {
+    let feed = tiny_feed("T,R,D,1,", "T,A,1,8:00:00,8:00:00,,\nT,B,2,8:02:00,8:03:00,,1\nT,E,3,8:08:00,8:08:00,,\nT,D,4,8:12:00,8:12:00,,", "", "")?
+    let live = close_for_test(feed, "stop,D,Repairs")?
+    let rider = Rider { step_free: true }
+    let event = departures(live, [0], morning()?, 1, rider)[0]
+    let calls = downstream(live, event, rider)
+    assert calls[0].status == "restricted" && calls[1].status == "inaccessible" && calls[2].status == "closed"
+    assert (calls[0].departure ?? "") == "2026-12-25T08:03:00"
+    assert downstream(feed, event, Rider {})[1].status == "open"
+}
