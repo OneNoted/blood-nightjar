@@ -80,12 +80,44 @@
     expect(text("#dispatch-events li:first-child").includes("passengers from R0800"), "ferry hold explanation");
     expect(text("#dispatch-events li:last-child").includes("Turnaround after F0833"), "vehicle delay explanation");
     expect(get("#dispatch-dialog").scrollWidth <= get("#dispatch-dialog").clientWidth + 1, "dialog width");
+    click('#study-menu button[data-panel="2"]');
+    expect(text("#passenger-count") === "156 passengers" && text("#served-count").includes("148 meet"), "group coverage");
+    expect(all("#sample-groups details").length === 12 && text("#time-effect").includes("13 h 54 min saved"), "net passenger time");
+    click('#outcome-filters button[data-outcome="lost"]');
+    expect(all("#sample-groups details").length === 1 && text("#sample-groups").includes("School pickup"), "lost service filter");
+    click("#sample-groups summary");
+    expect(text("#sample-groups details[open]").includes("Arrive by 08:48"), "group deadline");
+    click("#sample-access");
+    expect(text("#passenger-count") === "17 passengers" && text("#served-count").includes("17 with holds"), "accessible demand");
+    expect(get("#dispatch-dialog").scrollWidth <= get("#dispatch-dialog").clientWidth + 1, "passenger panel width");
+    click('#study-menu button[data-panel="3"]');
+    expect(text("#load-heading").includes("2 runs") && text("#load-list").includes("62 / 55"), "projected loads");
+    expect(all("#load-list .over").length === 2, "overloaded runs");
+    click("#load-choice button:first-child");
+    expect(text("#load-heading").includes("No measured") && all("#load-list .over").length === 0, "base loads");
+    expect(get("#dispatch-dialog").scrollWidth <= get("#dispatch-dialog").clientWidth + 1, "capacity panel width");
+    click('#study-menu button[data-panel="1"]');
     click("#dispatch-outcomes button:first-child");
     expect(!get("#dispatch-dialog").open && text("#summary").includes("10:23"), "choose signal fault alone");
     click("#dispatch-info");
     click("#dispatch-events li:first-child button");
     expect(get("#board-tab").getAttribute("aria-pressed") === "true", "open held departure");
     expect(text("#steps .board-row[open]").includes("Held 2 min 30 s for passengers from R0800"), "hold reason in board");
+    click("#dispatch-info");
+    click('#study-menu button[data-panel="3"]');
+    click("#load-list li:nth-child(2) button");
+    expect(text("#steps .board-row[open]").includes("08:51:30"), "peak load links to the island bus");
+    click("#dispatch-info");
+    click('#study-menu button[data-panel="2"]');
+    click("#sample-groups details:nth-child(8) summary");
+    click("#sample-groups details[open] button:last-child");
+    expect(text("#summary").includes("09:03") && get("#time").value === "08:35:10" && get("#time").validity.valid, "exact group ready time");
+    fits("group arrival");
+    click("#dispatch-info");
+    click('#study-menu button[data-panel="2"]');
+    click("#sample-groups summary");
+    click("#sample-groups details[open] button");
+    expect(text("#summary").includes("08:59:30") && get("#access").checked, "step-free group restore");
     click("#dispatch-info");
     click("#dispatch-close");
     expect(!get("#dispatch-dialog").open, "close holds");
@@ -140,6 +172,41 @@
     expect(get("#map").classList.contains("zoomed") && !get("#minus").disabled, "zoom in");
     click("#fit");
     expect(!get("#map").classList.contains("zoomed") && get("#minus").disabled, "reset zoom");
+    const source = JSON.parse(text("#atlas-data"));
+    const scenario = source.layers.findIndex(layer => layer.study);
+    const study = source.layers[scenario].study;
+    const cases = [source.layers[scenario].reference_layer, scenario];
+    click("#cases button:nth-child(" + (scenario + 1) + ")");
+    for (const [i, group] of study.groups.entries()) {
+      for (const [side, arrival] of [group.before, group.after].entries()) {
+        if (!arrival) continue;
+        click("#dispatch-info");
+        click('#study-menu button[data-panel="2"]');
+        const details = all("#sample-groups details")[i];
+        details.querySelector("summary").click();
+        const option = side === 1 && group.before ? 1 : 0;
+        details.querySelectorAll("button")[option].click();
+        const expected = arrival.slice(11, arrival.endsWith(":00") ? 16 : 19);
+        const label = group.group_id + " / " + source.layers[cases[side]].name;
+        expect(text(".trip-step:last-child time") === expected && get("#access").checked === group.step_free, label);
+        expect(all("#cases button")[cases[side]].getAttribute("aria-pressed") === "true", label + " scenario");
+      }
+    }
+    if (get("#access").checked) click("#access");
+    for (const [side, report] of [study.baseline, study.proposed].entries()) {
+      for (const expected of report.loads.peaks) {
+        click("#dispatch-info");
+        click('#study-menu button[data-panel="3"]');
+        all("#load-choice button")[side].click();
+        const service = all("#load-list button").find(row =>
+          row.querySelector(".peak-service").textContent.endsWith(expected.trip_id) &&
+          row.querySelector(".peak-summary").textContent.startsWith(expected.departure.replace(/^(..:..):00$/, "$1")));
+        service.click();
+        const row = get("#steps .board-row[open]");
+        expect(row && source.trips[Number(row.dataset.trip)].id === expected.trip_id &&
+          row.dataset.start === expected.start_time && row.dataset.day === expected.service_date, expected.trip_id + " load link");
+      }
+    }
     expect(performance.getEntriesByType("resource").every(entry => !entry.name.startsWith("http")), "no network loads");
   } catch (error) {
     report.error = error.stack || error.message;

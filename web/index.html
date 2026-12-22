@@ -223,13 +223,40 @@
     <h2 id="dispatch-title">Holding connections</h2>
     <button id="dispatch-close" aria-label="Close comparison" autofocus><svg class="icon"><use href="#i-close"/></svg></button>
   </div>
-  <p id="dispatch-journey"></p>
-  <div id="dispatch-outcomes" class="comparisons"></div>
-  <p id="dispatch-result"></p>
-  <h3 id="dispatch-changes"></h3>
-  <p id="dispatch-reason"></p>
-  <ol id="dispatch-events"></ol>
-  <p class="dialog-help">Select a service to see its departure board. All changes here are simulated.</p>
+  <div id="study-menu" class="switch" role="group" aria-label="Comparison view" hidden>
+    <button data-panel="1" aria-controls="journey-panel">Services</button>
+    <button data-panel="2" aria-controls="passenger-panel">Passengers</button>
+    <button data-panel="3" aria-controls="capacity-panel">Capacity</button>
+  </div>
+  <div id="journey-panel">
+    <p id="dispatch-journey"></p>
+    <div id="dispatch-outcomes" class="comparisons"></div>
+    <p id="dispatch-result"></p>
+    <h3 id="dispatch-changes"></h3>
+    <p id="dispatch-reason"></p>
+    <ol id="dispatch-events"></ol>
+    <p class="dialog-help">Select a service to see its departure board. All changes here are simulated.</p>
+  </div>
+  <div id="passenger-panel" hidden>
+    <div class="scope-row">
+      <h3 id="passenger-count"></h3>
+      <label class="access"><input type="checkbox" id="sample-access">Step-free only</label>
+    </div>
+    <p id="served-count"></p>
+    <div id="outcome-bar" aria-hidden="true"></div>
+    <div id="outcome-filters" role="group" aria-label="Passenger outcomes"></div>
+    <p id="time-effect"></p>
+    <h3 id="group-heading" aria-live="polite"></h3>
+    <div id="sample-groups"></div>
+    <p class="dialog-help">Fictional passenger groups. A missed deadline counts separately from a later arrival. Capacity limits do not change the assignments.</p>
+  </div>
+  <div id="capacity-panel" hidden>
+    <div id="load-choice" class="switch" role="group" aria-label="Operating conditions"></div>
+    <h3 id="load-heading" aria-live="polite"></h3>
+    <p id="load-note"></p>
+    <ol id="load-list"></ol>
+    <p class="dialog-help">Select a service for its board. Loads come from the sample groups. Capacity is a planning assumption and does not limit boarding.</p>
+  </div>
 </dialog>
 <footer>Fictional timetable for Bracken Bay. Times use the local service clock. The diagram is schematic.</footer>
 {{atlas.json}}

@@ -98,7 +98,7 @@ function writeLink() {
     if (["from", "to", "board"].includes(key)) params.set(key, code(value));
     else params.set(key, typeof value === "boolean" ? Number(value) : value);
   }
-  if (byId("dispatch-dialog").open) params.set("inspect", "1");
+  if (byId("dispatch-dialog").open) params.set("inspect", byId("dispatch-dialog").dataset.panel);
   const link = location.href.split("#")[0] + (params.size ? "#" + params : "");
   try { history.replaceState(null, "", link); } catch {}
 }
@@ -338,6 +338,8 @@ function departures() {
     const row = element("details", "board-row");
     row.dataset.trip = ride.trip;
     row.dataset.at = at;
+    row.dataset.day = ride.service_date;
+    row.dataset.start = ride.start_time;
     const heading = element("summary", "line-heading");
     heading.append(element("time", "", clock(at)), linePill(ride), element("span", "", rideName(ride)), icon("arrow", "down"));
     row.append(heading);
@@ -458,7 +460,8 @@ function openChangedService(index, event) {
   byId("dispatch-dialog").close();
   setState({ layer: index, board: event.stop, view: "board", at: Math.floor(event.at / 60) * 60 });
   const result = Array.from(byId("steps").children).find(row =>
-    Number(row.dataset.trip) === event.trip && Number(row.dataset.at) === event.at);
+    Number(row.dataset.trip) === event.trip && Number(row.dataset.at) === event.at &&
+    (!event.day || row.dataset.day === event.day && row.dataset.start === event.start));
   if (result) {
     result.open = true;
     result.querySelector("summary").focus({ preventScroll: true });
@@ -497,7 +500,7 @@ function dispatchOutcome(index, at) {
   return button;
 }
 
-function compareDispatch() {
+function compareDispatch(panel = "1") {
   const index = dispatchLayer();
   if (index < 0 || state.recovery >= 0) return;
   pause();
@@ -524,9 +527,183 @@ function compareDispatch() {
     elapsed(timing.total_hold_seconds) + " of waiting. Each vehicle needs " + elapsed(timing.turnaround_seconds) + " to turn around.";
   byId("dispatch-events").replaceChildren(...layer.operations.map(item => changeRow(item, index)));
   const dialog = byId("dispatch-dialog");
+  byId("study-menu").hidden = !layer.study;
+  byId("study-menu").lastElementChild.hidden = !layer.study?.proposed.loads;
+  byId("sample-access").checked = false;
+  byId("sample-access").onchange = () => showPassengers(layer.study);
   dialog.showModal();
+  showStudyPanel(panel);
+}
+
+const outcomes = [
+  ["earlier", "Earlier"], ["same", "Same time"], ["later", "Later"],
+  ["gained", "Gained"], ["lost", "Lost"], ["unavailable", "Neither"]
+];
+
+function showStudyPanel(value) {
+  const index = dispatchLayer();
+  const layer = layers[index];
+  const passengers = value === "2" && !!layer.study;
+  const loads = value === "3" && !!layer.study?.proposed.loads;
+  const dialog = byId("dispatch-dialog");
+  dialog.dataset.panel = passengers ? "2" : loads ? "3" : "1";
+  for (const button of byId("study-menu").children) {
+    button.setAttribute("aria-pressed", button.dataset.panel === dialog.dataset.panel);
+  }
+  byId("journey-panel").hidden = passengers || loads;
+  byId("passenger-panel").hidden = !passengers;
+  byId("capacity-panel").hidden = !loads;
+  if (passengers) showPassengers(layer.study);
+  if (loads) installLoads(index);
   dialog.scrollTop = 0;
   writeLink();
+}
+
+function briefTime(iso) {
+  return iso ? clock((Date.parse(iso + "Z") - base) / 1000) : "No trip";
+}
+
+function groupDetails(row) {
+  const details = element("details");
+  const heading = element("summary");
+  const name = element("span", "", row.group_id);
+  name.append(element("small", "", quantity(row.passengers, "passenger") + (row.step_free ? " · Step-free" : "")));
+  const times = element("span", "arrival-change", briefTime(row.before) + " → " + briefTime(row.after));
+  const delta = row.arrival_change_seconds;
+  const direction = outcomes.find(([key]) => key === row.outcome)[1];
+  times.append(element("small", row.outcome, delta ? elapsed(Math.abs(delta), true) + " " + direction.toLowerCase() : direction));
+  heading.append(name, times, icon("arrow", "down"));
+  const from = codes.get(row.from_stop_id);
+  const to = codes.get(row.to_stop_id);
+  const route = nameOf(from) + " → " + nameOf(to);
+  const bounds = "Ready at " + briefTime(row.ready) + " · Arrive by " + briefTime(row.latest);
+  const detail = element("div", "group-description");
+  detail.append(element("strong", "", route), element("p", "", bounds));
+  const index = dispatchLayer();
+  for (const [value, layer] of [[row.before, layers[index].reference_layer], [row.after, index]]) {
+    if (!value || !sites.includes(from) || !sites.includes(to) || (row.step_free && !layers[layer].step_free)) continue;
+    const link = element("button", "", layers[layer].name + " · " + briefTime(value));
+    const at = (Date.parse(row.ready + "Z") - base) / 1000;
+    link.append(icon("arrow"));
+    link.onclick = () => {
+      byId("dispatch-dialog").close();
+      setState({ from, to, at, layer, view: "plan", access: row.step_free, sort: "time", reverse: false });
+      byId("results").scrollIntoView({ block: "nearest" });
+    };
+    detail.append(link);
+  }
+  details.append(heading, detail);
+  return details;
+}
+
+function showPassengers(study) {
+  const access = byId("sample-access").checked;
+  const change = access ? study.step_free : study.change;
+  const size = access ? "step_free_passengers" : "passengers";
+  const count = access ? "step_free_served" : "served";
+  const total = study.baseline.totals[size];
+  const before = study.baseline.totals[count];
+  const after = study.proposed.totals[count];
+  byId("passenger-count").textContent = quantity(total, "passenger");
+  byId("served-count").textContent = before + " meet their deadline without holds, " + after + " with holds.";
+  const bar = byId("outcome-bar");
+  const filters = byId("outcome-filters");
+  const list = byId("sample-groups");
+  bar.replaceChildren();
+  filters.replaceChildren();
+  bar.hidden = !total;
+  const filter = selected => {
+    const groups = study.groups.filter(row => (!access || row.step_free) && (!selected || row.outcome === selected));
+    for (const button of filters.children) button.setAttribute("aria-pressed", button.dataset.outcome === selected);
+    byId("group-heading").textContent = quantity(groups.length, "group") + " · arrivals before and after holds";
+    list.replaceChildren(...groups.map(groupDetails));
+  };
+  for (const [key, label] of [["", "All"], ...outcomes]) {
+    const n = change[key];
+    if (key && !n) continue;
+    if (key) {
+      const strip = element("span", key);
+      strip.style.flex = String(n);
+      bar.append(strip);
+    }
+    const button = element("button", key, key ? label + " " + n : label);
+    button.dataset.outcome = key;
+    button.onclick = () => filter(key);
+    filters.append(button);
+  }
+  const net = change.net_saved_seconds;
+  byId("time-effect").textContent = change.comparable ?
+    elapsed(Math.abs(net)) + (net < 0 ? " added" : " saved") + " across " +
+      quantity(change.comparable, "passenger") + " served in both cases." : "No passengers served in both cases.";
+  filter("");
+}
+
+const loadRatio = row => row.capacity ? row.peak / row.capacity : 0;
+
+function displayLoads(index, loads, scale) {
+  const list = byId("load-list");
+  list.replaceChildren();
+  const available = new Set(panelFor(layers[index]).board.map(row =>
+    [row.ride.trip, row.ride.service_date, row.ride.start_time, row.stop, row.at].join("/")));
+  const outcome = loads.overloaded_runs ? quantity(loads.overloaded_runs, "run") + " over capacity" : "No measured overloads";
+  byId("load-heading").textContent = outcome;
+  byId("load-note").textContent = "Peak passengers aboard. Checked " + loads.checked_runs + " of " + loads.peaks.length + " used runs.";
+  const peaks = [...loads.peaks].sort((a, b) => loadRatio(b) - loadRatio(a));
+  list.style.setProperty("--limit", 100 / scale + "%");
+  for (const peak of peaks) {
+    const row = element("li");
+    const trip = trips.findIndex(item => item.id === peak.trip_id);
+    const stop = codes.get(peak.stop_id);
+    const [hour, minute, second] = peak.departure.split(":").map(Number);
+    const day = peak.service_date;
+    const midnight = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6)));
+    const at = (midnight - base) / 1000 + hour * 3600 + minute * 60 + second;
+    const button = element("button");
+    const name = element("span", "peak-service");
+    name.append(linePill({ trip }), peak.trip_id);
+    const summary = element("span", "peak-summary");
+    const description = clock(at) + " · " + nameOf(stop) + (peak.estimated ? " (estimated)" : "");
+    summary.append(element("small", "", description));
+    const total = element("span", "peak-total", peak.peak + " / " + (peak.capacity ?? "—"));
+    if (peak.capacity) {
+      const track = element("span", "peak-track");
+      const fill = element("span");
+      fill.style.width = 100 * Math.min(1, peak.peak / peak.capacity) / scale + "%";
+      track.append(fill);
+      if (peak.peak > peak.capacity) {
+        const over = element("span", "over");
+        over.style.width = 100 * (peak.peak / peak.capacity - 1) / scale + "%";
+        track.append(over);
+        total.append(element("small", "lost", "+" + (peak.peak - peak.capacity) + " over"));
+      }
+      summary.append(track);
+    }
+    button.append(name, summary, total);
+    const start = peak.start_time;
+    if (available.has([trip, day, start, stop, at].join("/"))) {
+      button.onclick = () => openChangedService(index, { trip, stop, at, day, start });
+    } else button.disabled = true;
+    row.append(button);
+    list.append(row);
+  }
+}
+
+function installLoads(index) {
+  const layer = layers[index];
+  const menu = byId("load-choice");
+  menu.replaceChildren();
+  const cases = [[layer.reference_layer, layer.study.baseline], [index, layer.study.proposed]];
+  const scale = cases.reduce((max, [, data]) =>
+    data.loads.peaks.reduce((peak, row) => Math.max(peak, loadRatio(row)), max), 1);
+  for (const [id, data] of cases) {
+    const button = element("button", "", layers[id].name);
+    button.onclick = () => {
+      for (const toggle of menu.children) toggle.setAttribute("aria-pressed", button === toggle);
+      displayLoads(id, data.loads, scale);
+    };
+    menu.append(button);
+  }
+  menu.lastElementChild.click();
 }
 
 const layout = {
@@ -847,6 +1024,7 @@ function controls() {
   byId("board-stop").value = state.board;
   byId("mode").value = state.reverse ? "arrive" : "leave";
   byId("access").checked = state.access;
+  byId("time").step = state.at % 60 ? "1" : "60";
   byId("time").value = clock(state.at);
   byId("time-error").hidden = true;
   byId("sort").options[0].text = state.reverse ? "Latest departure" : "Earliest arrival";
@@ -900,7 +1078,10 @@ function install() {
     throw new Error("The Bracken Bay template requires the matching stop layout.");
   }
   const format = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  byId("dispatch-info").onclick = compareDispatch;
+  byId("dispatch-info").onclick = () => compareDispatch();
+  for (const button of byId("study-menu").children) {
+    button.onclick = () => showStudyPanel(button.dataset.panel);
+  }
   byId("dispatch-close").onclick = () => byId("dispatch-dialog").close();
   byId("dispatch-dialog").onclose = writeLink;
   byId("date").textContent = format.format(base).replace(",", "");
@@ -954,10 +1135,10 @@ function install() {
 
 function openLink() {
   byId("dispatch-dialog").close();
-  const inspect = new URLSearchParams(location.hash.slice(1)).get("inspect") === "1";
+  const inspect = new URLSearchParams(location.hash.slice(1)).get("inspect");
   readLink();
   render();
-  if (inspect) compareDispatch();
+  if (["1", "2", "3"].includes(inspect)) compareDispatch(inspect);
 }
 
 try {

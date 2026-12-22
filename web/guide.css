@@ -139,6 +139,7 @@ nav button[aria-pressed=true] { border-color: var(--sea); color: var(--sea); fon
 .compact select { width: 100%; padding: 6px 21px 6px 0 }
 .compact .icon { position: absolute; right: 0; width: 17px }
 #time { width: 100px; height: 38px; padding: 2px 6px; border: 1px solid #bacbd4; border-radius: 6px; background: white; font-weight: 700 }
+#time[step="1"] { width: 120px }
 #time::-webkit-calendar-picker-indicator { display: none }
 .access { gap: 5px; font-weight: 620; cursor: pointer; margin-left: auto }
 .access input { width: 17px; height: 17px; margin: 0; accent-color: var(--sea) }
@@ -316,7 +317,7 @@ details[open] .down { transform: rotate(-90deg) }
 #dispatch-journey { margin: 6px 0 13px }
 #dispatch-outcomes { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 #dispatch-result { font-size: .96rem; font-weight: 680; color: var(--sea); margin-top: 9px }
-#dispatch-changes { margin: 22px 0 5px; font-size: 1.06rem }
+#dispatch-dialog #dispatch-changes { margin: 20px 0 5px }
 #dispatch-events { margin: 14px 0 0; list-style: none; padding: 0; border-top: 1px solid var(--line) }
 #dispatch-events button { border-bottom: 1px solid var(--line); padding: 13px 0; justify-content: start; gap: 12px; width: 100%; text-align: left }
 #dispatch-events button:disabled { color: var(--ink) }
@@ -326,6 +327,52 @@ details[open] .down { transform: rotate(-90deg) }
 .change-label > span { font-size: .98rem; gap: 9px }
 .change-label small, .change-times s { font-weight: 480 }
 .dialog-help { margin-top: 12px; font-size: .83rem }
+.switch { display: flex; padding: 3px; margin: 11px 0 16px; background: #eaf1f4; border-radius: 9px; gap: 3px }
+.switch button { flex: 1; padding: 8px 4px; border-radius: 6px; color: var(--muted); font-size: .91rem }
+.switch button[aria-pressed=true] { color: var(--sea); background: white; box-shadow: 0 1px 5px #25466124 }
+#dispatch-dialog h3 { font-size: 1.04rem; margin-block: 0 4px }
+.scope-row, #sample-groups summary, #load-list button, .peak-service, .group-description button { display: flex; align-items: center }
+.scope-row { justify-content: space-between; gap: 8px; flex-wrap: wrap }
+.scope-row .access { font-size: .86rem }
+#served-count, #time-effect, #load-note, .group-description { font-size: .91rem; color: var(--muted) }
+#time-effect { margin: 11px 0 19px }
+#outcome-bar { display: flex; height: 13px; overflow: hidden; gap: 2px; margin: 15px 0 11px; border-radius: 4px }
+.earlier { --tone: #00796f }
+.same { --tone: #607789 }
+.later { --tone: #b25600 }
+.gained { --tone: #235db6 }
+.lost { --tone: #b32845 }
+.unavailable { --tone: #534866 }
+#outcome-bar span, #outcome-filters button:not(:first-child)::before { background: var(--tone) }
+#outcome-filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px }
+#outcome-filters button { padding: 5px 8px; font-size: .81rem; gap: 5px; border-radius: 6px; border: 1px solid var(--line) }
+#outcome-filters button:not(:first-child)::before { content: ""; width: 9px; height: 9px; border-radius: 50% }
+#outcome-filters button[aria-pressed=true] { background: var(--mist); border-color: var(--sea); color: var(--sea) }
+#sample-groups, #load-list { margin-top: 9px; border-top: 1px solid var(--line) }
+#sample-groups details, #load-list li { border-bottom: 1px solid var(--line) }
+#sample-groups summary { font-size: .93rem; gap: 10px; font-weight: 650; cursor: pointer; list-style: none; padding: 10px 0 }
+#sample-groups summary:hover { background: var(--mist) }
+#sample-groups summary > span, .peak-total, .peak-summary { display: grid; gap: 3px; overflow-wrap: anywhere }
+#sample-groups summary .icon { width: 15px; color: var(--sea) }
+#sample-groups details[open] summary .icon { transform: rotate(-90deg) }
+#sample-groups small, #load-list small { font-size: .82rem; font-weight: 520; color: var(--tone, var(--muted)) }
+#sample-groups .arrival-change { text-align: right; margin-left: auto; min-width: max-content }
+.group-description { padding: 10px 13px; background: #f1f6f7; border-radius: 6px; margin-bottom: 9px }
+.group-description button { display: inline-flex; gap: 2px; color: var(--sea); padding: 6px 12px 0 0; font-size: .85rem }
+.group-description .icon { width: 15px }
+#load-choice { margin-top: 0; background: white; gap: 8px }
+#load-choice button { border: 1px solid var(--line) }
+#load-choice button[aria-pressed=true] { color: var(--sea); background: #e4f6f2; border-color: var(--sea); box-shadow: none }
+#load-list { list-style: none; padding: 0 }
+#load-list button { width: 100%; padding: 12px 0; justify-content: start; gap: 13px; text-align: left; font-size: .93rem }
+#load-list button:disabled { color: var(--ink) }
+.peak-service { flex: none; gap: 7px; width: 109px }
+.peak-summary { gap: 7px; flex: 1 }
+.peak-total { text-align: right; width: 74px; flex: none }
+.peak-track { display: flex; position: relative; height: 7px; border-radius: 3px; overflow: hidden; background: #e8eef2 }
+.peak-track span { background: var(--sea) }
+.peak-track::after { content: ""; position: absolute; inset: 0 auto 0 var(--limit); width: 2px; background: var(--ink) }
+.peak-track .over { background: #c43651 }
 footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); font-size: .86rem }
 @media (min-width: 881px) and (max-width: 1120px) {
   .key .stop-key { display: none }
@@ -383,6 +430,7 @@ footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); f
   .preferences { gap: 9px; font-size: .88rem }
   .access .icon { display: none }
   #time { width: 95px }
+  #outcome-filters { grid-template-columns: repeat(2, 1fr) }
   .player { padding: 8px 13px; min-height: 52px; gap: 8px }
   #now { font-size: .86rem }
   #playing { font-size: .77rem }
@@ -390,6 +438,14 @@ footer { background: #f2f6f8; padding: 12px var(--space); color: var(--muted); f
   .explanation { display: block }
   #dispatch-info { padding-left: 0 }
   #dispatch-dialog { padding: 14px }
+  #dispatch-dialog h3 { font-size: .94rem }
+  .switch button { padding: 8px 2px; font-size: .81rem }
+  #sample-groups summary, #load-list button { font-size: .86rem; gap: 6px }
+  #sample-groups small, #load-list small { font-size: .78rem }
+  #load-list button { display: grid; grid-template-columns: 1fr auto }
+  .peak-total { grid-column: 2; grid-row: 1; width: auto; display: flex; align-items: baseline; gap: 6px }
+  .peak-summary { grid-column: 1 / -1; grid-row: 2 }
+  #served-count, #time-effect, #load-note { font-size: .85rem }
   .dialog-heading { position: sticky; top: -14px; margin-top: -6px; padding-block: 6px; background: white; z-index: 1 }
   .dialog-heading h2 { font-size: 1.15rem }
   #dispatch-events button { padding: 10px 0; gap: 8px; align-items: start }
