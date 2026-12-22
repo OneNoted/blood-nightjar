@@ -155,8 +155,9 @@ def bracken(binary, folder):
     output = folder / "bracken.json"
     demand = "examples/operations/demand.csv"
     capacity = "examples/operations/capacity.csv"
+    delays = "examples/operations/delays.csv"
     args = ("atlas", fixture, "20261221", "07:00", 300, output, "--variants", "examples/guide.csv",
-            "--include-step-free", "--with-recovery", "--demand", demand, "--capacity", capacity)
+            "--include-step-free", "--with-recovery", "--demand", demand, "--capacity", capacity, "--delays", delays)
     run_cli(binary, *args)
     raw = output.read_bytes()
     rejected = subprocess.run([binary, "run", "--", *map(str, args)], cwd=ROOT, capture_output=True, timeout=10)
@@ -172,10 +173,14 @@ def bracken(binary, folder):
                ["--updates", "examples/updates/channel.json", "--dispatch", "examples/operations/protect.csv"]]
     assert len(data["layers"]) == len(changes)
     held = data["layers"][-1]
-    assert all(layer["study"] is None for layer in data["layers"][:-1])
+    assert all(layer["study"] is layer["stress"] is None for layer in data["layers"][:-1])
     study = json.loads(run_cli(binary, "study", fixture, "examples/operations/protect.csv", demand,
                                "--updates", "examples/updates/channel.json", "--capacity", capacity, "--json"))
     assert held["study"] == study
+    stress = json.loads(run_cli(binary, "stress", fixture, "examples/operations/protect.csv", demand, delays,
+                                "--updates", "examples/updates/channel.json", "--capacity", capacity, "--json"))
+    assert held["stress"] == stress and stress["samples"][0]["change"] == study["change"]
+    assert stress["searches"] == 2 * len(stress["samples"]) * study["baseline"]["totals"]["searches"]
     assert held["reference_layer"] == 1 and held["dispatch"]["total_hold_seconds"] == 240
     assert [data["trips"][item["trip"]]["id"] for item in held["operations"]] == ["F0833", "R0835", "L0850", "F0852"]
     for change in held["operations"]:

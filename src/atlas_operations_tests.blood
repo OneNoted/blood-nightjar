@@ -56,3 +56,36 @@ test "passenger details require an explicit demand file and a dispatch variant" 
     args.push("repeat.csv")
     assert (try atlas_options(args)) is .Err
 }
+
+test "the zero-delay atlas study serves as the first sample, counted only once" {
+    let source = turn_feed()?
+    let options = dispatch_table("20261225,240,")?
+    let dispatch = simulate_turns(source, options)?
+    let projected = apply_projection(source, options.day, dispatch)?
+    let demand = sample_demand(source, "group,B,A,08:15,10,7,0")?
+    let plan = StudyPlan { proposed: options, demand, capacities: Capacities {} }
+    let inputs = sample_delays(source, "T,2,0,9\nT,2,1,1")?
+    let limits = IndexLimits { searches: 4 }
+    let study = atlas_study(source, projected, demand, Capacities {}, morning()?, mut limits)?
+    let first = StressTrial { projected, dispatch, study }
+    let risk = atlas_stress(source, plan, inputs, first, morning()?, mut limits)?
+    assert risk.samples.len() == 2 && risk.searches == 4 && limits.searches == 0
+    assert risk.samples[0].proposed.served == 7 && risk.samples[1].proposed.served == 0
+    assert risk.proposed.served_weight == 63 && risk.baseline.served_weight == 70
+    assert (try atlas_stress(source, plan, inputs, first, morning()?, mut limits)) is .Err
+    limits.searches = 2
+    let narrow = forward_span(morning()?.lo, 600)
+    assert (try atlas_stress(source, plan, inputs, first, narrow, mut limits)) is .Err
+    assert limits.searches == 2
+}
+
+test "delay samples are opt-in and require a passenger study" {
+    let words = ["atlas", "dir", "20261225", "07:00", "30", "guide.json", "--variants", "v", "--delays", "d"]
+    assert (try atlas_options(words)) is .Err
+    words.push("--demand")
+    words.push("groups")
+    assert atlas_options(words)?.delays == "d"
+    words.push("--delays")
+    words.push("second")
+    assert (try atlas_options(words)) is .Err
+}

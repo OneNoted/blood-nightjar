@@ -82,6 +82,7 @@ struct AtlasLayer {
     reference_layer: Option<u64> = .None
     operations: Vec<OperatingChange> = []
     study: Option<PolicyStudy> = .None
+    stress: Option<StressReport> = .None
     snapshot_timestamp: Option<u64>
     closures: Vec<Incident>
     standard: AtlasPanel

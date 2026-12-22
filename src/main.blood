@@ -7,7 +7,7 @@ fn usage() -> str {
     help.push("\n  [--max-rides N] [--min-change SECONDS] [--buffer SECONDS] [--step-free] [--bike] [--scheduled-only]")
     help.push("\n  [--alternatives N] [--prefer time|rides|walk] [--max-walk SECONDS] [--json|--geojson]")
     help.push("\n  [--updates FILE] [--scenario FILE] [--dispatch FILE]")
-    help.push("\nnightjar atlas DIR YYYYMMDD HH:MM[:SS] MINUTES OUTPUT [--sites FILE] [--variants FILE] [--demand FILE] [--capacity FILE] [--include-step-free] [--with-recovery] [--guide DIR] [--replace]")
+    help.push("\nnightjar atlas DIR YYYYMMDD HH:MM[:SS] MINUTES OUTPUT [--sites FILE] [--variants FILE] [--demand FILE] [--capacity FILE] [--delays FILE] [--include-step-free] [--with-recovery] [--guide DIR] [--replace]")
     help.push("\nnightjar profile DIR FROM TO YYYYMMDD HH:MM[:SS] MINUTES [--limit N] [--offset SECONDS]")
     help.push("\n  [--step-free] [--bike] [--scheduled-only] [--max-rides N] [--min-change SECONDS] [--buffer SECONDS] [--max-walk SECONDS]")
     help.push("\n  [--updates FILE] [--scenario FILE] [--dispatch FILE] [--json]")

@@ -21,6 +21,7 @@ fn operating_feed(root: str, files: Sources) -> Feed needs { std.sys.Fs } fails 
 struct OperatingState {
     feed: Feed
     unprojected: Option<Feed> = .None
+    policy: Option<VehicleOptions> = .None
     report: Option<DispatchReport> = .None
 }
 
@@ -42,7 +43,9 @@ fn operating_state(base: Feed, files: Sources) -> OperatingState needs { std.sys
         let options = read_policy(feed, files.dispatch)?
         let report = simulate_turns(feed, options)?
         let live = apply_projection(feed, options.day, report)?
-        return OperatingState { feed: move live, unprojected: .Some(move feed), report: .Some(move report) }
+        return OperatingState {
+            feed: move live, unprojected: .Some(move feed), report: .Some(move report), policy: .Some(move options),
+        }
     }
     OperatingState { feed: move feed }
 }

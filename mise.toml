@@ -34,7 +34,7 @@ run = [
 ]
 
 [tasks.demo]
-run = "transfusion run -- atlas examples/bracken 20261221 07:00 300 build/bracken.html --variants examples/guide.csv --include-step-free --with-recovery --demand examples/operations/demand.csv --capacity examples/operations/capacity.csv --guide web --replace"
+run = "transfusion run -- atlas examples/bracken 20261221 07:00 300 build/bracken.html --variants examples/guide.csv --include-step-free --with-recovery --demand examples/operations/demand.csv --capacity examples/operations/capacity.csv --delays examples/operations/delays.csv --guide web --replace"
 
 [tasks.test-demo]
 depends = ["demo"]
