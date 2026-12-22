@@ -6,6 +6,8 @@ struct VehicleOptions {
     explicit_turnaround: bool = false
     moves_file: str = ""
     moves: Movements = Movements {}
+    connections_file: str = ""
+    protect: Vec<Protection> = []
     files: Sources = Sources {}
     json: bool = false
     issues_only: bool = false
@@ -23,6 +25,7 @@ struct VehicleJob {
 
 struct Workload {
     jobs: Vec<VehicleJob> = []
+    assigned: u64 = 0
     unassigned: u64 = 0
     excluded_estimates: u64 = 0
     ignored_frequency_blocks: u64 = 0
@@ -97,6 +100,11 @@ fn vehicle_feed(root: str, mut options: VehicleOptions) -> Feed needs { std.sys.
 }
 
 fn vehicle_work(feed: Feed, day: u64, assigned_only: bool) -> Workload {
+    let selected: Map<u64, bool> = Map.new()
+    collect_work(feed, day, assigned_only, selected)
+}
+
+fn collect_work(feed: Feed, day: u64, assigned_only: bool, selected: Map<u64, bool>) -> Workload {
     let workload = Workload {}
     for series in service_day_series(feed, day) {
         let count = band_size(series.first, series.last, series.step)
@@ -108,8 +116,8 @@ fn vehicle_work(feed: Feed, day: u64, assigned_only: bool) -> Workload {
         if trip.bands.len() > 0 && trip.block != "" { workload.ignored_frequency_blocks += count }
         if trip.block == "" || trip.bands.len() > 0 {
             workload.unassigned += count
-            if assigned_only { continue }
-        }
+            if assigned_only && (trip.bands.len() > 0 || !selected.contains(series.trip)) { continue }
+        } else { workload.assigned += 1 }
         let first = trip.calls[0]
         let last = trip.calls[trip.calls.len() - 1]
         let time = series.first

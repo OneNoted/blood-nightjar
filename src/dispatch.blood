@@ -1,12 +1,30 @@
 namespace nightjar
 
+struct DepartureHold {
+    stop_id: str
+    sequence: u64
+    before: str
+    after: str
+    extra_seconds: u64
+}
+
+struct HoldDecision {
+    connection: ConnectionReview
+    status: str
+    margin_before_seconds: Option<i64> = .None
+    margin_after_seconds: Option<i64> = .None
+    extra_seconds: u64 = 0
+}
+
 struct Shift {
-    predecessor: str
+    predecessor: str = ""
     trip_id: str
     block_id: str
     from_stop_id: str
-    movement_seconds: u64
+    movement_seconds: u64 = 0
+    start_delay_seconds: u64
     delay_seconds: u64
+    holds: Vec<DepartureHold> = []
     previously_from: str
     occupied_from: str
     occupied_until: str
@@ -24,24 +42,33 @@ struct DispatchReport {
     excluded_estimates: u64
     turns: u64 = 0
     shifts: Vec<Shift> = []
+    decisions: Vec<HoldDecision> = []
+    held_departures: u64 = 0
+    total_hold_seconds: u64 = 0
     total_shift_seconds: u64 = 0
     max_shift_seconds: u64 = 0
 }
 
 fn dispatch_settings(mut table: Table) -> VehicleOptions fails { Invalid } {
     require_columns(table, ["service_date", "turnaround_seconds", "moves"])?
-    if table.columns.len() != 3 { fail Invalid { why: "${table.file}: unexpected dispatch column" } }
+    if table.columns.len() != 3 && !(table.columns.len() == 4 && table.columns.contains("connections")) {
+        fail Invalid { why: "${table.file}: unexpected dispatch column" }
+    }
     let row = next_row(mut table)? ?? fail Invalid { why: "${table.file}: empty dispatch policy" }
     let day = service_day(field(row, "service_date")?)?
     let turnaround = unsigned(field(row, "turnaround_seconds")?, DAY, "${row.source}: turnaround_seconds")?
     if next_row(mut table)? is .Some { .. } { fail Invalid { why: "${table.file}: expected one dispatch policy" } }
-    VehicleOptions { day, turnaround, moves_file: relative_file(table.file, cell(row, "moves")) }
+    VehicleOptions {
+        day, turnaround, moves_file: relative_file(table.file, cell(row, "moves")),
+        connections_file: relative_file(table.file, cell(row, "connections")),
+    }
 }
 
 fn read_policy(feed: Feed, file: str) -> VehicleOptions needs { std.sys.Fs } fails { Invalid } {
     let table = open_table(file, read_text(file)?, [])?
     let options = dispatch_settings(mut table)?
     options.moves = read_movements(feed, options.moves_file)?
+    if options.connections_file != "" { options.protect = read_protections(feed, options.connections_file)? }
     options
 }
 
@@ -57,61 +84,31 @@ fn turn_move(feed: Feed, before: VehicleJob, after: VehicleJob, options: Vehicle
     fail Invalid { why: "$pair needs a vehicle movement from $origin to $dest" }
 }
 
-fn shift_vehicle(mut report: DispatchReport, feed: Feed, before: VehicleJob, mut after: VehicleJob, options: VehicleOptions) fails { Invalid } {
-    report.turns += 1
-    let movement = turn_move(feed, before, after, options)?
-    let ready = before.end + movement + options.turnaround
-    if ready <= after.start { return }
-    let base = options.day * DAY
-    let delay = ready - after.start
-    let trip = feed.catalog.trips[after.run.trip]
-    if after.end + delay >= base + DAY * 2 {
-        fail Invalid { why: "block ${trip.block}: delay pushes ${trip.id} outside the 48-hour service clock" }
-    }
-    let shift = Shift {
-        predecessor: feed.catalog.trips[before.run.trip].id.clone(), trip_id: trip.id.clone(),
-        block_id: trip.block.clone(), from_stop_id: feed.places.stops[after.from].id.clone(),
-        movement_seconds: movement, delay_seconds: delay, previously_from: stamp(after.start - base),
-        occupied_from: stamp(ready - base), occupied_until: stamp(after.end + delay - base),
-    }
-    report.shifts.push(move shift)
-    report.total_shift_seconds += delay
-    if report.max_shift_seconds < delay { report.max_shift_seconds = delay }
-    after.start = ready
-    after.end += delay
-}
-
-fn simulate_turns(feed: Feed, options: VehicleOptions) -> DispatchReport fails { Invalid } {
-    let work = vehicle_work(feed, options.day, true)
-    work.jobs.sort_by_key(|job: VehicleJob| -> u64 { job.run.start })
-    let report = DispatchReport {
-        service_date: date_name(options.day), timezone: feed.catalog.timezone.clone(),
-        snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
-        turnaround_seconds: options.turnaround, assigned_runs: work.jobs.len(), unassigned_runs: work.unassigned,
-        excluded_estimates: work.excluded_estimates,
-    }
-    let previous: Map<str, VehicleJob> = Map.new()
-    for item in work.jobs {
-        let job = item.clone()
-        let id = feed.catalog.trips[job.run.trip].block
-        if previous.get_view(id) is .Some(before) {
-            shift_vehicle(mut report, feed, before, mut job, options)?
-        }
-        previous.insert(id.clone(), move job)
-    }
-    report
-}
-
 fn dispatch_text(feed: Feed, report: DispatchReport) -> str {
     let text = "${snapshot_heading(feed)}Dispatch ${report.service_date}  ${report.assigned_runs} assigned  ${report.turns} turns"
     text.push("  turnaround ${report.turnaround_seconds}s")
     text.push("\n${report.unassigned_runs} unassigned  ${report.excluded_estimates} estimates excluded")
     text.push("\n${report.shifts.len()} shifted  total ${report.total_shift_seconds}s  maximum ${report.max_shift_seconds}s")
     for shift in report.shifts {
-        text.push("\n${shift.block_id}  ${shift.predecessor} -> ${shift.trip_id} at ${shift.from_stop_id}")
-        text.push("  ${shift.previously_from} -> ${shift.occupied_from}  +${shift.delay_seconds}s")
-        if shift.movement_seconds > 0 { text.push("  move ${shift.movement_seconds}s") }
-        text.push("  release ${shift.occupied_until}")
+        text.push("\n${shift.trip_id}  release ${shift.occupied_until}  +${shift.delay_seconds}s")
+        if shift.start_delay_seconds > 0 {
+            text.push("\n  ${shift.block_id} after ${shift.predecessor} at ${shift.from_stop_id}")
+            text.push("  ${shift.previously_from} -> ${shift.occupied_from}  +${shift.start_delay_seconds}s")
+            if shift.movement_seconds > 0 { text.push("  move ${shift.movement_seconds}s") }
+        }
+        for item in shift.holds {
+            text.push("\n  Hold #${item.sequence} at ${item.stop_id}  ${item.before} -> ${item.after}  +${item.extra_seconds}s")
+        }
+    }
+    if report.decisions.len() > 0 {
+        text.push("\n${report.held_departures} departures held for ${report.total_hold_seconds}s in total")
+    }
+    for decision in report.decisions {
+        text.push("\n${review_label(decision.connection)}  ${decision.status}")
+        if decision.margin_before_seconds is .Some(before) {
+            let after = decision.margin_after_seconds ?? continue
+            text.push("  margin ${signed_seconds(before)} -> ${signed_seconds(after)}")
+        }
     }
     text
 }

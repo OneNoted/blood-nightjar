@@ -1,0 +1,88 @@
+namespace nightjar
+
+fn hold_result(graph: HoldGraph, review: ConnectionReview, index: u64) -> HoldDecision {
+    let choice = HoldDecision { connection: review.clone(), status: review.status.clone() }
+    let margin = review.margin_seconds ?? return choice
+    let edge = graph.connections.get(index) ?? return choice
+    let out = graph.steps[edge.onward]
+    let after = margin + out.delay.to_i64() - graph.steps[edge.inbound].delay.to_i64()
+    let before = after - out.hold.to_i64()
+    choice.margin_before_seconds = .Some(before)
+    choice.margin_after_seconds = .Some(after)
+    choice.extra_seconds = out.hold
+    if before >= 0 { choice.status = "ready" }
+    else if after >= 0 { choice.status = "held" }
+    else { choice.status = "too_late" }
+    choice
+}
+
+fn describe_shift(feed: Feed, graph: HoldGraph, line: Timeline, delay: u64) -> Shift {
+    let job = line.job
+    let trip = feed.catalog.trips[job.run.trip]
+    let first = graph.steps[line.steps[0]]
+    let base = job.run.day * DAY
+    let shift = Shift {
+        trip_id: trip.id.clone(), block_id: trip.block.clone(), from_stop_id: feed.places.stops[job.from].id.clone(),
+        movement_seconds: first.movement, delay_seconds: delay, start_delay_seconds: first.delay,
+        previously_from: stamp(job.start - base), occupied_from: stamp(job.start + first.delay - base),
+        occupied_until: stamp(job.end + delay - base),
+    }
+    if first.prior is .Some(i) {
+        let before = graph.lines[graph.steps[i].job].job
+        shift.predecessor = feed.catalog.trips[before.run.trip].id.clone()
+    }
+    if line.steps.len() == 1 { return shift }
+    let calls = run_calls(feed, job.run)
+    for i in line.steps {
+        let step = graph.steps[i]
+        if step.hold == 0 { continue }
+        let call = calls.calls[step.position - 1]
+        let after = call.departure + step.delay
+        shift.holds.push(DepartureHold {
+            sequence: call.sequence, stop_id: feed.places.stops[call.stop].id.clone(),
+            before: stamp(after - step.hold), after: stamp(after), extra_seconds: step.hold,
+        })
+    }
+    shift
+}
+
+fn record_shifts(mut report: DispatchReport, graph: HoldGraph, feed: Feed) fails { Invalid } {
+    for line in graph.lines {
+        let last = graph.steps[line.steps[line.steps.len() - 1]]
+        if last.delay == 0 { continue }
+        let run = line.job.run
+        if line.job.end + last.delay >= (run.day + 2) * DAY {
+            fail Invalid { why: "delay pushes ${feed.catalog.trips[run.trip].id} outside the 48-hour service clock" }
+        }
+        let shift = describe_shift(feed, graph, line, last.delay)
+        report.total_shift_seconds += last.delay
+        if report.max_shift_seconds < last.delay { report.max_shift_seconds = last.delay }
+        for item in shift.holds {
+            report.held_departures += 1
+            report.total_hold_seconds += item.extra_seconds
+        }
+        report.shifts.push(move shift)
+    }
+}
+
+fn simulate_turns(feed: Feed, options: VehicleOptions) -> DispatchReport fails { Invalid } {
+    let selected: Map<u64, bool> = Map.new()
+    for request in options.protect {
+        selected.insert(request.inbound.trip, true)
+        selected.insert(request.onward.trip, true)
+    }
+    let work = collect_work(feed, options.day, true, selected)
+    work.jobs.sort_by_key(|job: VehicleJob| -> u64 { job.run.start })
+    let reviews = review_connections(feed, options.day, options.protect)
+    let graph = hold_graph(feed, options, work.jobs, reviews)?
+    resolve_holds(mut graph, feed.catalog, options.turnaround)?
+    let report = DispatchReport {
+        service_date: date_name(options.day), timezone: feed.catalog.timezone.clone(),
+        snapshot_timestamp: feed.snapshot.timestamp.clone(), closures: feed.scenario.notices.clone(),
+        turnaround_seconds: options.turnaround, turns: graph.turns, assigned_runs: work.assigned,
+        unassigned_runs: work.unassigned, excluded_estimates: work.excluded_estimates,
+    }
+    record_shifts(mut report, graph, feed)?
+    for i in 0..reviews.len() { report.decisions.push(hold_result(graph, reviews[i], i)) }
+    report
+}

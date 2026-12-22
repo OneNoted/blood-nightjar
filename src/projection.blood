@@ -5,6 +5,8 @@ struct DispatchSummary {
     turnaround_seconds: u64
     shifted_runs: u64
     total_shift_seconds: u64
+    held_departures: u64
+    total_hold_seconds: u64
 }
 
 fn projection_index(mut snapshot: Snapshot, catalog: Catalog, trip: u64, day: u64) -> u64 {
@@ -28,15 +30,22 @@ fn project_dispatch(source: Feed, options: VehicleOptions) -> Feed fails { Inval
     result.dispatch = .Some(DispatchSummary {
         service_date: report.service_date.clone(), turnaround_seconds: report.turnaround_seconds,
         shifted_runs: report.shifts.len(), total_shift_seconds: report.total_shift_seconds,
+        held_departures: report.held_departures, total_hold_seconds: report.total_hold_seconds,
     })
     for shift in report.shifts {
         let trip = source.catalog.trip_ids.get(shift.trip_id) ?? fail Invalid { why: "unknown shifted trip ${shift.trip_id}" }
         let index = projection_index(mut result.snapshot, source.catalog, trip, options.day)
         let revision = result.snapshot.revisions[index].clone()
         revision.simulated = true
+        let delay = shift.start_delay_seconds
+        let next: u64 = 0
         for i in 0..revision.calls.len() {
-            revision.calls[i].arrival += shift.delay_seconds
-            revision.calls[i].departure += shift.delay_seconds
+            revision.calls[i].arrival += delay
+            if next < shift.holds.len() && shift.holds[next].sequence == revision.calls[i].sequence {
+                delay += shift.holds[next].extra_seconds
+                next += 1
+            }
+            revision.calls[i].departure += delay
         }
         result.snapshot.revisions[index] = move revision
     }
