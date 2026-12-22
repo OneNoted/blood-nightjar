@@ -1,0 +1,164 @@
+# Passenger guide and atlas export
+
+## Use the guide
+
+Open the downloaded `bracken.html` in a recent browser with JavaScript
+enabled. It contains the timetable, a schematic of Bracken Bay and a
+local passenger planner for Monday 21 December 2026, 07:00 through noon.
+The timetable is fictional. Everything runs in the file.
+
+1. Choose two stops and a time. Leave after finds the earliest arrival.
+   Arrive by works backwards from the deadline. The search includes
+   exact times at both ends of the window.
+2. Use the arrows above the itinerary to compare departures. Choose
+   fewer changes or less walking in the sort menu. Each option shows
+   the actual departure from the origin. A walk to a train starts as
+   late as possible without missing the train.
+3. Select a ride in the itinerary for its trip ID, intermediate calls,
+   estimates and minimum transfer times. The spare time includes the
+   cost of walking between platforms.
+4. Play the journey or drag the time slider to inspect a connection.
+   The marker follows the schematic between timetable events. It uses
+   intermediate dwell times and directed walking durations. Movement
+   between those points is illustrative.
+5. Select a stop on the map or open Departures. Use **From here** or
+   **To here** to plan a trip from that board. When zoomed in, drag
+   the map to pan. The stop menus also work without a pointer.
+6. Select a scenario under the map. Each figure compares the first
+   option for the current search and sorting preference, independent
+   of which individual departure you have paged to. In Departures,
+   the figures compare the next boardable service.
+
+Only journeys entirely inside the window appear. A departure board may
+include a vehicle whose last stop falls outside it. A scenario applies
+to the whole window. The guide never checks the network for changes.
+A stop marked as closed can still be passed on board. Step-free mode
+requires affirmative access data on trips and boarding platforms.
+It cannot measure slopes, widths or actual conditions at the station.
+
+## Reproduce an itinerary
+
+The guide starts at Ridge Gardens with Lantern Park selected and a
+07:56 lower bound. Check the scheduled journey, then simulate a lift
+failure for a passenger who needs a step-free transfer.
+
+```sh
+mise run run -- plan examples/bracken RID PARK 20261221 07:56
+mise run run -- plan examples/bracken RID PARK 20261221 07:56 --step-free --scenario examples/updates/lift.csv
+mise run run -- board examples/bracken PIER 20261221 07:56 --updates examples/updates/channel.json
+```
+
+Look for the same arrival time, boarding count and walking duration.
+The CLI normally searches for 24 hours. Restrict results to the guide's
+morning window when comparing. On a tie the guide can show a later
+departure for the same arrival, boarding count and walking time.
+
+## Create an atlas
+
+```sh
+mise run run -- atlas examples/bracken 20261221 07:00 300 build/morning.json --variants examples/guide.csv --include-step-free
+mise run run -- atlas examples/bracken 20261225 23:40 90 build/overnight.json
+```
+
+Use a feed directory, start date, local start time, window in minutes
+and an output path. The default file is JSON. The exporter creates
+missing directories and refuses to replace an existing file unless
+`--replace` is present. Select a regular file outside the feed.
+
+The default endpoints are boarding platforms and entrances. Supply
+`--sites FILE` for a smaller set. The CSV needs one `stop_id` per row.
+Use individual platforms at stations. Unlisted stops can still serve
+as transfer points. The atlas includes the feed's full lists of routes,
+stops, paths and trip patterns, including ones outside the search
+window. Review these lists before sharing the file.
+
+```csv
+stop_id
+RID
+PIER
+ISL
+PARK
+```
+
+`--variants FILE` adds named comparisons to the usual timetable.
+Include the columns `name,updates,scenario`. An optional `description`
+appears with the comparison. Paths resolve beside the CSV. Each
+variant must name at least one [snapshot or closure file](updates.md).
+See [the example](../examples/guide.csv). Every variant uses the same
+base feed, endpoints and time window. `--include-step-free` adds a
+separate accessible index to every layer.
+
+## Why the index works
+
+For each origin, the exporter finds every platform reachable on foot.
+Subtracting the shortest walk from each boardable departure gives the
+latest possible starts. Every vehicle journey has a first boarding.
+No additional vehicle journey can become possible between these times.
+
+The exporter sweeps these starts from latest to earliest, running one
+search to all destinations at each distinct time. A journey is kept
+when no later start has an equal or earlier arrival with as few rides
+and as little walking. Direct walks participate in dominance and are
+stored separately because they can start at any instant. Filtering
+the resulting set by a lower departure bound or an upper arrival
+bound preserves all optimal clock, ride and walk trade-offs. Equivalent
+itineraries may share one representative.
+
+This is a small-network export. Each build accepts 2 to 100 endpoints,
+at most 8 variants including the timetable, 50,000 reachable boarding
+events, 5,000 distinct origin and time searches, and 50,000 transit
+journeys. These work limits apply across the accessibility settings
+and scenarios. Shorten the window or choose fewer endpoints if a
+limit is exceeded. A regular `plan` search needs no atlas or expansion
+of all frequency departures.
+
+## JSON version 1
+
+Indices are zero-based. The top-level `start` and `end` are ISO local
+times in the agency's `timezone`. All event times, including journey
+and leg `start` and `end`, board `at` and intermediate `arrive` and
+`depart`, are seconds from the inclusive lower bound. `duration` is
+the upper bound in the same units. No UTC conversion is applied.
+
+| Field | Use |
+| --- | --- |
+| `sites` | Selectable indices into `stops`. |
+| `stops` | IDs, names, access and optional coordinates. |
+| `routes`, `trips` | Service names and trip patterns. A trip references a route and an ordered array of stop indices. |
+| `paths` | Directed edges referenced by walk segments. Each has a mode and duration in seconds. |
+| `layers` | One per variant. The first is scheduled service. Each holds its name, description, optional update timestamp and closures. |
+| `standard`, `step_free` | Per-layer passenger panels. The second is null unless requested. |
+| `panel.board` | Sorted departures with a stop index and ride metadata. |
+| `panel.walks` | Flexible direct walks with endpoint indices, seconds and path references. |
+| `panel.journeys` | Endpoints, times, ride count, walk seconds and ordered indices into `panel.legs`. |
+| `panel.legs` | Shared actions with endpoints, times, paths, optional ride, intermediate visits and the preceding connection margin. |
+
+A ride identifies its trip, original service date and scheduled first
+departure, including extended times. The board and alight positions
+index the trip's call pattern. A board entry has no alighting position.
+The optional `update` field identifies the snapshot entity and signed
+delay. An intermediate visit distinguishes a skipped call, a closed
+platform and an estimated time. Connection fields use the same units
+as [plan JSON](output.md).
+
+## HTML templates
+
+`mise run demo` builds `build/bracken.html` from the Bracken fixture,
+[scenario list](../examples/guide.csv) and [local template](../web).
+Use that template with the included network and window. The map is
+hand-drawn for its particular routes and stops.
+
+To package a custom client, add `--guide DIR` to an atlas command.
+The directory supplies `index.html`, `guide.css` and `guide.js`. Put
+`{{guide.css}}`, `{{atlas.json}}` and `{{guide.js}}` once each, in that
+order, in the HTML. Nightjar inserts the complete style and script
+elements. The JSON script has the ID `atlas-data`. Its text encodes
+less-than signs to keep feed strings inside the data element. Use
+only trusted templates. The client must treat timetable strings as
+text. The bundled template does not fetch remote assets.
+
+With Python 3.10+ and Chromium installed, run `mise run test-demo`.
+For a different browser path, build the demo and use
+`python3 tests/guide.py --browser /path/to/chromium`.
+The checks use an isolated browser profile and a temporary copy of
+the HTML at four viewport sizes.

@@ -4,6 +4,18 @@ Nightjar plans public transport journeys from an unpacked GTFS Schedule
 directory. It runs locally in Blood. Try the fictional Bracken Bay timetable
 to catch a train, walk to a ferry and connect to the island bus.
 
+## Open the passenger guide
+
+Download `bracken.html` from the 0.8.0 release and open it directly in
+a browser with JavaScript enabled. The [guide](docs/atlas.md) contains
+the whole morning timetable, an interactive schematic, journey replay
+and comparisons with three disruptions. Select a stop on the map for
+departures. Try the step-free option during the lift outage.
+
+To build the same file from source, install the tools below and run
+`mise run demo`. Open `build/bracken.html` locally. No server, map
+service or network connection is needed to use it.
+
 ## First trip
 
 Install [mise](https://mise.jdx.dev/), Git and the build tools for Rust.
@@ -239,12 +251,17 @@ The suite independently expands headways in 48 schedules and checks
 64 small fleet plans against exhaustive vehicle assignment.
 The mixed cases compare every reachable platform and enumerate possible
 first boarding times to check departure profiles. CLI examples cross-check
-GeoJSON layers against the corresponding JSON.
+GeoJSON layers against the corresponding JSON. Atlas verification
+reconstructs every saved Bracken journey, compares boards and itineraries
+with fresh CLI searches and samples all endpoint pairs in 20 small
+networks. With local Chromium installed, `mise run test-demo` also
+exercises the complete HTML file at four viewport sizes.
 To reproduce a single static case, pass its seed to
 `python3 tests/oracle.py --seed 907 --cases 1`.
 
 ## Releases
 
+- [0.8.0 · Offline passenger map, journey replay and atlas export](docs/releases/v0.8.0.md)
 - [0.7.0 · Service-specific transfers and interchange inspection](docs/releases/v0.7.0.md)
 - [0.6.0 · Block audits, empty movements and vehicle scheduling](docs/releases/v0.6.0.md)
 - [0.5.0 · Headways, departure profiles and connection margins](docs/releases/v0.5.0.md)
