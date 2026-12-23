@@ -57,7 +57,7 @@ fn recover(feed: Feed, from: str, to: str, query: Query, options: RecoveryOption
         original: journeys(feed, from, to, initial)?,
         cutoff: forward_span(query.span.hi, options.overrun).hi,
     }
-    let journey = report.original.first() ?? return report
+    let journey = report.original.get_cloned(0) ?? return report
     if journey.rides < 2 { return report }
     let targets = entry_nodes(feed.places, to)?
     let onward = query.clone()
@@ -76,6 +76,7 @@ fn recover(feed: Feed, from: str, to: str, query: Query, options: RecoveryOption
     report
 }
 
+@derive(std.Json)
 struct RecoveryRecord {
     inbound_leg: u64
     onward_leg: u64
@@ -89,6 +90,7 @@ struct RecoveryRecord {
     remaining: Vec<JourneyRecord> = []
 }
 
+@derive(std.Json)
 struct RecoveryDocument {
     version: u64 = 1
     plan: PlanDocument
@@ -107,7 +109,7 @@ fn recovery_document(feed: Feed, from: str, to: str, query: Query, report: Recov
             available: local_time(point.seed.at), spent_rides: point.seed.rides, spent_walk_seconds: point.seed.walk,
             connection_possible: point.extra <= point.spare,
         }
-        if recovery.options.first() is .Some(best) {
+        if recovery.options.get_cloned(0) is .Some(best) {
             record.arrival_change_seconds = .Some(best.end.to_i64() - report.original[0].end.to_i64())
         }
         for choice in recovery.options { record.remaining.push(journey_record(feed, choice)) }
@@ -118,7 +120,7 @@ fn recovery_document(feed: Feed, from: str, to: str, query: Query, report: Recov
 
 fn show_recovery(feed: Feed, from: str, to: str, query: Query, report: RecoveryReport) -> str {
     let text = show_choices(feed, from, to, query.span, report.original)
-    let journey = report.original.first() ?? return text
+    let journey = report.original.get_cloned(0) ?? return text
     if report.changes.len() == 0 { return "$text\nNo vehicle changes" }
     for i in 0..report.changes.len() {
         let recovery = report.changes[i]

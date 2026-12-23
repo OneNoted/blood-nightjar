@@ -1,11 +1,13 @@
 namespace nightjar
 
+@derive(std.Json)
 struct RealtimeHeader {
     gtfsRealtimeVersion: str
     incrementality: str = "FULL_DATASET"
     timestamp: std.json.Value
 }
 
+@derive(std.Json)
 struct Descriptor {
     tripId: str
     startDate: str
@@ -15,8 +17,10 @@ struct Descriptor {
     scheduleRelationship: str = "SCHEDULED"
 }
 
+@derive(std.Json)
 struct DelayEvent { delay: i64, uncertainty: u64 = 0 }
 
+@derive(std.Json)
 struct StopUpdate {
     stopSequence: Option<u64> = .None
     stopId: str = ""
@@ -25,6 +29,7 @@ struct StopUpdate {
     departure: Option<DelayEvent> = .None
 }
 
+@derive(std.Json)
 struct TripUpdate {
     trip: Descriptor
     delay: Option<i64> = .None
@@ -32,12 +37,14 @@ struct TripUpdate {
     timestamp: Option<std.json.Value> = .None
 }
 
+@derive(std.Json)
 struct UpdateEntity {
     id: str
     isDeleted: bool = false
     tripUpdate: TripUpdate
 }
 
+@derive(std.Json)
 struct RealtimeMessage {
     header: RealtimeHeader
     entity: Vec<UpdateEntity>
@@ -67,7 +74,7 @@ fn check_update_keys(value: std.json.Value, section: str) fails { Invalid } {
             check_update_keys(values[i], name)?
         }
     } else if value is .List(items) {
-        for item in items { check_update_keys(item, section)? }
+        for i in 0..items.len() { check_update_keys(items[i], section)? }
     } else if value is .Null {
         fail Invalid { why: "unexpected null in $section" }
     }
@@ -79,7 +86,7 @@ fn decode_updates(text: str) -> RealtimeMessage fails { Invalid } {
         check_update_keys(raw, "feed")?
         std.json.decode<RealtimeMessage>(text)?
     } catch {
-        std.json.Bad { at, field, message } => fail Invalid { why: "update JSON at byte $at $field: $message" },
+        std.json.Bad { at, field, expected, .. } => fail Invalid { why: "update JSON at byte $at ${field ?? "feed"}: expected $expected" },
         Invalid { why } => fail Invalid { why },
     }
 }

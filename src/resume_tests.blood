@@ -2,7 +2,7 @@ namespace nightjar
 
 fn resume_for_test(feed: Feed, seed: Handoff, to: u64, query: Query) -> Option<Journey> {
     let state = resume_search(feed, timetable(feed, query), seed)
-    let choice = ranked(state, [to]).first() ?? return .None
+    let choice = ranked(state, [to]).get_cloned(0) ?? return .None
     .Some(reconstruct(feed, state, choice.trace))
 }
 

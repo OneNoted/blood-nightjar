@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct VehicleClass {
     agency_id: str
     mode: str
@@ -10,11 +11,13 @@ struct VehicleClass {
     spare_seconds: u64 = 0
 }
 
+@derive(std.Json)
 struct VehicleDuty {
     number: u64
     runs: Vec<DutyRun> = []
 }
 
+@derive(std.Json)
 struct FleetReport {
     version: u64 = 1
     service_date: str

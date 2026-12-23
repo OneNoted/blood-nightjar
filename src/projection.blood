@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct DispatchSummary {
     service_date: str
     turnaround_seconds: u64

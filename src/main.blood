@@ -117,17 +117,20 @@ fn command(words: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+    provide { std.sys.Host } {
         let words: Vec<str> = []
         loop {
             let word = std.sys.Env.arg(words.len()) ?? break
             words.push(move word)
         }
         try {
-            std.sys.Stdio.println(command(words)?)
+            let text = command(words)?
+            text.push("\n")
+            std.sys.Stdio.write_out(text)?
             0u8
         } catch {
             Invalid { why } => { std.sys.Stdio.eprintln("nightjar: $why"); 2u8 },
+            std.sys.IoError { .. } => 1u8,
         }
     }
 }

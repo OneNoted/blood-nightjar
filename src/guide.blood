@@ -29,8 +29,8 @@ fn assemble_guide(source: GuideSource, data: str) -> str fails { Invalid } {
     let b = guide_marker(page, atlas)?
     let c = guide_marker(page, client)?
     if a >= b || b >= c { fail Invalid { why: "index.html: expected $style, $atlas and $client in order" } }
-    if source.style.to_lowercase().contains("</style") { fail Invalid { why: "guide.css: unexpected style closing tag" } }
-    if source.client.to_lowercase().contains("</script") { fail Invalid { why: "guide.js: unexpected script closing tag" } }
+    if std.text.ascii_lower_str(source.style).contains("</style") { fail Invalid { why: "guide.css: unexpected style closing tag" } }
+    if std.text.ascii_lower_str(source.client).contains("</script") { fail Invalid { why: "guide.js: unexpected script closing tag" } }
     let html = page[0..a].clone()
     html.push("<style>${source.style}</style>")
     html.push(page[a + style.len()..b])

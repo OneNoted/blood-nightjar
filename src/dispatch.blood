@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct DepartureHold {
     stop_id: str
     sequence: u64
@@ -8,6 +9,7 @@ struct DepartureHold {
     extra_seconds: u64
 }
 
+@derive(std.Json)
 struct HoldDecision {
     connection: ConnectionReview
     status: str
@@ -16,6 +18,7 @@ struct HoldDecision {
     extra_seconds: u64 = 0
 }
 
+@derive(std.Json)
 struct Shift {
     predecessor: str = ""
     trip_id: str
@@ -30,6 +33,7 @@ struct Shift {
     occupied_until: str
 }
 
+@derive(std.Json)
 struct DispatchReport {
     version: u64 = 1
     service_date: str

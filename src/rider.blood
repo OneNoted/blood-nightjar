@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(Copy)
 struct Rider {
     step_free: bool = false
     bike: bool = false

@@ -43,7 +43,7 @@ test "an embedded passenger study charges both sets of searches to its atlas" {
 }
 
 test "passenger details require an explicit demand file and a dispatch variant" {
-    let args = ["atlas", "dir", "20261225", "07:00", "30", "guide.json", "--capacity", "cap.csv"]
+    let args: Vec<str> = ["atlas", "dir", "20261225", "07:00", "30", "guide.json", "--capacity", "cap.csv"]
     assert (try atlas_options(args)) is .Err
     args.push("--demand")
     args.push("riders.csv")
@@ -63,7 +63,7 @@ test "the zero-delay atlas study serves as the first sample, counted only once" 
     let dispatch = simulate_turns(source, options)?
     let projected = apply_projection(source, options.day, dispatch)?
     let demand = sample_demand(source, "group,B,A,08:15,10,7,0")?
-    let plan = StudyPlan { proposed: options, demand, capacities: Capacities {} }
+    let plan = StudyPlan { proposed: options, demand: demand.clone(), capacities: Capacities {} }
     let inputs = sample_delays(source, "T,2,0,9\nT,2,1,1")?
     let limits = IndexLimits { searches: 4 }
     let study = atlas_study(source, projected, demand, Capacities {}, morning()?, mut limits)?
@@ -80,7 +80,7 @@ test "the zero-delay atlas study serves as the first sample, counted only once" 
 }
 
 test "delay samples are opt-in and require a passenger study" {
-    let words = ["atlas", "dir", "20261225", "07:00", "30", "guide.json", "--variants", "v", "--delays", "d"]
+    let words: Vec<str> = ["atlas", "dir", "20261225", "07:00", "30", "guide.json", "--variants", "v", "--delays", "d"]
     assert (try atlas_options(words)) is .Err
     words.push("--demand")
     words.push("groups")

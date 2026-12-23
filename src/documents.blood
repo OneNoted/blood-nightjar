@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct StopRecord {
     stop_id: str
     name: str
@@ -7,6 +8,7 @@ struct StopRecord {
     point: Option<Point>
 }
 
+@derive(std.Json)
 struct RunRecord {
     trip_id: str
     route_id: str
@@ -23,6 +25,7 @@ struct RunRecord {
     update: Option<Prediction> = .None
 }
 
+@derive(std.Json)
 struct PathRecord {
     pathway_id: str
     from_stop_id: str
@@ -31,6 +34,7 @@ struct PathRecord {
     seconds: u64
 }
 
+@derive(std.Json)
 struct LegRecord {
     kind: str
     from: StopRecord
@@ -43,6 +47,7 @@ struct LegRecord {
     pathways: Vec<PathRecord> = []
 }
 
+@derive(std.Json)
 struct JourneyRecord {
     from_stop_id: str
     to_stop_id: str
@@ -55,6 +60,7 @@ struct JourneyRecord {
     legs: Vec<LegRecord> = []
 }
 
+@derive(std.Json)
 struct PlanDocument {
     version: u64 = 1
     dispatch: Option<DispatchSummary> = .None
@@ -69,6 +75,7 @@ struct PlanDocument {
     journeys: Vec<JourneyRecord> = []
 }
 
+@derive(std.Json)
 struct BoardRow {
     stop: StopRecord
     departure: str
@@ -76,6 +83,7 @@ struct BoardRow {
     calls: Option<Vec<OnwardCall>> = .None
 }
 
+@derive(std.Json)
 struct BoardDocument {
     version: u64 = 1
     dispatch: Option<DispatchSummary> = .None

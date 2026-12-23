@@ -10,7 +10,7 @@ fn turn_feed() -> Feed fails { Invalid } {
 }
 
 fn block_turn(report: BlockReport) -> Turn fails { Invalid } {
-    report.blocks[0].runs[1].turn_before ?? fail Invalid { why: "no turn in block" }
+    report.blocks[0].runs[1].turn_before.clone() ?? fail Invalid { why: "no turn in block" }
 }
 
 test "vehicle occupancy includes dwell at the first and last stops" {
@@ -75,6 +75,6 @@ test "an overnight vehicle stays with its original service date" {
     assert result.assigned_runs == 1 && result.blocks[0].runs[0].occupied_until == "24:13:00"
     assert block_report(feed, VehicleOptions { day: day + 1 }).block_count == 0
     for value in ["-3", "one", "86401"] {
-        assert (try vehicle_options(["blocks", "dir", "20261225", "--turnaround", value])) is .Err
+        assert (try vehicle_options(["blocks", "dir", "20261225", "--turnaround", value.clone()])) is .Err
     }
 }

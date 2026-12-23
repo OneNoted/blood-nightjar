@@ -28,7 +28,7 @@ test "both policies see the same independent delays without a capacity model" {
     let source = turn_feed()?
     let policy = dispatch_table("20261225,240,")?
     let demand = sample_demand(source, "early,A,B,08:00,12,10,0\nback,B,A,08:15,10,3,0")?
-    let plan = StudyPlan { proposed: policy, baseline: .Some(policy), demand, capacities: Capacities {} }
+    let plan = StudyPlan { proposed: policy.clone(), baseline: .Some(policy), demand, capacities: Capacities {} }
     let inputs = sample_delays(source, "T,2,0,1\nT,2,1,1\nT,2,121,1")?
     let result = stress_report(source, plan, inputs)?
     assert result.passengers == 13 && result.proposed.served_weight == 23

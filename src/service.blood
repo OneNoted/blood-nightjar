@@ -2,6 +2,7 @@ namespace nightjar
 
 const LAST_SECOND: u64 = (LAST_DAY + 1) * DAY - 1
 
+@derive(Copy)
 struct Span { lo: u64, hi: u64 }
 
 struct Series {

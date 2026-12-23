@@ -12,6 +12,7 @@ struct Protection {
     step_free: bool
 }
 
+@derive(std.Json)
 struct ConnectionReview {
     from_trip_id: str
     from_sequence: u64
@@ -58,7 +59,7 @@ fn protected_call(catalog: Catalog, row: Row, side: str) -> CallRef fails { Inva
 }
 
 fn protections(catalog: Catalog, mut table: Table) -> Vec<Protection> fails { Invalid } {
-    let columns = ["from_trip_id", "from_sequence", "to_trip_id", "to_sequence", "max_hold_seconds", "step_free"]
+    let columns: Vec<str> = ["from_trip_id", "from_sequence", "to_trip_id", "to_sequence", "max_hold_seconds", "step_free"]
     require_columns(table, columns)?
     if table.columns.len() != columns.len() { fail Invalid { why: "${table.file}: unexpected connection column" } }
     let result: Vec<Protection> = []
@@ -95,7 +96,7 @@ struct CallState {
 }
 
 fn fixed_revision(snapshot: Snapshot, trip: u64, day: u64) -> Option<u64> {
-    let entries = snapshot.by_trip.get_view(trip) ?? return .None
+    let entries = snapshot.by_trip.get_cloned(trip) ?? return .None
     for i in entries {
         if snapshot.revisions[i].day == day { return .Some(i) }
     }
@@ -150,7 +151,7 @@ fn review_connection(feed: Feed, day: u64, request: Protection, mut paths: Map<u
     if selected.kind == 3 { review.status = "prohibited"; return review }
     let key = if request.step_free { from * 2 + 1 } else { from * 2 }
     if !paths.contains(key) { paths.insert(key, crossings(feed.places, from, false, request.step_free)) }
-    let links = paths.get_view(key) ?? return review
+    let links = paths.get_cloned(key) ?? return review
     for link in links {
         if link.stop != to { continue }
         let usable = realize_crossing(link, selected) ?? break

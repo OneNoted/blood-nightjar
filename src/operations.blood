@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct Run {
     trip: u64
     day: u64
@@ -7,6 +8,7 @@ struct Run {
     revision: Option<u64> = .None
 }
 
+@derive(std.Json)
 struct Prediction {
     simulated: bool = false
     entity_id: str
@@ -65,7 +67,7 @@ fn snapshot_heading(feed: Feed) -> str {
 
 fn include_series(mut result: Vec<Series>, snapshot: Snapshot, service: Series, duration: u64, span: Span) {
     let tail = service.clone()
-    if snapshot.by_trip.get_view(service.trip) is .Some(indices) {
+    if snapshot.by_trip.get_cloned(service.trip) is .Some(indices) {
         let base = service.day * DAY
         for index in indices {
             let change = snapshot.revisions[index]

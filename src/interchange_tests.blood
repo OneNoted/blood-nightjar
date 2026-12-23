@@ -26,11 +26,12 @@ test "show when a transfer depends on an inaccessible vehicle or a synthetic lin
 test "changes accepts one named pair and one step-free flag" {
     let inspect = inspect_options(["changes", "feed", "B", "--step-free", "--between", "A", "C"])?
     assert inspect.before == "A" && inspect.after == "C" && inspect.step_free
-    for flags in [
+    let cases: Vec<Vec<str>> = [
         ["--between", "A"], ["--step-free", "--step-free"], ["--between", "--step-free", "C"],
         ["--between", "A", "B", "--between", "A", "C"], ["--arrive-by"],
-    ] {
-        let words = ["changes", "feed", "S"]
+    ]
+    for flags in cases {
+        let words: Vec<str> = ["changes", "feed", "S"]
         for flag in flags { words.push(flag.clone()) }
         assert (try inspect_options(words)) is .Err
     }

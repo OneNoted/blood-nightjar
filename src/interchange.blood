@@ -104,7 +104,7 @@ fn explain_change(feed: Feed, id: str, inbound: str, outbound: str, step_free: b
         for to in pickups {
             if !paths.contains(to) && !stop.changes.contains(to) && !origins.contains(to) { continue }
             found = true
-            result.push(inspection_detail(feed, before, after, from, to, paths.get_view(to), step_free))
+            result.push(inspection_detail(feed, before, after, from, to, paths.get_cloned(to), step_free))
         }
     }
     if !served { result.push("\nNo drop-off on $inbound at $id") }

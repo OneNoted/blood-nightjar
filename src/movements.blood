@@ -51,7 +51,7 @@ fn parse_movements(feed: Feed, mut table: Table) -> Movements fails { Invalid } 
 
 fn movement_time(moves: Movements, mode: str, from: u64, to: u64) -> Option<u64> {
     if from == to { return .Some(0) }
-    let edges = moves.outgoing.get_view("$mode/$from") ?? return .None
+    let edges = moves.outgoing.get_cloned("$mode/$from") ?? return .None
     for edge in edges {
         if edge.to == to { return .Some(edge.seconds) }
     }

@@ -1,11 +1,13 @@
 namespace nightjar
 
+@derive(std.Json)
 struct Duty {
     id: str
     runs: Vec<DutyRun> = []
     issues: u64 = 0
 }
 
+@derive(std.Json)
 struct BlockReport {
     version: u64 = 1
     service_date: str
@@ -37,7 +39,7 @@ fn assigned_blocks(feed: Feed, jobs: Vec<VehicleJob>, options: VehicleOptions) -
             blocks.push(Duty { id: id.clone() })
         }
         let record = duty_run(feed, job)
-        if previous.get_view(group) is .Some(last) {
+        if previous.get_cloned(group) is .Some(last) {
             let turn = between_jobs(feed, jobs[last], job, options)
             if turn.status != "ready" { blocks[group].issues += 1 }
             record.turn_before = .Some(move turn)

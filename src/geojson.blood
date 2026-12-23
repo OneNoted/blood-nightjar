@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct MapContext {
     timezone: str
     earliest: str
@@ -10,16 +11,19 @@ struct MapContext {
     closures: Vec<Incident>
 }
 
+@derive(std.Json)
 struct MapPoint {
     type: str = "Point"
     coordinates: Vec<f64>
 }
 
+@derive(std.Json)
 struct MapLine {
     type: str = "LineString"
     coordinates: Vec<Vec<f64>> = []
 }
 
+@derive(std.Json)
 struct StopProperties {
     stop_id: str
     name: str
@@ -31,12 +35,14 @@ struct StopProperties {
     estimated: bool
 }
 
+@derive(std.Json)
 struct StopFeature {
     type: str = "Feature"
     geometry: Option<MapPoint> = .None
     properties: StopProperties
 }
 
+@derive(std.Json)
 struct ReachMap {
     type: str = "FeatureCollection"
     context: MapContext
@@ -44,6 +50,7 @@ struct ReachMap {
     features: Vec<StopFeature> = []
 }
 
+@derive(std.Json)
 struct LegProperties {
     journey: u64
     leg: u64
@@ -66,12 +73,14 @@ struct LegProperties {
     pathway_ids: Vec<str> = []
 }
 
+@derive(std.Json)
 struct LegFeature {
     type: str = "Feature"
     geometry: Option<MapLine> = .None
     properties: LegProperties
 }
 
+@derive(std.Json)
 struct PlanMap {
     type: str = "FeatureCollection"
     context: MapContext

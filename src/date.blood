@@ -1,6 +1,7 @@
 namespace nightjar
 
 const DAY: u64 = 86400
+const WEEK: u64 = 604800
 const LAST_DAY: u64 = 3652058
 
 fn january_first(year: u64) -> u64 {

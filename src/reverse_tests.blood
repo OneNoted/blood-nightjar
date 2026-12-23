@@ -42,7 +42,7 @@ test "horizon limits are inclusive and arithmetic stops at day zero" {
     assert advance(query, 2, 3) is .None
     assert (advance(query, 2, 2) ?? 10) == 0
     for bad in ["0", "169", "-1", "one"] {
-        assert (try parse_query(["plan", "dir", "A", "B", "20261225", "08:30", "--hours", bad])) is .Err
+        assert (try parse_query(["plan", "dir", "A", "B", "20261225", "08:30", "--hours", bad.clone()])) is .Err
     }
     assert (try parse_query(["plan", "dir", "A", "B", "20261225", "08:30", "--hours"])) is .Err
     assert (try parse_query(["plan", "dir", "A", "B", "20261225", "08:30", "--arrive-by", "--arrive-by"])) is .Err

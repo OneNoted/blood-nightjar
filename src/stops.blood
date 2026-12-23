@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct Point { lat: f64, lon: f64 }
 
 struct Stop {
@@ -96,14 +97,14 @@ fn boarding_access(places: Places, index: u64) -> u64 {
 }
 
 fn list_stops(places: Places, query: str) -> str {
-    let needle = query.to_lowercase()
+    let needle = std.text.ascii_lower_str(query)
     let kinds = ["stop", "station", "entrance", "node", "boarding area"]
     let access = ["unknown", "yes", "no"]
     let result = ""
     for i in 0..places.stops.len() {
         let stop = places.stops[i]
-        if !stop.id.to_lowercase().contains(needle) && !stop.name.to_lowercase().contains(needle)
-            && !stop.public_code.to_lowercase().contains(needle) { continue }
+        if !std.text.ascii_lower_str(stop.id).contains(needle) && !std.text.ascii_lower_str(stop.name).contains(needle)
+            && !std.text.ascii_lower_str(stop.public_code).contains(needle) { continue }
         if result != "" { result.push("\n") }
         result.push("${stop.id}  ${stop.name}  ${kinds[stop.kind]}")
         if stop.public_code != "" { result.push("  code ${stop.public_code}") }

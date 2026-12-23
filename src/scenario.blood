@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct Incident { kind: str, id: str, reason: str }
 
 struct Closures {

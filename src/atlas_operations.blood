@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct OperatingChange {
     trip: u64
     stop: u64
@@ -63,7 +64,7 @@ fn operating_changes(feed: Feed, report: DispatchReport, span: Span) -> Vec<Oper
                 before: time.to_i64() - span.lo.to_i64() - (vehicle + hold).to_i64(),
                 hold_seconds: hold, vehicle_seconds: vehicle,
             }
-            if vehicle > 0 { event.predecessor = feed.catalog.trip_ids.get_view(shift.predecessor) }
+            if vehicle > 0 { event.predecessor = feed.catalog.trip_ids.get_cloned(shift.predecessor) }
             if hold > 0 { event.held_for = sources.get("${shift.trip_id}/${call.sequence}") ?? [] }
             events.push(move event)
         }

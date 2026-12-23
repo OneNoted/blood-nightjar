@@ -151,7 +151,7 @@ fn atlas_stress(source: Feed, plan: StudyPlan, inputs: DelaySamples, first: Stre
 fn build_atlas(base: Feed, options: AtlasOptions) -> Atlas needs { std.sys.Fs } fails { Invalid } {
     let sites = read_sites(base.places, options.sites)?
     let atlas = atlas_network(base, sites, options.span)
-    let variants = [Variant {}]
+    let variants: Vec<Variant> = [Variant {}]
     if options.variants != "" {
         let table = open_table(options.variants, read_text(options.variants)?, [])?
         variants = atlas_variants(mut table)?

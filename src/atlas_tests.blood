@@ -32,8 +32,9 @@ test "atlas options keep comparisons explicit and reject invalid windows" {
         "--sites", "places.csv", "--include-step-free", "--variants", "cases.csv", "--replace"])?
     assert options.step_free && options.replace && options.span.hi - options.span.lo == 18000
     assert options.variants == "cases.csv" && options.sites == "places.csv"
-    for extra in [["--sites"], ["--replace", "--replace"], ["--variants", "--replace"], ["--bike"]] {
-        let words = ["atlas", "feed", "20261225", "07:00", "300", "day.json"]
+    let cases: Vec<Vec<str>> = [["--sites"], ["--replace", "--replace"], ["--variants", "--replace"], ["--bike"]]
+    for extra in cases {
+        let words: Vec<str> = ["atlas", "feed", "20261225", "07:00", "300", "day.json"]
         for flag in extra { words.push(flag.clone()) }
         assert (try atlas_options(words)) is .Err
     }

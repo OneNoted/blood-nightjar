@@ -48,6 +48,6 @@ test "connection options are bounded in seconds across all routing commands" {
     let q = parse_query(["reach", "dir", "A", "20261225", "08:00", "30", "--buffer", "300"])?
     assert q.buffer == 300
     for invalid in ["-3", "86401", "30s"] {
-        assert (try parse_query(["plan", "dir", "A", "B", "20261225", "08:00", "--buffer", invalid])) is .Err
+        assert (try parse_query(["plan", "dir", "A", "B", "20261225", "08:00", "--buffer", invalid.clone()])) is .Err
     }
 }

@@ -25,7 +25,7 @@ fn timetable(feed: Feed, query: Query) -> Timetable {
 }
 
 fn index_timetable(feed: Feed, query: Query, runs: Vec<Series>) -> Timetable {
-    let schedule = Timetable { query, series: runs.clone() }
+    let schedule = Timetable { query: query.clone(), series: runs.clone() }
     for _ in feed.places.stops { schedule.serving.push([]) }
     for i in 0..schedule.series.len() {
         let series = schedule.series[i]
@@ -73,7 +73,7 @@ fn enqueue(mut state: Search, stop: u64, label: Label) {
 }
 
 fn spread(mut state: Search, places: Places, source: u64, service: u64) {
-    let base = state.traces[source]
+    let base = state.traces[source].clone()
     if !state.links.contains(base.stop) {
         state.links.insert(base.stop, crossings(places, base.stop, state.query.reverse, state.query.rider.step_free))
     }
@@ -185,7 +185,7 @@ fn scan_trip(mut state: Search, feed: Feed, series: Series, frontier: Map<u64, V
 }
 
 fn search(feed: Feed, schedule: Timetable, origins: Vec<u64>) -> Search {
-    let state = Search { query: schedule.query }
+    let state = Search { query: schedule.query.clone() }
     let at = if schedule.query.reverse { schedule.query.span.hi } else { schedule.query.span.lo }
     for stop in origins {
         let index = state.traces.len()
@@ -215,7 +215,7 @@ struct Handoff {
 }
 
 fn resume_search(feed: Feed, schedule: Timetable, seed: Handoff) -> Search {
-    let state = Search { query: schedule.query }
+    let state = Search { query: schedule.query.clone() }
     let query = schedule.query
     if query.reverse || seed.at < query.span.lo || seed.at > query.span.hi { return state }
     if seed.walk > query.max_walk || seed.rides > query.max_rides || seed.rides == 0 { return state }
@@ -245,5 +245,5 @@ fn journeys(feed: Feed, from: str, to: str, query: Query) -> Vec<Journey> fails 
 }
 
 fn plan(feed: Feed, from: str, to: str, query: Query) -> Option<Journey> fails { Invalid } {
-    journeys(feed, from, to, query)?.first()
+    journeys(feed, from, to, query)?.get_cloned(0)
 }

@@ -61,7 +61,7 @@ test "preference and result count are checked at the boundary" {
     let q = parse_query(["plan", "dir", "A", "D", "20261225", "08:00", "--alternatives", "4", "--max-walk", "30", "--prefer", "walk"])?
     assert q.prefer == "walk" && q.max_walk == 30 && q.alternatives == 4
     for n in ["0", "51", "-1"] {
-        assert (try parse_query(["plan", "dir", "A", "D", "20261225", "08:00", "--alternatives", n])) is .Err
+        assert (try parse_query(["plan", "dir", "A", "D", "20261225", "08:00", "--alternatives", n.clone()])) is .Err
     }
     assert (try parse_query(["plan", "dir", "A", "D", "20261225", "08:00", "--prefer", "cost"])) is .Err
 }

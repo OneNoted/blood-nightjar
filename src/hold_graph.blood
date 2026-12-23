@@ -54,7 +54,7 @@ fn vehicle_edges(mut graph: HoldGraph, feed: Feed, options: VehicleOptions) fail
     for i in 0..graph.lines.len() {
         let job = graph.lines[i].job
         let block = feed.catalog.trips[job.run.trip].block
-        let previous = prior.get_view(block)
+        let previous = prior.get_cloned(block)
         let movement: u64 = 0
         if previous is .Some(step) {
             let from = graph.lines[graph.steps[step].job].job

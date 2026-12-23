@@ -6,6 +6,7 @@ struct Profile {
     next_offset: Option<u64> = .None
 }
 
+@derive(std.Json)
 struct ProfileDocument {
     version: u64 = 1
     offset_seconds: u64
@@ -25,13 +26,13 @@ fn direct_walk(places: Places, starts: Vec<u64>, ends: Vec<u64>, query: Query) -
 
 fn best_arrival(feed: Feed, schedule: Timetable, origins: Vec<u64>, goals: Vec<u64>) -> Option<u64> {
     let state = search(feed, schedule, origins)
-    let label = ranked(state, goals).first() ?? return .None
+    let label = ranked(state, goals).get_cloned(0) ?? return .None
     .Some(label.time)
 }
 
 fn latest_choice(feed: Feed, schedule: Timetable, origins: Vec<u64>, goals: Vec<u64>) -> Journey fails { Invalid } {
     let state = search(feed, schedule, goals)
-    let label = ranked(state, origins).first() ?? fail Invalid { why: "could not reconstruct a profile departure" }
+    let label = ranked(state, origins).get_cloned(0) ?? fail Invalid { why: "could not reconstruct a profile departure" }
     reconstruct(feed, state, label.trace)
 }
 

@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct AtlasBackup {
     available: u64
     remaining: Option<AtlasJourney> = .None
@@ -22,7 +23,7 @@ fn recovery_groups(mut panel: AtlasPanel, journeys: Vec<Journey>, lo: u64) -> Ve
             let group = ids.get(key) ?? groups.len()
             if group == groups.len() {
                 ids.insert(move key, group)
-                groups.push(RecoveryGroup { seed })
+                groups.push(RecoveryGroup { seed: seed.clone() })
             }
             let backup = groups[group].targets.get(journey.to) ?? panel.backups.len()
             if backup == panel.backups.len() {
@@ -50,7 +51,7 @@ fn add_backups(mut panel: AtlasPanel, mut legs: Map<str, u64>, feed: Feed, journ
         targets.sort()
         for to in targets {
             let id = group.targets.get(to) ?? continue
-            let label = ranked(state, [to]).first() ?? continue
+            let label = ranked(state, [to]).get_cloned(0) ?? continue
             if limits.journeys == 0 { fail Invalid { why: "too many recovery journeys, select fewer stops" } }
             limits.journeys -= 1
             let journey = reconstruct(feed, state, label.trace)

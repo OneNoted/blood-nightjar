@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct ConnectionReport {
     version: u64 = 1
     service_date: str

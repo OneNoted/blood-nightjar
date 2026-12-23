@@ -48,7 +48,7 @@ fn selected_windows(feed: Feed, stops: Map<u64, bool>, span: Span, rider: Rider,
             let last = last_run(series, offset, span.hi) ?? continue
             if first > last { continue }
             result.push(BoardingWindow {
-                series, call: i, stop: call.stop, offset, first: first + offset, last: last + offset,
+                series: series.clone(), call: i, stop: call.stop, offset, first: first + offset, last: last + offset,
                 estimated: series.estimated || call.estimated,
             })
         }

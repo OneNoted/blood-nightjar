@@ -46,7 +46,7 @@ fn parse_transfers(mut places: Places, mut table: Table, catalog: Catalog) fails
                     if rules.standard.rank > rank { continue }
                     rules.standard = move rule
                 } else {
-                    add_exception(mut rules, Exception { before, after, rule }, row.source)?
+                    add_exception(mut rules, Exception { before: before.clone(), after: after.clone(), rule }, row.source)?
                     record_scope(mut places.stops[from].alighting, before)
                     record_scope(mut places.stops[to].boarding, after)
                 }

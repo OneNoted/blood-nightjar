@@ -6,6 +6,7 @@ struct RunCalls {
     approximate: bool = false
 }
 
+@derive(std.Json)
 struct CallOffset {
     arrive: u64
     depart: u64
@@ -14,6 +15,7 @@ struct CallOffset {
     status: str
 }
 
+@derive(std.Json)
 struct OnwardCall {
     stop: StopRecord
     sequence: u64

@@ -25,6 +25,7 @@ struct Demand {
     batches: Vec<SearchBatch> = []
 }
 
+@derive(std.Json)
 struct DemandTotals {
     searches: u64 = 0
     passengers: u64 = 0
@@ -59,7 +60,7 @@ fn passenger_group(places: Places, day: u64, row: Row) -> PassengerGroup fails {
 }
 
 fn read_groups(places: Places, day: u64, mut table: Table) -> Demand fails { Invalid } {
-    let columns = ["group_id", "from_stop_id", "to_stop_id", "ready", "minutes", "passengers", "step_free"]
+    let columns: Vec<str> = ["group_id", "from_stop_id", "to_stop_id", "ready", "minutes", "passengers", "step_free"]
     require_columns(table, columns)?
     if table.columns.len() != columns.len() { fail Invalid { why: "${table.file}: unexpected demand column" } }
     let ids: Map<str, bool> = Map.new()
@@ -129,7 +130,7 @@ fn assign_groups(feed: Feed, demand: Demand) -> Assignments fails { Invalid } {
         for i in batch.rows {
             let group = demand.groups[i]
             let goals = entry_nodes(feed.places, feed.places.stops[group.to].id)?
-            if ranked(state, goals).first() is .Some(best) {
+            if ranked(state, goals).get_cloned(0) is .Some(best) {
                 if best.time <= group.latest {
                     result.journeys[i] = .Some(reconstruct(feed, state, best.trace))
                 }

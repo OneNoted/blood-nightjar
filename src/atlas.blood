@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct AtlasTrip {
     id: str
     route: u64
@@ -9,6 +10,7 @@ struct AtlasTrip {
     stops: Vec<u64> = []
 }
 
+@derive(std.Json)
 struct AtlasPath {
     id: str
     from: u64
@@ -17,6 +19,7 @@ struct AtlasPath {
     mode: str
 }
 
+@derive(std.Json)
 struct AtlasRide {
     trip: u64
     service_date: str
@@ -27,6 +30,7 @@ struct AtlasRide {
     update: Option<Prediction>
 }
 
+@derive(std.Json)
 struct AtlasDeparture {
     pattern: u64
     at: u64
@@ -34,6 +38,7 @@ struct AtlasDeparture {
     ride: AtlasRide
 }
 
+@derive(std.Json)
 struct AtlasVisit {
     stop: u64
     arrive: u64
@@ -43,6 +48,7 @@ struct AtlasVisit {
     closed: bool
 }
 
+@derive(std.Json)
 struct AtlasLeg {
     from: u64
     to: u64
@@ -54,6 +60,7 @@ struct AtlasLeg {
     via: Vec<AtlasVisit> = []
 }
 
+@derive(std.Json)
 struct AtlasJourney {
     from: u64
     to: u64
@@ -65,6 +72,7 @@ struct AtlasJourney {
     backups: Vec<u64> = []
 }
 
+@derive(std.Json)
 struct AtlasPanel {
     searches: u64
     walks: Vec<PublicWalk>
@@ -75,6 +83,7 @@ struct AtlasPanel {
     backups: Vec<AtlasBackup> = []
 }
 
+@derive(std.Json)
 struct AtlasLayer {
     name: str
     description: str
@@ -89,6 +98,7 @@ struct AtlasLayer {
     step_free: Option<AtlasPanel> = .None
 }
 
+@derive(std.Json)
 struct Atlas {
     version: u64 = 1
     start: str

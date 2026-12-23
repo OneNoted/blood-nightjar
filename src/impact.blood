@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct JourneyChange {
     path_changed: bool
     departure_seconds: i64
@@ -13,6 +14,7 @@ struct Impact {
     change: Option<JourneyChange> = .None
 }
 
+@derive(std.Json)
 struct ImpactDocument {
     version: u64 = 1
     outcome: str
@@ -45,8 +47,8 @@ fn same_path(a: Journey, b: Journey) -> bool {
 
 fn compare_choices(before: Vec<Journey>, after: Vec<Journey>) -> Impact {
     if before.len() == 0 && after.len() == 0 { return Impact { outcome: "unavailable" } }
-    let a = before.first() ?? return Impact { outcome: "gained" }
-    let b = after.first() ?? return Impact { outcome: "lost" }
+    let a = before.get_cloned(0) ?? return Impact { outcome: "gained" }
+    let b = after.get_cloned(0) ?? return Impact { outcome: "lost" }
     let change = JourneyChange {
         path_changed: !same_path(a, b),
         departure_seconds: b.start.to_i64() - a.start.to_i64(),

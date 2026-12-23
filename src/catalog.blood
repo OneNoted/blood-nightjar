@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct Route {
     id: str
     label: str

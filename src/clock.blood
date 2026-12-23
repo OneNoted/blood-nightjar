@@ -8,7 +8,7 @@ fn pair(text: str, offset: u64) -> u64 fails { Invalid } {
     if !std.text.is_ascii_digit(a) || !std.text.is_ascii_digit(b) {
         fail Invalid { why: "expected digits in $text" }
     }
-    ((a - '0') as u64) * 10 + ((b - '0') as u64)
+    ((a - '0').to_u64()) * 10 + ((b - '0').to_u64())
 }
 
 fn minutes(text: str) -> u64 fails { Invalid } {

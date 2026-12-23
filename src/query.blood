@@ -11,7 +11,7 @@ struct Query {
     max_rides: u64 = 4294967295
     min_change: u64 = 0
     buffer: u64 = 0
-    max_walk: u64 = 7 * DAY
+    max_walk: u64 = WEEK
     alternatives: u64 = 1
     prefer: str = "time"
 }

@@ -5,7 +5,8 @@ test "timetable text cannot terminate the offline guide data script" {
         page: "<html>{{guide.css}}<body>{{atlas.json}}{{guide.js}}</body></html>",
         style: "main{color:navy}", client: "const name = 'guide'",
     }
-    let encoded = std.json.encode(["Piers </sCriPt><script>1</script>", "Miljö & Lane", "{{guide.js}}"])
+    let labels: Vec<str> = ["Piers </sCriPt><script>1</script>", "Miljö & Lane", "{{guide.js}}"]
+    let encoded = std.json.encode(labels)
     let page = assemble_guide(source, encoded)?
     assert !page.contains("</sCriPt>")
     assert page.contains("\\u003c/sCriPt>\\u003cscript>1\\u003c/script>")
@@ -19,7 +20,7 @@ test "guide markers are mandatory, ordered and unique" {
         "", "{{atlas.json}}{{guide.js}}", "{{guide.css}}{{guide.js}}{{atlas.json}}",
         "{{guide.css}}{{atlas.json}}{{atlas.json}}{{guide.js}}", "{{guide.css}}{{atlas.json}}",
     ] {
-        let source = GuideSource { page, style: "css", client: "js" }
+        let source = GuideSource { page: page.clone(), style: "css", client: "js" }
         assert (try assemble_guide(source, "{}")) is .Err
     }
     let source = GuideSource { page: "{{guide.css}}{{atlas.json}}{{guide.js}}", style: "</StYle>", client: "js" }
@@ -30,7 +31,7 @@ test "guide markers are mandatory, ordered and unique" {
 }
 
 test "guide option requires exactly one directory" {
-    let args = ["atlas", "dir", "20261225", "07:00", "30", "guide.html", "--guide"]
+    let args: Vec<str> = ["atlas", "dir", "20261225", "07:00", "30", "guide.html", "--guide"]
     assert (try atlas_options(args)) is .Err
     args.push("web")
     assert atlas_options(args)?.guide == "web"

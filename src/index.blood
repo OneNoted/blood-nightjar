@@ -6,6 +6,7 @@ struct IndexLimits {
     journeys: u64 = 50000
 }
 
+@derive(std.Json)
 struct PublicWalk {
     from: u64
     to: u64

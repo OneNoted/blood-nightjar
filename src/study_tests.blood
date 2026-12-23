@@ -39,8 +39,9 @@ test "equal timetables can have served and unavailable groups without any time g
 test "study options identify one optional reference policy alongside snapshot and demand" {
     let valid = report_options(["study", "dir", "policy", "groups", "--against", "base", "--capacity", "file", "--json"], 4)?
     assert valid.against == "base" && valid.capacity == "file" && valid.json
-    for extra in [["--against"], ["--dispatch", "file"], ["--loads"], ["--against", "a", "--against", "b"]] {
-        let words = ["study", "dir", "policy", "groups"]
+    let cases: Vec<Vec<str>> = [["--against"], ["--dispatch", "file"], ["--loads"], ["--against", "a", "--against", "b"]]
+    for extra in cases {
+        let words: Vec<str> = ["study", "dir", "policy", "groups"]
         for flag in extra { words.push(flag.clone()) }
         assert (try report_options(words, 4)) is .Err
     }

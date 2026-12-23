@@ -58,7 +58,7 @@ fn next_cells(mut table: Table) -> Option<Vec<str>> fails { Invalid } {
         table.line += 1
         if end > start && table.text.byte(end - 1) == '\r' { end -= 1 }
         if end == start { continue }
-        return .Some(csv_cells(table.text[start..end], "${table.file}:${table.line}")?)
+        return .Some(csv_cells(table.text[start..end].clone(), "${table.file}:${table.line}")?)
     }
     .None
 }

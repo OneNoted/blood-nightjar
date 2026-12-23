@@ -14,6 +14,7 @@ struct Manifest {
     exchanges: Vec<Exchanges> = []
 }
 
+@derive(std.Json)
 struct CallLoad {
     stop_id: str
     sequence: u64
@@ -26,6 +27,7 @@ struct CallLoad {
     estimated: bool
 }
 
+@derive(std.Json)
 struct RunLoad {
     trip_id: str
     route_id: str
@@ -41,6 +43,7 @@ struct RunLoad {
     calls: Vec<CallLoad> = []
 }
 
+@derive(std.Json)
 struct PassengerLoads {
     checked_runs: u64 = 0
     overloaded_runs: u64 = 0
@@ -113,7 +116,7 @@ fn vehicle_load(feed: Feed, item: Manifest, capacities: Capacities) -> RunLoad f
     let report = RunLoad {
         trip_id: trip.id.clone(), route_id: feed.catalog.routes[trip.route].id.clone(),
         service_date: date_name(run.day), start_time: stamp(start), estimated: actual.approximate,
-        capacity: capacities.by_route.get_view(trip.route),
+        capacity: capacities.by_route.get_cloned(trip.route),
     }
     let onboard: u64 = 0
     for i in 0..actual.calls.len() {

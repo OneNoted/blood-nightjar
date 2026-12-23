@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct Ride {
     run: Run
     board: u64
@@ -7,6 +8,7 @@ struct Ride {
     estimated: bool
 }
 
+@derive(std.Json)
 struct Connection {
     interval_seconds: u64
     walk_seconds: u64
@@ -15,6 +17,7 @@ struct Connection {
     spare_seconds: u64
 }
 
+@derive(std.Json)
 struct Leg {
     from: u64
     to: u64
@@ -66,7 +69,7 @@ fn annotate_changes(feed: Feed, query: Query, root: Trace, mut legs: Vec<Leg>) {
     let at = root.at
     let walk: u64 = 0
     for i in 0..legs.len() {
-        let leg = legs[i]
+        let leg = legs[i].clone()
         if leg.ride is .None { walk += leg.end - leg.start; continue }
         let after = leg.ride ?? continue
         if previous is .Some(before) {

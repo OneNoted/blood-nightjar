@@ -61,9 +61,10 @@ test "recovery flags bound delay and restrict extensions to deadlines" {
         "--arrive-by", "--late", "0", "--overrun", "30", "--alternatives", "3", "--json"])?
     assert valid.recovery.overrun == 1800 && (valid.recovery.late ?? 42) == 0
     assert valid.query.alternatives == 3 && valid.query.json
-    for extra in [["--late"], ["--late", "86401"], ["--late", "2", "--late", "3"], ["--overrun", "1"],
-                  ["--geojson"], ["--arrive-by", "--overrun", "0"]] {
-        let words = ["recover", "dir", "A", "D", "20261225", "08:30"]
+    let cases: Vec<Vec<str>> = [["--late"], ["--late", "86401"], ["--late", "2", "--late", "3"], ["--overrun", "1"],
+                  ["--geojson"], ["--arrive-by", "--overrun", "0"]]
+    for extra in cases {
+        let words: Vec<str> = ["recover", "dir", "A", "D", "20261225", "08:30"]
         for flag in extra { words.push(flag.clone()) }
         assert (try parse_routing(words)) is .Err
     }

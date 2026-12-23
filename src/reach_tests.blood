@@ -53,9 +53,9 @@ test "reach honors ranking and flags estimated travel" {
 
 test "invalid or conflicting reach horizons fail at the command boundary" {
     for budget in ["0", "10081", "-1", "3m"] {
-        assert (try parse_query(["reach", "dir", "A", "20261225", "08:00", budget])) is .Err
+        assert (try parse_query(["reach", "dir", "A", "20261225", "08:00", budget.clone()])) is .Err
     }
     for flag in ["--hours", "--alternatives"] {
-        assert (try parse_query(["reach", "dir", "A", "20261225", "08:00", "30", flag, "1"])) is .Err
+        assert (try parse_query(["reach", "dir", "A", "20261225", "08:00", "30", flag.clone(), "1"])) is .Err
     }
 }

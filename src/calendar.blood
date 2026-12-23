@@ -21,7 +21,7 @@ fn date_field(row: Row, name: str) -> u64 fails { Invalid } {
 }
 
 fn add_weeks(mut calendar: Calendar, mut table: Table) fails { Invalid } {
-    let days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    let days: Vec<str> = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
     require_columns(table, ["service_id", "start_date", "end_date"])?
     require_columns(table, days)?
     loop {
@@ -63,7 +63,7 @@ fn add_exceptions(mut calendar: Calendar, mut table: Table) fails { Invalid } {
 }
 
 fn active(service: Service, day: u64) -> bool {
-    if service.changes.get_view(day) is .Some(value) { return value }
+    if service.changes.get_cloned(day) is .Some(value) { return value }
     service.week.len() > 0 && day >= service.first && day <= service.last && service.week[day % 7]
 }
 

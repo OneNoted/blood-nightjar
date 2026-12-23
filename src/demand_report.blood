@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct DemandRow {
     group_id: str
     from_stop_id: str
@@ -12,6 +13,7 @@ struct DemandRow {
     journey: Option<JourneyRecord> = .None
 }
 
+@derive(std.Json)
 struct DemandReport {
     version: u64 = 1
     service_date: str

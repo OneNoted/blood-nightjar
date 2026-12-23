@@ -9,6 +9,7 @@ struct Reach {
     estimated: bool
 }
 
+@derive(std.Json)
 struct ReachRecord {
     stop: StopRecord
     time: str
@@ -18,6 +19,7 @@ struct ReachRecord {
     estimated: bool
 }
 
+@derive(std.Json)
 struct ReachDocument {
     version: u64 = 1
     dispatch: Option<DispatchSummary> = .None
@@ -48,7 +50,7 @@ fn reachable(feed: Feed, id: str, query: Query) -> Vec<Reach> fails { Invalid } 
     let rows: Vec<Reach> = []
     for stop in 0..feed.places.stops.len() {
         if feed.places.stops[stop].kind != 0 { continue }
-        let choices = state.arrivals.get_view(stop) ?? continue
+        let choices = state.arrivals.get_cloned(stop) ?? continue
         let best = choices[0].clone()
         for candidate in choices {
             if preferred(query, candidate, best) { best = candidate.clone() }

@@ -1,5 +1,6 @@
 namespace nightjar
 
+@derive(std.Json)
 struct CoverageTotals {
     scheduled: u64 = 0
     revised: u64 = 0
@@ -10,6 +11,7 @@ struct CoverageTotals {
     unchanged: u64 = 0
 }
 
+@derive(std.Json)
 struct CoverageRow {
     stop_id: str
     name: str
@@ -21,6 +23,7 @@ struct CoverageRow {
     revised_estimated: Option<bool> = .None
 }
 
+@derive(std.Json)
 struct CoverageDocument {
     version: u64 = 1
     context: MapContext
@@ -29,12 +32,14 @@ struct CoverageDocument {
     stops: Vec<CoverageRow> = []
 }
 
+@derive(std.Json)
 struct CoverageFeature {
     type: str = "Feature"
     geometry: Option<MapPoint>
     properties: CoverageRow
 }
 
+@derive(std.Json)
 struct CoverageMap {
     type: str = "FeatureCollection"
     context: MapContext
@@ -82,8 +87,8 @@ fn coverage(base: Feed, revised: Feed, id: str, query: Query) -> CoverageDocumen
     report.totals.scheduled = before.len()
     report.totals.revised = after.len()
     for i in 0..base.places.stops.len() {
-        let old = before.get_view(i)
-        let new = after.get_view(i)
+        let old = before.get_cloned(i)
+        let new = after.get_cloned(i)
         if old is .None && new is .None { continue }
         let row = coverage_row(base.places.stops[i], old, new, mut report.totals)
         report.stops.push(move row)

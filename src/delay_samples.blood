@@ -53,7 +53,7 @@ fn append_delay(mut samples: DelaySamples, row: Row) fails { Invalid } {
 }
 
 fn delay_samples(feed: Feed, day: u64, mut table: Table) -> DelaySamples fails { Invalid } {
-    let columns = ["trip_id", "stop_sequence", "extra_seconds", "weight"]
+    let columns: Vec<str> = ["trip_id", "stop_sequence", "extra_seconds", "weight"]
     require_columns(table, columns)?
     if table.columns.len() != columns.len() { fail Invalid { why: "${table.file}: unexpected delay column" } }
     let first = next_row(mut table)? ?? fail Invalid { why: "${table.file}: no delay samples" }

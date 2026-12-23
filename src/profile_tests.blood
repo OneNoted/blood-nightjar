@@ -62,7 +62,7 @@ test "profile flags distinguish count limits from window offsets" {
     assert request.page.limit == 3 && request.page.offset == 1800
     assert request.query.rider.step_free && request.query.max_rides == 2
     for option in ["--hours", "--arrive-by", "--geom", "--prefer", "--alternatives"] {
-        assert (try parse_routing(["profile", "dir", "A", "D", "20261225", "08:00", "30", option])) is .Err
+        assert (try parse_routing(["profile", "dir", "A", "D", "20261225", "08:00", "30", option.clone()])) is .Err
     }
     assert (try parse_routing(["profile", "dir", "A", "D", "20261225", "08:00", "30", "--offset", "1801"])) is .Err
     assert (try parse_routing(["profile", "dir", "A", "D", "20261225", "08:00", "30", "--limit", "0"])) is .Err
