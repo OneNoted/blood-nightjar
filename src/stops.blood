@@ -33,7 +33,7 @@ struct ParentLink { child: u64, id: str, source: str }
 fn coordinate(row: Row, name: str, limit: f64) -> f64 fails { Invalid } {
     let text = field(row, name)?
     let value = std.num.parse_f64(text) ?? fail Invalid { why: "${row.source}: invalid $name '$text'" }
-    if value > limit || value < -limit { fail Invalid { why: "${row.source}: $name outside range: $text" } }
+    if !value.is_finite() || value > limit || value < -limit { fail Invalid { why: "${row.source}: $name outside range: $text" } }
     value
 }
 
@@ -97,14 +97,14 @@ fn boarding_access(places: Places, index: u64) -> u64 {
 }
 
 fn list_stops(places: Places, query: str) -> str {
-    let needle = std.text.ascii_lower_str(query)
+    let needle = std.text.lower(query)
     let kinds = ["stop", "station", "entrance", "node", "boarding area"]
     let access = ["unknown", "yes", "no"]
     let result = ""
     for i in 0..places.stops.len() {
         let stop = places.stops[i]
-        if !std.text.ascii_lower_str(stop.id).contains(needle) && !std.text.ascii_lower_str(stop.name).contains(needle)
-            && !std.text.ascii_lower_str(stop.public_code).contains(needle) { continue }
+        if !std.text.lower(stop.id).contains(needle) && !std.text.lower(stop.name).contains(needle)
+            && !std.text.lower(stop.public_code).contains(needle) { continue }
         if result != "" { result.push("\n") }
         result.push("${stop.id}  ${stop.name}  ${kinds[stop.kind]}")
         if stop.public_code != "" { result.push("  code ${stop.public_code}") }
