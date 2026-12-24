@@ -66,7 +66,8 @@ enum Command {
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { run(std.os.args()) }
 
-fn run(words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+fn run(move words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if words.is_empty() { words.push("--help") }
     let command = try { cli.parse_versioned<Command>("nightjar", "nightjar $VERSION", words)? } catch { usage => return cli.report(usage) }
     let output = try { command.output()? } catch {
         input.Error { file, line, problem } => return complain(input.Error { file, line, problem }.message()),

@@ -9,7 +9,9 @@ impl cli.Value for Date {
     fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
         let text = texts[0]
         let dashed = text.len() == 10 && text.byte(4) == '-' && text.byte(7) == '-'
-        try { Date { day: clock.Day.parse(if dashed { text.replace("-", "") } else { text.clone() })? } } catch { clock.Invalid { text, expected } => fail cli.ValueError { text, expected } }
+        let day = clock.Day.parse(if dashed { text.replace("-", "") } else { text.clone() })
+            ?? fail cli.ValueError { text: text.clone(), expected: "a date as YYYY-MM-DD or YYYYMMDD" }
+        Date { day }
     }
 }
 

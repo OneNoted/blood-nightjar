@@ -34,22 +34,28 @@ pub fn Problem.text(problem: Problem) -> str {
     match problem {
         .NoHeader => "nothing in this file, the first line must name the columns",
         .NoRows => "no records",
-        .BadHeader(name) => "blank or repeated column '$name'",
+        .BadHeader(name) => "blank or repeated column ${quoted(name)}",
         .MissingColumn(name) => "missing column $name",
-        .ExtraColumn(name) => "unexpected column '$name'",
+        .ExtraColumn(name) => "unexpected column ${quoted(name)}",
         .Fields { expected, found } => "expected $expected fields, found $found",
         .Quoting => "a quote is out of place or never closed",
         .ControlCharacter => "a value holds a tab, a line break or another control character",
         .Blank(column) => "missing $column",
-        .NotANumber { column, text } => "$column: expected a whole number, got '$text'",
+        .NotANumber { column, text } => "$column: expected a whole number, got ${quoted(text)}",
         .TooLarge { column, value, limit } => "$column: $value exceeds $limit",
-        .Malformed { column, text, expected } => "$column: expected $expected, got '$text'",
-        .Unknown { column, id } => "unknown $column '$id'",
-        .Repeated { column, id } => "duplicate $column '$id'",
+        .Malformed { column, text, expected } => "$column: expected $expected, got ${quoted(text)}",
+        .Unknown { column, id } => "unknown $column ${quoted(id)}",
+        .Repeated { column, id } => "duplicate $column ${quoted(id)}",
         .Broken(rule) => rule.clone(),
     }
 }
 
 pub fn beside(file: str, path: str) -> str {
     if path.starts_with("/") { path.clone() } else { std.path.join(std.path.parent(file) ?? "", path) }
+}
+
+priv const LONGEST_QUOTE: u64 = 60
+
+priv fn quoted(text: str) -> str {
+    if text.len() <= LONGEST_QUOTE { "'$text'" } else { "'${text[..text.floor_char_boundary(LONGEST_QUOTE)]}…'" }
 }

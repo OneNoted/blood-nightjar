@@ -44,7 +44,7 @@ pub fn Places.path(places: Places, id: PathId) -> view Path { places.paths.at_vi
 
 pub fn Places.find(places: Places, id: str) -> StopId fails { Unknown } {
     places.by_id.get_cloned(id) ?? {
-        let near = places.search(id)
+        let near = if id.trim() == "" { [] } else { places.search(id) }
         near.truncate(3)
         fail Unknown { id: id.clone(), missing: .Stop, near: [places.title(stop) for stop in near] }
     }
