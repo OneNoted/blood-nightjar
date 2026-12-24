@@ -3,7 +3,7 @@ namespace nightjar
 fn blocks_text(blocks: fleet.Blocks) -> str {
     let text = "${news(blocks.conditions)}${long_date(blocks.service_date)}: ${count(blocks.block_count, "block")}, ${count(blocks.issues, "issue")}"
     text.push("\n${terms_text(blocks.turnaround_seconds, blocks.movement_count)}")
-    text.push("\n${blocks.assigned_runs} assigned runs, ${blocks.unassigned_runs} without a block, ${blocks.excluded_estimates} estimated runs left out")
+    text.push("\n${runs_text(blocks.assigned_runs, blocks.unassigned_runs, blocks.excluded_estimates)}")
     if blocks.ignored_frequency_blocks > 0 {
         text.push("\nThe block IDs of ${count(blocks.ignored_frequency_blocks, "frequency run")} are ignored, a template cannot name its vehicles")
     }
@@ -16,6 +16,10 @@ fn blocks_text(blocks: fleet.Blocks) -> str {
         }
     }
     text
+}
+
+priv fn runs_text(assigned: u64, unassigned: u64, estimated: u64) -> str {
+    "$assigned assigned runs, $unassigned without a block, $estimated estimated runs left out"
 }
 
 priv fn terms_text(turnaround: u64, moves: u64) -> str { "${lasting(turnaround)} turnaround, ${count(moves, "empty move")} allowed" }
@@ -95,7 +99,8 @@ fn connections_text(connections: fleet.Connections) -> str {
 
 fn dispatch_text(dispatch: fleet.Dispatch) -> str {
     let text = "${news(dispatch.conditions)}Dispatch for ${long_date(dispatch.service_date)}: ${count(dispatch.shifts.len(), "run")} moved, ${count(dispatch.held_departures, "departure")} held"
-    text.push("\n${dispatch.assigned_runs} assigned runs, ${count(dispatch.turns, "turn")} of ${lasting(dispatch.turnaround_seconds)} each")
+    text.push("\n${runs_text(dispatch.assigned_runs, dispatch.unassigned_runs, dispatch.excluded_estimates)}")
+    text.push("\n${count(dispatch.turns, "turn")} of ${lasting(dispatch.turnaround_seconds)} each")
     if dispatch.max_shift_seconds > 0 { text.push(", at most ${lasting(dispatch.max_shift_seconds)} late at the end") }
     for shift in dispatch.shifts {
         text.push("\n\n${shift.trip_id} ends ${short(shift.occupied_until)}, ${lasting(shift.delay_seconds)} late")

@@ -143,6 +143,8 @@ test "holding the ferry reaches the park and moves four runs" {
         let checked: fleet.Connections = read("connections FEED 20261221 examples/operations/connections.csv $service")?
         assert [review.margin_seconds for review in checked.connections] == [.Some(0), .Some(0), .Some(60)]
         assert read<fleet.Blocks>("blocks FEED 20261221 $service")?.issues == 0
+        let text = shown("dispatch FEED $PROTECT --updates $CHANNEL")?
+        assert text.contains("19 assigned runs, 26 without a block, 12 estimated runs left out") && text.contains("waits 2 min 30 s at PIER, leaves 08:35:30 instead of 08:33")
         let broken: fleet.Dispatch = read("dispatch FEED $PROTECT --updates $CHANNEL --scenario $LIFT")?
         assert broken.held_departures == 0 && broken.decisions[0].status == .NoPath
     }
