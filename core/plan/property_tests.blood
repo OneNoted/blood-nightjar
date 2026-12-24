@@ -133,10 +133,12 @@ priv struct Outcome { at: u64, rides: u64, walk: u64 }
 @derive(Copy, Eq, Hash)
 priv struct Arrived { stop: u64, at: u64, rides: u64, walk: u64, by: u64 }
 
-priv fn City.exhaust(city: City, from: u64, to: u64, end: u64) -> Vec<Outcome> {
+priv fn City.start_at(city: City, stop: u64) -> Arrived { Arrived { stop, at: city.start, rides: 0, walk: 0, by: 0 } }
+
+priv fn City.exhaust(city: City, start: Arrived, to: u64, end: u64) -> Vec<Outcome> {
     let walks = city.walks(true)
     let usual = city.walks(false)
-    let open: Vec<Arrived> = [Arrived { stop: from, at: city.start, rides: 0, walk: 0, by: 0 }]
+    let open: Vec<Arrived> = [start]
     let seen: Set<Arrived> = Set.new()
     let found: Vec<Outcome> = []
     while open.try_pop() is .Some(state) {
@@ -192,7 +194,7 @@ test "the planner finds what an exhaustive search over all events finds" {
         let window = kit.from(clock.Time { seconds: city.start }.text(), 5400)?
         let query = Query { window, limits: city.limits, alternatives: 50 }
         let to = city.goal(mut t)
-        planned(timetable, 0, to, query) == city.exhaust(0, to, city.start + 5400)
+        planned(timetable, 0, to, query) == city.exhaust(city.start_at(0), to, city.start + 5400)
     }
 }
 
@@ -208,5 +210,98 @@ test "going back from an arrival finds a departure that makes it" {
         let back = Query { window: clock.Window { from: ahead.window.from, to: first[0].end }, direction: .Backward, ..ahead }
         let latest = journeys(timetable, trip, back)
         latest.len() == 1 && latest[0].start >= first[0].start && latest[0].end <= first[0].end
+    }
+}
+
+priv fn City.recovers(city: City, timetable: live.Timetable, to: u64, query: Query, late: Option<u64>) -> bool {
+    let day = query.window.from.day()
+    let trip = Trip { from: [gtfs.StopId { index: 0 }], to: [gtfs.StopId { index: to.to_u32() }] }
+    for journey in journeys(timetable, trip, query) {
+        for found in recoveries(timetable, journey, trip.to, query, query.window.to, late) {
+            let Handoff { stop, at, trip, rides, walk } = found.setback.handoff
+            let start = Arrived { stop: stop.index.to_u64(), at: at.on(day).seconds, rides, walk, by: trip.index.to_u64() }
+            let expected = city.exhaust(start, to, query.window.to.on(day).seconds)
+            let options = [Outcome { at: way.end.on(day).seconds, rides: way.rides + rides, walk: way.walk + walk } for way in found.options]
+            if options != expected { return false }
+            if found.setback.is_harmless() != (at <= journey.legs[found.setback.onward].start.minus(found.setback.needs(journey))) { return false }
+        }
+    }
+    true
+}
+
+priv fn Setback.needs(setback: Setback, journey: Journey) -> u64 {
+    let .Some(change) = journey.legs[setback.onward].change() else { return 0 }
+    change.minimum_seconds + change.buffer_seconds
+}
+
+test "after a missed change the planner finds what an exhaustive search finds" {
+    verify.property(seed: 2600, trials: 400) { mut t =>
+        let city = any_city(mut t)
+        let feed = city.feed()?
+        let timetable = live.Timetable { feed, changes: city.changes(feed)? }
+        let query = Query { window: kit.from(clock.Time { seconds: city.start }.text(), 5400)?, limits: city.limits, alternatives: 50 }
+        let late: Option<u64> = if t.pick(2) == 0 { .None } else { .Some(t.pick(6) * 60) }
+        city.recovers(timetable, city.goal(mut t), query, late)
+    }
+}
+
+@derive(Copy)
+priv struct Party { from: u64, to: u64, ready: u64, minutes: u64, size: u64 }
+
+priv fn City.party(city: City, mut t: std.Tape) -> Party {
+    let from = t.pick(city.size - 1)
+    Party { from, to: t.uint_span(from + 1, city.size - 1), ready: city.start + t.pick(10) * 60, minutes: t.uint_span(5, 80), size: t.uint_span(1, 9) }
+}
+
+priv fn City.expected(city: City, parties: Vec<Party>) -> demand.Totals {
+    let totals = demand.Totals {}
+    for party in parties {
+        totals.passengers += party.size
+        let start = Arrived { at: party.ready, ..city.start_at(party.from) }
+        let .Some(best) = city.exhaust(start, party.to, party.ready + party.minutes * 60).get_cloned(0) else {
+            totals.unserved += party.size
+            continue
+        }
+        totals.served += party.size
+        totals.boardings += best.rides * party.size
+        totals.walk_seconds += best.walk * party.size
+        totals.wait_seconds += (best.at - party.ready) * party.size
+    }
+    totals
+}
+
+priv fn demand.RunLoad.adds_up(load: demand.RunLoad) -> bool {
+    let room = load.capacity ?? return false
+    let (aboard, peak, carried, excess): (u64, u64, u64, u64) = (0, 0, 0, 0)
+    for i in 0..load.calls.len() {
+        let call = load.calls[i]
+        let drive = if i == 0 { 0 } else { call.arrival.since(load.calls[i - 1].departure) }
+        let stay = aboard - call.alightings
+        let dwell = call.departure.since(call.arrival)
+        carried += aboard * drive + stay * dwell
+        excess += aboard.saturating_sub(room) * drive + stay.saturating_sub(room) * dwell
+        aboard = stay + call.boardings
+        peak = std.num.max(peak, aboard)
+        if call.onward != aboard { return false }
+    }
+    aboard == 0 && peak == load.peak && carried == load.passenger_seconds && excess == load.excess_passenger_seconds
+}
+
+test "passengers take the best trip and every load adds up" {
+    verify.property(seed: 246, trials: 200) { mut t =>
+        let city = any_city(mut t)
+        city.limits = Limits { rides: 7 }
+        let feed = city.feed()?
+        let timetable = live.Timetable { feed, changes: city.changes(feed)? }
+        let parties = [city.party(mut t) for _ in 0..t.uint_span(1, 6)]
+        let rows = ["G$i,S${parties[i].from},S${parties[i].to},${clock.Time { seconds: parties[i].ready }.text()},${parties[i].minutes},${parties[i].size},0" for i in 0..parties.len()]
+        let found = demand.serve(timetable, kit.groups(feed, std.text.join(rows, "\n"))?, .Some(kit.capacity(feed, "R,${t.uint_span(1, 9)}\nB,${t.uint_span(1, 9)}")?))
+        let (totals, expected) = (found.totals, city.expected(parties))
+        let runs = found.loads.get()?.runs
+        totals.passengers == expected.passengers && totals.served == expected.served && totals.unserved == expected.unserved
+            && totals.boardings == expected.boardings && totals.walk_seconds == expected.walk_seconds
+            && totals.ride_seconds + totals.walk_seconds + totals.wait_seconds == expected.wait_seconds
+            && runs.fold(0u64) { sum, run => sum + run.boardings } == totals.boardings
+            && runs.fold(0u64) { sum, run => sum + run.passenger_seconds } == totals.ride_seconds && runs.all { run => run.adds_up() }
     }
 }

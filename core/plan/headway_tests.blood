@@ -1,0 +1,77 @@
+namespace plan
+
+@derive(Copy, Eq, Ord)
+priv struct Leaving { at: u64, estimated: bool }
+
+priv struct Services { trips: Vec<str> = [], calls: Vec<str> = [], bands: Vec<str> = [], departures: Vec<Leaving> = [] }
+
+impl std.Show for Services {
+    fn show(services: Services, mut out: str) { out.push("${std.text.join(services.calls, "\n")}\n${std.text.join(services.bands, "\n")}") }
+}
+
+priv const OPENS: u64 = 28_800
+priv const CLOSES: u64 = 34_200
+priv const STEPS: [u64; 6] = [30, 60, 120, 330, 600, 900]
+
+priv fn service_clock(seconds: u64) -> str { clock.Time { seconds }.text() }
+
+priv fn Services.add(mut services: Services, first: u64, step: u64, runs: u64, exact: bool) {
+    let id = "T${services.trips.len()}"
+    let start = if runs == 1 { first } else { 0 }
+    services.trips.push("$id,R,D")
+    services.calls.push("$id,A,1,${service_clock(start)},${service_clock(start)}\n$id,B,2,${service_clock(start + 720)},${service_clock(start + 720)}")
+    if runs > 1 { services.bands.push("$id,${service_clock(first)},${service_clock(first + runs * step)},$step,${if exact { "1" } else { "0" }}") }
+    for run in 0..runs {
+        let at = first + run * step
+        if at >= OPENS && at <= CLOSES { services.departures.push(Leaving { at, estimated: runs > 1 && !exact }) }
+    }
+}
+
+priv fn any_services(mut t: std.Tape) -> Services {
+    let services = Services {}
+    for _ in 0..t.uint_span(1, 10) {
+        services.add(OPENS - 900 + t.pick(61) * 90, STEPS[t.pick(6)], if t.pick(3) == 0 { 1 } else { t.uint_span(2, 21) }, t.pick(2) == 0)
+    }
+    services.departures.sort()
+    services
+}
+
+priv fn Headways.agrees(stats: Headways, departures: Vec<Leaving>, window: clock.Window) -> bool {
+    let times: Vec<u64> = []
+    for leaving in departures {
+        if times.is_empty() || times[times.len() - 1] != leaving.at { times.push(leaving.at) }
+    }
+    let first = times[0]
+    let last = times[times.len() - 1]
+    let edges: Vec<u64> = [OPENS]
+    for at in times { edges.push(at) }
+    edges.push(CLOSES)
+    let longest: u64 = 1
+    let squares: u64 = 0
+    for i in 1..edges.len() {
+        let gap = edges[i] - edges[i - 1]
+        if gap > edges[longest] - edges[longest - 1] { longest = i }
+        if i + 1 < edges.len() { squares += gap * gap }
+    }
+    let day = window.from.day()
+    let headway: Option<f64> = if times.len() < 2 { .None } else { .Some((last - first).to_f64() / (times.len() - 1).to_f64()) }
+    let wait: Option<f64> = if last == OPENS { .None } else { .Some(squares.to_f64() / (2 * (last - OPENS)).to_f64()) }
+    stats.departures == departures.len() && stats.estimated == departures.count { leaving => leaving.estimated } && stats.distinct == times.len()
+        && stats.first.map { move at => at.on(day).seconds } == .Some(first) && stats.last.map { move at => at.on(day).seconds } == .Some(last)
+        && stats.gap.from.on(day).seconds == edges[longest - 1] && stats.gap.to.on(day).seconds == edges[longest]
+        && stats.mean_headway() == headway && stats.mean_wait(window) == wait
+}
+
+test "headways count every departure once, however the timetable writes it" {
+    verify.property(seed: 48, trials: 300) { mut t =>
+        let services = any_services(mut t)
+        let feed = kit.Town {
+            trips: std.text.join(services.trips, "\n"), calls: std.text.join(services.calls, "\n"), headways: std.text.join(services.bands, "\n"),
+        }.feed()?
+        let planned = live.Timetable.of(feed)
+        let window = clock.Window.after(kit.christmas().at(clock.Time { seconds: OPENS }), CLOSES - OPENS)
+        let lines = line_services(planned, planned, [kit.stop(feed, "A")?], window, Rider {})
+        if services.departures.is_empty() { return lines.is_empty() }
+        lines.len() == 1 && lines[0].scheduled == services.departures.len() && headways(lines[0].offerings, window).agrees(services.departures, window)
+    }
+}
