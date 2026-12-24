@@ -223,9 +223,12 @@ test "sites are known, single and no stations" {
     }
 }
 
-fn filled(page: str, data: str, style: str = "css", client: str = "js") -> str fails { TemplateError } {
-    let template = Template { page: page.clone(), style: style.clone(), client: client.clone() }
-    template.fill(Contents { data: .Some(data.clone()), inputs: .Some("{}") })?
+fn filled(page: str, data: str, client: str = "js") -> str fails { PageError } {
+    let parts: Map<str, str> = Map.new()
+    for (name, content) in [("guide.css", "css"), ("guide.js", client.clone()), ("atlas.json", data.clone()), ("nightjar.wasm", "AGFzbQ==")] {
+        parts.insert(name.clone(), content.clone())
+    }
+    fill_page(page, parts)?
 }
 
 test "names from a timetable cannot end the script that holds them" {
@@ -236,13 +239,10 @@ test "names from a timetable cannot end the script that holds them" {
     assert page.contains("<style>css</style>") && page.contains("<script>js</script></body></html>")
 }
 
-test "a page needs its parts once and none may close its own element" {
-    for page in [
-        "", "{{atlas.json}}{{guide.js}}", "{{guide.css}}{{guide.js}}", "{{guide.css}}{{atlas.json}}{{atlas.json}}{{guide.js}}",
-        "{{guide.css}}{{atlas.json}}", "{{guide.css}}{{nightjar.wasm}}{{guide.js}}",
-    ] {
+test "a page names parts that exist, once each, and none closes its own element" {
+    for page in ["", "{{guide.css}}{{guide.js}}", "{{atlas.json}}{{atlas.json}}", "{{atlas.json}}{{other.js}}"] {
         assert (try filled(page, "{}")) is .Err(_)
     }
-    let whole = "{{guide.css}}{{atlas.json}}{{guide.js}}"
-    assert (try filled(whole, "{}", "</StYle>")) is .Err(_) && (try filled(whole, "{}", "css", "var x = '</SCRIPT>'")) is .Err(_)
+    assert filled("{{nightjar.wasm}}{{atlas.json}} {{", "{}")?.ends_with("id=\"atlas\">{}</script> {{")
+    assert (try filled("{{atlas.json}}{{guide.js}}", "{}", "var x = '</SCRIPT>'")) is .Err(_)
 }

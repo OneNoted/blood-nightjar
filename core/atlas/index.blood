@@ -23,7 +23,7 @@ priv fn index_journeys(network: plan.Network, sites: Vec<gtfs.StopId>, mut budge
         origins.push(origin)
     }
     let times = index.list_departures(network, platforms, wanted, mut budget)?
-    for i in 0..origins.len() { origins[i].starts = possible_starts(origins[i].platforms, times, network.query.window.from) }
+    for origin in mut origins { origin.starts = possible_starts(origin.platforms, times, network.query.window.from) }
     let search = plan.Search.on(network)
     for origin in origins {
         spend(mut budget.searches, origin.starts.len(), .TooManySearches)?

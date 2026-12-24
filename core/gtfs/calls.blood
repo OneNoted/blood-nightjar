@@ -72,7 +72,7 @@ priv fn time_calls(trip: str, mut calls: Vec<Call>) fails { input.Error } {
             }
             continue
         }
-        if call.arrival < calls[timed].departure {
+        if i > 0 && call.arrival < calls[timed].departure {
             fail input.Error.broken(file, call.line, "time runs backwards in $trip, use 24:xx for the next day")
         }
         interpolate(mut calls, timed, i)

@@ -6,8 +6,8 @@ fn calendar(weekly: str, changes: str) -> Calendar fails { input.Error } {
 }
 
 fn running(calendar: Calendar, day: str) -> str fails { clock.Invalid } {
-    let day = clock.Day.parse(day)?
-    std.text.join([service.id.clone() for service in calendar.services.values_view() if service.runs_on(day)], " ")
+    let date = clock.Day.parse(day)?
+    std.text.join([service.id.clone() for service in calendar.services.values_view() if service.runs_on(date)], " ")
 }
 
 test "both ends of a calendar count and Sunday has its own flag" {

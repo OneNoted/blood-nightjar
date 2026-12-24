@@ -84,7 +84,7 @@ test "a moved prediction keeps its entity, skipped calls and doubts" {
     assert source.changes.revisions.values_view()[0].calls[0].departure.text() == "08:17:00"
 }
 
-fn reviewed(feed: gtfs.Feed, changes: live.Changes, rows: str) -> Vec<Review> fails { input.Error, clock.Invalid } {
+fn reviewed(feed: gtfs.Feed, changes: live.Changes, rows: str) -> Vec<Review> fails { input.Error } {
     review(live.Timetable { feed, changes: changes.clone() }, kit.christmas(), kit.protect(feed, rows)?)
 }
 
@@ -163,7 +163,7 @@ test "two vehicles can wait for each other at two places" {
     assert review(projected, policy.day, policy.protections).all { review => review.status == .Ready }
 }
 
-fn calls_of(changes: live.Changes, feed: gtfs.Feed, trip: str) -> Vec<str> fails { gtfs.Unknown, clock.Invalid, NotFound } {
+fn calls_of(changes: live.Changes, feed: gtfs.Feed, trip: str) -> Vec<str> fails { gtfs.Unknown, NotFound } {
     let id = changes.fixed(kit.trip(feed, trip)?, kit.christmas()).get()?
     ["${call.arrival.text()} ${call.departure.text()}" for call in changes.revision(id).calls]
 }
@@ -234,7 +234,36 @@ priv fn any_roster(mut t: std.Tape) -> Roster {
     roster
 }
 
-test "after a dispatch every turn works, every hold is worth it and nothing is left to do" {
+@derive(Copy)
+priv struct Settled { late: u64 = 0, hold: u64 = 0 }
+
+priv fn settle_all(timetable: live.Timetable, policy: Policy) -> Vec<Settled> {
+    let trips = timetable.feed.lines.trips.values_view()
+    let settled = [Settled {} for _ in trips]
+    for _ in 0..4 * trips.len() {
+        for i in 0..trips.len() {
+            let late: u64 = 0
+            let before = [j for j in 0..i if trips[j].block == trips[i].block]
+            if !before.is_empty() {
+                let last = before[before.len() - 1]
+                let free = trips[last].calls[2].departure.seconds + settled[last].late + settled[last].hold + policy.terms.turnaround
+                late = free.saturating_sub(trips[i].calls[0].arrival.seconds)
+            }
+            let hold: u64 = 0
+            for link in policy.protections {
+                if link.onward.trip.index != i { continue }
+                let from = settled[link.inbound.trip.index]
+                let ready = trips[link.inbound.trip.index].calls[link.inbound.index].arrival.seconds + from.late + if link.inbound.index == 2 { from.hold } else { 0 }
+                let wait = ready.saturating_sub(trips[i].calls[1].departure.seconds + late)
+                if wait <= link.limit { hold = std.num.max(hold, wait) }
+            }
+            settled[i] = Settled { late, hold }
+        }
+    }
+    settled
+}
+
+test "a dispatch gives the times that repeated recalculation settles on" {
     verify.property(seed: 317, trials: 80) { mut t =>
         let roster = any_roster(mut t)
         let feed = kit.Town { trips: std.text.join(roster.trips, "\n"), calls: std.text.join(roster.calls, "\n") }.feed()?
@@ -242,10 +271,14 @@ test "after a dispatch every turn works, every hold is worth it and nothing is l
         if !roster.requests.is_empty() { policy.protections = kit.protect(feed, std.text.join(roster.requests, "\n"))? }
         let source = live.Timetable.of(feed)
         let .Ok(found) = try dispatch(source, policy) else { return true }
+        let settled = settle_all(source, policy)
+        let changed = [i for i in 0..settled.len() if settled[i].late + settled[i].hold > 0]
         let projected = live.Timetable { feed, changes: found.apply(source) }
-        let reviews = review(projected, policy.day, policy.protections)
-        let kept = [i for i in 0..reviews.len() if found.decisions[i].status is .Ready | .Held && !(reviews[i].status is .Ready)]
-        let again = dispatch(projected, policy)?
-        kept.is_empty() && again.shifts.is_empty() && blocks(projected, policy.day, policy.terms, false).issues == 0
+        blocks(projected, policy.day, policy.terms, false).issues == 0 && changed.len() == found.shifts.len()
+            && found.shifts.all { shift => shift.agrees(settled[(feed.lines.trip_ids.get_cloned(shift.trip_id) ?? gtfs.TripId { index: 0 }).index]) }
     }
+}
+
+priv fn Shift.agrees(shift: Shift, settled: Settled) -> bool {
+    shift.start_delay_seconds == settled.late && shift.delay_seconds == settled.late + settled.hold
 }

@@ -30,7 +30,7 @@ pub struct SampleLoads {
     pub excess_passenger_seconds: u64
 }
 
-@derive(Copy, std.Json)
+@derive(std.Json)
 pub struct SampleCase {
     pub dispatch: Option<live.Projection>
     pub served: u64
@@ -159,7 +159,7 @@ priv fn Stress.try_sample(mut stress: Stress, timetable: live.Timetable, plan: S
     for i in 0..study.groups.len() { stress.groups[i].add(study.groups[i], sample.weight) }
     stress.samples.push(SampleResult {
         extra_seconds: sample.extra, weight: sample.weight, input_arrival: delays.arrival.plus(sample.extra), baseline, proposed,
-        change: study.change,
+        change: study.change.clone(),
         connections: [sample_connection(after, delays.day, plan.proposed.protections[i], dispatch.decisions[i]) for i in 0..dispatch.decisions.len()],
     })
     study

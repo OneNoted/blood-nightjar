@@ -25,7 +25,7 @@ pub struct Leg {
     pub way: Way
 }
 
-pub fn Leg.ride(leg: Leg) -> Option<Ride> { if leg.way is .Ride { ride, .. } { .Some(ride) } else { .None } }
+pub fn Leg.ride(leg: Leg) -> Option<Ride> { if leg.way is .Ride { ride, .. } { .Some(ride.clone()) } else { .None } }
 
 pub fn Leg.change(leg: Leg) -> Option<Connection> { if leg.way is .Ride { change, .. } { change } else { .None } }
 
@@ -92,19 +92,17 @@ pub fn Search.journey(search: Search, trace: TraceId) -> Journey {
 }
 
 priv fn Search.leg(search: Search, before: Trace, after: Trace) -> Leg {
-    let (first, second) = match search.network.query.direction { .Forward => (before, after), .Backward => (after, before) }
+    let leg = match search.network.query.direction {
+        .Forward => Leg { from: before.stop, to: after.stop, start: before.at, end: after.at, way: .Transfer },
+        .Backward => Leg { from: after.stop, to: before.stop, start: after.at, end: before.at, way: .Transfer },
+    }
     match after.origin {
-        .Rode { ride, .. } => Leg {
-            from: first.stop, to: second.stop, start: ride.departure, end: ride.arrival, way: .Ride { ride, change: .None },
-        },
+        .Rode { ride, .. } => Leg { start: ride.departure, end: ride.arrival, way: .Ride { ride: ride.clone(), change: .None }, ..leg },
         .Walked { link, .. } => {
             let paths = search.crossings[link.group][link.index].paths.clone()
-            Leg {
-                from: first.stop, to: second.stop, start: first.at, end: second.at,
-                way: if paths.is_empty() { .Transfer } else { .Walk(paths) },
-            }
+            if paths.is_empty() { leg } else { Leg { way: .Walk(paths), ..leg } }
         }
-        _ => Leg { from: first.stop, to: second.stop, start: first.at, end: second.at, way: .Transfer },
+        .Start | .Resumed(_) => leg,
     }
 }
 
@@ -141,7 +139,7 @@ priv fn Search.note_changes(search: Search, root: Trace, mut legs: Vec<Leg>) {
             let change: gtfs.Change = if rule is .Some(chosen) { chosen.change } else { .Allowed }
             let minimum = std.num.max(minimum_change(walk, change) ?? walk, limits.change)
             let interval = legs[i].start.since(arrival)
-            legs[i].way = .Ride { ride, change: .Some(Connection {
+            legs[i].way = .Ride { ride: ride.clone(), change: .Some(Connection {
                 interval_seconds: interval, walk_seconds: walk, minimum_seconds: minimum,
                 buffer_seconds: limits.buffer, spare_seconds: interval - minimum - limits.buffer,
             }) }

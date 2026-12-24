@@ -2,11 +2,11 @@ namespace gtfs
 
 @derive(Copy, Eq, Ord, Hash, std.arena.Ordinal, std.Json)
 @std.Json(transparent)
-pub struct RouteId { pub index: u64 }
+pub struct RouteId { pub index: u32 }
 
 @derive(Copy, Eq, Ord, Hash, std.arena.Ordinal, std.Json)
 @std.Json(transparent)
-pub struct TripId { pub index: u64 }
+pub struct TripId { pub index: u32 }
 
 @derive(Copy, Eq, Hash, std.Name, std.Json)
 @std.Json(rename_all: "lowercase")

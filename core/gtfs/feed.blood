@@ -2,6 +2,7 @@ namespace gtfs
 
 pub struct Feed { pub places: Places, pub lines: Lines, pub transfers: Transfers }
 
+@derive(Copy)
 pub enum Missing { Stop, Trip, Platforms }
 
 pub struct Unknown { pub id: str, pub missing: Missing }

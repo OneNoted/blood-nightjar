@@ -68,7 +68,7 @@ test "the latest departure keeps exact transfer times and forward legs" {
     let feed = kit.interchange("B,C,2,120")?
     let journey = must(feed, "A", "D", kit.due("08:19")?)?
     assert journey.start == kit.at("08:02")? && journey.end == kit.at("08:19")? && journey.legs.len() == 3
-    assert journey.legs[1].start == kit.at("08:10")? && journey.legs[1].end == kit.at("08:11")?
+    assert journey.legs[1].start == kit.at("08:11")? && journey.legs[1].end == kit.at("08:12")?
     assert best(feed, "A", "D", kit.due("08:18:59")?)? is .None && best(kit.interchange("B,C,2,121")?, "A", "D", kit.due("08:19")?)? is .None
 }
 
@@ -136,7 +136,7 @@ test "avoiding estimates still allows riding past them" {
     assert must(mixed, "A", "C", query)?.start == kit.at("08:30")?
 }
 
-fn label(second: u64, rides: u64, walk: u64, trace: u64) -> Label {
+fn label(second: u64, rides: u64, walk: u64, trace: u32) -> Label {
     Label { at: clock.Instant { second }, rides, walk, trace: TraceId { index: trace } }
 }
 

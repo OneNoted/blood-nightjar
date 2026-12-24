@@ -36,7 +36,7 @@ pub fn Direction.ends_at(direction: Direction, call: gtfs.Call) -> bool {
     match direction { .Forward => call.dropoff is .Regular, .Backward => call.pickup is .Regular }
 }
 
-@derive(Copy, Eq, Hash)
+@derive(Eq, Hash)
 pub struct Ride {
     pub run: live.Run
     pub board: u64
@@ -46,7 +46,6 @@ pub struct Ride {
     pub estimated: bool
 }
 
-@derive(Copy)
 pub enum Origin {
     Start
     Resumed(gtfs.TripId)
@@ -54,7 +53,6 @@ pub enum Origin {
     Walked { previous: TraceId, link: Link }
 }
 
-@derive(Copy)
 pub struct Trace {
     pub stop: gtfs.StopId
     pub at: clock.Instant
@@ -150,7 +148,7 @@ priv fn Search.spread(mut search: Search, source: TraceId, service: gtfs.Service
     let group = search.crossings_at(base.stop)
     let boards = base.rides < query.limits.rides
     for index in 0..search.crossings[group].len() {
-        let link = Link { group, index }
+        let link = Link { group: group.to_u32(), index: index.to_u32() }
         let Crossing { stop, walk, change, transfer_only, scoped, .. } = search.crossings[group][index]
         let undecided = scoped && base.rides > 0
         if undecided && boards {
@@ -238,7 +236,7 @@ priv fn Search.departure(search: Search, series: live.Series, offset: u64, at: c
     if search.window.contains(start.plus(offset)) { .Some(start) } else { .None }
 }
 
-priv fn Search.passage(search: Search, link: Link, source: TraceId, trip: gtfs.TripId) -> Option<Passage> {
+priv fn Search.passage(search: Search, link: Link, source: TraceId, boarded: gtfs.TripId) -> Option<Passage> {
     let base = search.traces.at(source)
     let known = match base.origin {
         .Rode { ride, .. } => ride.run.trip,
@@ -249,7 +247,7 @@ priv fn Search.passage(search: Search, link: Link, source: TraceId, trip: gtfs.T
     let lines = search.network.timetable.feed.lines
     let direction = search.network.query.direction
     let crossing = search.crossings[link.group][link.index]
-    let (before, after) = match direction { .Forward => (known, trip), .Backward => (trip, known) }
+    let (before, after) = match direction { .Forward => (known, boarded), .Backward => (boarded, known) }
     crossing.under(transfers.between(pair_of(base.stop, crossing.stop, direction), lines, before, after))
 }
 

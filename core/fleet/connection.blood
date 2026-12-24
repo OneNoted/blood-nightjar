@@ -47,6 +47,7 @@ pub fn Protection.parse_all(file: str, move text: str, lines: gtfs.Lines) -> Vec
     found
 }
 
+@derive(Copy)
 pub enum CallState { Runs(gtfs.Call), Absent(Absence) }
 
 pub fn call_state(timetable: live.Timetable, day: clock.Day, at: CallRef, step_free: bool) -> CallState {

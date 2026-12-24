@@ -2,7 +2,7 @@ namespace report
 
 fn located() -> gtfs.Feed fails { input.Error } {
     let feed = kit.interchange("B,C,2,120")?
-    for (index, lat, lon) in [(0u64, 31.0f64, -8.0f64), (1u64, 31.1, -8.2), (2u64, 31.2, -8.3), (3u64, 31.3, -8.4)] {
+    for (index, lat, lon) in [(0u32, 31.0f64, -8.0f64), (1u32, 31.1, -8.2), (2u32, 31.2, -8.3), (3u32, 31.3, -8.4)] {
         feed.places.stops.update_at(gtfs.StopId { index }) { mut stop => stop.point = .Some(gtfs.Point { lat, lon }) }
     }
     feed

@@ -9,7 +9,6 @@ pub struct Departure {
     pub estimated: bool
 }
 
-@derive(Copy)
 pub struct Offering {
     pub series: live.Series
     pub call: u64

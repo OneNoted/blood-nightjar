@@ -35,7 +35,7 @@ pub struct Case {
 @std.Json(rename_all: "lowercase")
 pub enum Outcome { Earlier, Later, Same, Gained, Lost, Unavailable }
 
-@derive(Copy, std.Json)
+@derive(std.Json)
 pub struct Change {
     pub comparable: u64 = 0
     pub earlier: u64 = 0
@@ -116,7 +116,7 @@ pub fn compare(conditions: live.Conditions, before: live.Timetable, after: live.
 
 priv fn Case.of(timetable: live.Timetable, demand: Demand, assignment: Assignment, capacities: Capacities) -> Case {
     Case {
-        dispatch: timetable.changes.projection, totals: assignment.totals,
+        dispatch: timetable.changes.projection, totals: assignment.totals.clone(),
         loads: if capacities.are_known() { .Some(Loads.of(timetable, demand, assignment, capacities).peaks()) } else { .None },
     }
 }

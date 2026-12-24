@@ -7,14 +7,14 @@ pub struct LineService { pub line: Line, pub scheduled: u64 = 0, pub offerings: 
 
 pub fn line_services(planned: live.Timetable, live_timetable: live.Timetable, stops: Vec<gtfs.StopId>, window: clock.Window,
     rider: Rider) -> Vec<LineService> {
-    let stops = set_of(stops)
+    let wanted = set_of(stops)
     let services: Vec<LineService> = []
     let slots: Map<Line, u64> = Map.new()
-    for offering in offerings(planned, stops, window, rider) {
+    for offering in offerings(planned, wanted, window, rider) {
         let slot = slot_of(mut services, mut slots, planned.feed, offering)
         services[slot].scheduled += offering.runs()
     }
-    for offering in offerings(live_timetable, stops, window, rider) {
+    for offering in move offerings(live_timetable, wanted, window, rider) {
         let slot = slot_of(mut services, mut slots, planned.feed, offering)
         services[slot].offerings.push(offering)
     }

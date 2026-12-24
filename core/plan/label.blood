@@ -1,10 +1,10 @@
 namespace plan
 
 @derive(Copy, Eq, std.arena.Ordinal)
-pub struct TraceId { pub index: u64 }
+pub struct TraceId { pub index: u32 }
 
 @derive(Copy, Eq)
-pub struct Link { pub group: u64, pub index: u64 }
+pub struct Link { pub group: u32, pub index: u32 }
 
 @derive(Copy)
 pub struct Label {

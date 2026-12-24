@@ -58,7 +58,7 @@ priv fn read_group(rows: input.Rows, places: gtfs.Places, day: clock.Day) -> Gro
     Group { id, from, to, ready: at, latest: window.to, passengers, step_free: rows.code("step_free", 1)? == .Some(1) }
 }
 
-@derive(Copy, std.Json)
+@derive(std.Json)
 pub struct Totals {
     pub searches: u64 = 0
     pub passengers: u64 = 0

@@ -1,7 +1,7 @@
 namespace live
 
 @derive(Copy, Eq, Ord, Hash, std.arena.Ordinal)
-pub struct RevisionId { pub index: u64 }
+pub struct RevisionId { pub index: u32 }
 
 pub struct Revision {
     pub entity: str

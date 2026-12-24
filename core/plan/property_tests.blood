@@ -129,7 +129,7 @@ priv fn City.change(city: City, walks: Vec<Vec<u64>>, state: Arrived, stop: u64)
 }
 
 priv fn planned(timetable: live.Timetable, from: u64, to: u64, query: Query) -> Vec<Outcome> {
-    let trip = Trip { from: [gtfs.StopId { index: from }], to: [gtfs.StopId { index: to }] }
+    let trip = Trip { from: [gtfs.StopId { index: from.to_u32() }], to: [gtfs.StopId { index: to.to_u32() }] }
     [Outcome { at: journey.end.on(query.window.from.day()).seconds, rides: journey.rides, walk: journey.walk } for journey in journeys(timetable, trip, query)]
 }
 
@@ -150,7 +150,7 @@ test "going back from an arrival finds a departure that makes it" {
         let city = any_city(mut t)
         let feed = city.feed()?
         let timetable = live.Timetable { feed, changes: city.changes(feed)? }
-        let trip = Trip { from: [gtfs.StopId { index: 0 }], to: [gtfs.StopId { index: t.uint_span(1, city.size - 1) }] }
+        let trip = Trip { from: [gtfs.StopId { index: 0 }], to: [gtfs.StopId { index: t.uint_span(1, city.size - 1).to_u32() }] }
         let ahead = Query { window: kit.from(clock.Time { seconds: city.start }.text(), 5400)?, limits: city.limits }
         let first = journeys(timetable, trip, ahead)
         if first.is_empty() { return true }
