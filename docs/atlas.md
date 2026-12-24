@@ -1,67 +1,28 @@
-# Passenger guide and atlas export
+# The town guide and the atlas
 
-## Use the guide
+The [guide to Bracken Bay](https://onenoted.github.io/blood-nightjar/guide/) is one HTML file with the timetable, the planner and a page around them. Save it and it works without a connection. `mise run demo` builds the same file as `build/bracken.html`.
 
-Open the downloaded `bracken.html` in a recent browser with JavaScript
-enabled. It contains the timetable, a schematic of Bracken Bay and a
-local passenger planner for Monday 21 December 2026, 07:00 through noon.
-The timetable is fictional. Everything runs in the file.
+## Using the guide
 
-1. Choose two stops and a time. Leave after finds the earliest arrival.
-   Arrive by works backwards from the deadline. The search includes
-   exact times at both ends of the window.
-2. Use the arrows above the itinerary to compare departures. Choose
-   fewer changes or less walking in the sort menu. Each option shows
-   the actual departure from the origin. A walk to a train starts as
-   late as possible without missing the train.
-3. Select a ride in the itinerary for its trip ID, intermediate calls,
-   estimates and minimum transfer times. The spare time includes the
-   cost of walking between platforms.
-4. Play the journey or drag the time slider to inspect a connection.
-   The marker follows the schematic between timetable events. It uses
-   intermediate dwell times and directed walking durations. Movement
-   between those points is illustrative.
-5. Select a stop on the map or open Departures. Use **From here** or
-   **To here** to plan a trip from that board. When zoomed in, drag
-   the map to pan. The stop menus also work without a pointer.
-6. Select a scenario under the map. Each figure compares the first
-   option for the current search and sorting preference, independent
-   of which individual departure you have paged to. In Departures,
-   the figures compare the next boardable service. Open a row for
-   later calls, including any closures, skips and estimates.
-7. For journeys with a transfer, open **Missed connections** and
-   select one missed departure. The map and replay start at the
-   inbound platform after the setback. Each choice is independent.
-   The guide shows the earliest recovery through noon even if
-   it exceeds your deadline. Use **Original trip** to compare.
-8. Select **Signal fault** or **Fault + holds** and open **Compare
-   holds**. Compare the first choice under each policy. Select a
-   departure to open its board with the revised call expanded.
-   Open the file with `#layer=4&inspect=1` to go straight to this
-   comparison.
-9. Open **Passengers** to filter the study by outcome or requirement
-   for step-free travel. Expand a group to see its deadline. Select
-   a feasible arrival to restore its origin, destination, ready time,
-   access and scenario in the planner. The planner uses the rest of
-   the morning window, so other alternatives can miss that deadline.
-10. In **Capacity**, choose either case and select a peak to open that
-    board. The dark tick marks the planning limit. Red indicates
-    excess demand. The passenger and load views also have direct
-    links at `#layer=4&inspect=2` and `#layer=4&inspect=3`.
-11. Use **Delays** or **Test delays** from an expanded group to
-    explore late arrivals at Dock Rail. The bars, slider and arrows
-    choose among the sampled delays. Select a different group to
-    compare journeys in the same case. The URL fragment keeps the
-    extra seconds and zero-based group index. Try
-    `#layer=4&inspect=4&delay=31&group=9`. This experiment does
-    not change other views.
+- **Plan a trip** takes two stops and a time, as a departure or a deadline. The arrows above the trip go through the other choices, and the menu beside them sorts by arrival, changes or walking.
+- **Departures** is the board of one stop. Select a stop on the map to open it. Each row unfolds into the stops that follow.
+- **The date** in the header opens a calendar. The guide covers 2026 and 2027, between 07:00 and 12:00. Signal fault and held connections exist only for Monday 21 December 2026, the other days have the two closures.
+- **Play** moves a marker along the trip. Between two stops its position is a drawing, not a measurement.
+- **The five cards** under the map show the same question under five conditions, always with the first choice of each.
+- **Missed connections** shows the earliest way on after each change that fails by one second.
+- **Compare holds** opens the study of the waiting ferry: changed departures, passenger groups, loads and a slider for the delay of the train. [Holding connections](dispatch.md), [passenger groups](demand.md) and [late arrivals](stress.md) explain the numbers.
 
-Only journeys entirely inside the window appear. A departure board may
-include a vehicle whose last stop falls outside it. A scenario applies
-to the whole window. The guide never checks the network for changes.
-A stop marked as closed can still be passed on board. Step-free mode
-requires affirmative access data on trips and boarding platforms.
-It cannot measure slopes, widths or actual conditions at the station.
+Only trips that begin and end between 07:00 and 12:00 appear. The guide never looks for changes on the network.
+
+The address keeps what you selected. These go straight to a view:
+
+| After the `#` | View |
+| --- | --- |
+| `day=20261226&from=RID&to=ISL` | Another day and another trip |
+| `view=board&board=JR` | The board of Junction Rail |
+| `layer=1` | The signal fault. 0 to 4 are the cards from left to right. |
+| `layer=4&inspect=2` | The study, with 1 for services, 2 for passengers, 3 for loads and 4 for delays |
+| `layer=4&inspect=4&delay=31&group=9` | A delay in seconds and a passenger group, counted from 0 |
 
 ## Reproduce an itinerary
 
@@ -76,10 +37,10 @@ build/nightjar board examples/bracken RID 20261221 07:56 1 --calls --updates exa
 build/nightjar recover examples/bracken RID PARK 20261221 07:56
 ```
 
-Look for the same arrival time, boarding count and walking duration.
-The CLI normally searches for 24 hours. Restrict results to the guide's
-morning window when comparing. On a tie the guide can show a later
-departure for the same arrival, boarding count and walking time.
+The arrival, the number of rides and the walking time are the same as
+in the guide. The command line normally searches 24 hours, the guide
+only its morning. Among equal trips the guide can show one that leaves
+later.
 
 ## Create an atlas
 
@@ -230,25 +191,22 @@ field is the matching [delay report](stress.md#json-version-1).
 
 ## HTML templates
 
-`mise run demo` builds `build/bracken.html` from the Bracken fixture,
-[scenario list](../examples/guide.csv) and [local template](../web).
-Use that template with the included network and window. The map is
-hand-drawn for its particular routes and stops.
+`--guide FOLDER` writes a page instead of JSON. The folder holds an
+`index.html` with places to fill in, and the other files it names. Each
+place may appear once.
 
-To package a custom client, add `--guide DIR` to an atlas command.
-The directory supplies `index.html` and any other files it needs. Put
-`{{guide.css}}` or `{{guide.js}}` in the HTML, each once, and Nightjar
-inserts the complete style and script elements. `{{atlas.json}}` becomes
-a script element with the ID `atlas-data`. A page that plans by itself
-takes `{{inputs.json}}` with every file the atlas was made from, ID
-`inputs-data`, and `{{nightjar.wasm}}` with the library given as
-`--engine build/nightjar.wasm`, ID `nightjar-wasm`. JSON text encodes
-less-than signs to keep feed strings inside the data element. Use
-only trusted templates. The client must treat timetable strings as
-text. The bundled template does not fetch remote assets.
+| In `index.html` | Becomes |
+| --- | --- |
+| `{{guide.css}}`, `{{guide.js}}` or any other file in the folder | A complete style or script element |
+| `{{atlas.json}}` | A script element with the ID `atlas-data`, for a page that shows a finished atlas |
+| `{{inputs.json}}` | A script element with the ID `inputs-data` that holds every file the atlas was made from, for a page that plans by itself |
+| `{{nightjar.wasm}}` | A script element with the ID `nightjar-wasm` that holds the library named by `--engine`, in base64 |
 
-With Node and Chromium installed, run `mise run test-demo`.
-For a different browser path, build the demo and use
-`node tests/page.mjs build/bracken.html /path/to/chromium`.
-The checks use an isolated browser profile and a temporary copy of
-the HTML at four viewport sizes.
+JSON text encodes less-than signs, so names in a feed cannot close the
+element. A page still has to treat them as text, not as HTML. Use only
+templates you trust. [Nightjar in a web page](browser.md) describes the
+library.
+
+The guide in [`web`](../web) fits Bracken Bay only: its map is drawn by
+hand in `town.js`. With Node and Chromium installed, `mise run test-demo`
+uses it like a passenger at four window sizes.

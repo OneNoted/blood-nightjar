@@ -1,322 +1,93 @@
 # Nightjar
 
-Nightjar plans public transport journeys from an unpacked GTFS Schedule
-directory. It runs locally in Blood. Try the fictional Bracken Bay timetable
-to catch a train, walk to a ferry and connect to the island bus.
+A public transport trip planner for GTFS timetables. It runs in the browser and on the command line, and it knows about delays, closures and connections you might miss.
 
-## Open the passenger guide
+**[Try it in the browser](https://onenoted.github.io/blood-nightjar/)** | [Guides](#guides) | [Releases](https://github.com/OneNoted/blood-nightjar/releases/latest) | [![CI](https://github.com/OneNoted/blood-nightjar/actions/workflows/ci.yml/badge.svg)](https://github.com/OneNoted/blood-nightjar/actions/workflows/ci.yml)
 
-Download `bracken.html` from the 0.12.0 release and open it directly in
-a browser with JavaScript enabled. The [guide](docs/atlas.md) contains
-the whole morning timetable, an interactive schematic, journey replay
-and comparisons with three disruptions. Select a stop on the map for
-departures. Open **Missed connections** to try the next ferry, or
-compare step-free journeys during the lift outage. Select **Signal fault**
-and **Compare holds** to see how protecting the ferry affects the
-return train, ferry and island bus. Switch to **Passengers** to see
-who misses a deadline and **Capacity** to find overloaded services.
-In **Delays**, try adding 30 seconds to the train, then 31 seconds.
+[![A trip from Ridge Gardens to Lantern Park by train, ferry and bus, drawn on a town map and below it in a diagram where every line is a vehicle](docs/planner.webp)](https://onenoted.github.io/blood-nightjar/)
 
-To build the same file from source, install Blood and
-[mise](https://mise.jdx.dev/) and run `mise run demo`. Open `build/bracken.html` locally. No server, map
-service or network connection is needed to use it.
+Bracken Bay is a made-up town with a real problem: the train leaves you one minute to catch the ferry. Pick two stops, drag the time, break the lift or let the wind blow, and see what is left of the trip.
 
-## First trip
+## What you can do
 
-Put [Blood](https://github.com/anomalyco/blood) on your `PATH`.
+- **Open the timetable of a real city.** Choose the GTFS file of a transport company [on this page](https://onenoted.github.io/blood-nightjar/open/), and it draws the lines and the travel time to every stop and plans trips between them. The New York City subway opens in about a second. The file stays on your computer.
+- **Plan a trip** by departure or deadline, without steps, with a bicycle, with fewer rides or less walking: `nightjar plan`. See [planning trips](docs/planning.md).
+- **Ask what happens if you miss a connection**: `nightjar recover` finds the way on for every change. See [missed connections](docs/recovery.md).
+- **Apply delays and closures** from a file and compare: `nightjar impact` for one trip, `nightjar coverage` for every stop in reach. See [service updates](docs/updates.md).
+- **Decide whether the ferry should wait**: `nightjar study` holds connections, carries the delay on to the next runs and counts who arrives in time. See [holding connections](docs/dispatch.md).
+- **Count vehicles**: `nightjar fleet` finds the smallest number that can run a day. See [vehicle work](docs/vehicles.md).
+
+## Install
+
+The browser version needs nothing. For the terminal, take `nightjar-linux-x86_64.tar.gz`, `nightjar-linux-arm64.tar.gz` or `nightjar-macos-arm64.tar.gz` from the [latest release](https://github.com/OneNoted/blood-nightjar/releases/latest).
+
+Or build it with [Blood](https://blood-lang.org). On Linux you also need Clang.
 
 ```sh
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
+git clone https://github.com/OneNoted/blood-nightjar
+cd blood-nightjar
 blood pkg update
-mkdir -p build
-blood build -o build/nightjar
-build/nightjar validate examples/bracken
-build/nightjar plan examples/bracken RID PARK 20261221 07:56
+mkdir -p build && blood build -o build/nightjar
+export PATH="$PWD/build:$PATH"
 ```
 
-Leave Ridge Gardens at 08:00, reach Dock Rail at 08:28 and walk four
-minutes to Pier 3. The 08:33 ferry reaches Glass Island at 08:47. The
-08:50 island bus gets to Lantern Park at 08:58. Try starting one second
-after 08:00 to see the missed connection.
+## A first session
 
-## Explore the timetable
+The example town is in `examples/bracken`. What if you lose a minute on the way to the ferry?
 
-```sh
-build/nightjar stops examples/bracken dock
-build/nightjar services examples/bracken 20261225
-build/nightjar routes examples/bracken 20261221
-build/nightjar trip examples/bracken R0800
-build/nightjar board examples/bracken JCT 20261221 08:15 5
-build/nightjar board examples/bracken RID 20261221 07:56 1 --calls --updates examples/updates/channel.json
-build/nightjar changes examples/bracken DOC
-build/nightjar changes examples/bracken JCT --between R0800 C0825
-build/nightjar walk examples/bracken DR PIER --step-free
-build/nightjar when 20261225 24:20:00
-build/nightjar plan examples/bracken RID PARK 20261225 23:40
-build/nightjar plan examples/bracken RID PARK 20261226 00:48 --arrive-by --hours 3
+```console
+$ nightjar recover examples/bracken RID PARK 2026-12-21 07:56
+Mon 21 Dec 2026 08:00 to 08:58  58 min  3 rides  4 min on foot
+  08:00  08:28  rail R   Ridge Gardens (RID) to Dock Rail (DR)               [R0800]
+  08:28  08:32  walk     Dock Rail (DR) to Bracken Ferry, Pier 3 (PIER)      stairs, walk
+  08:33  08:47  ferry F  Bracken Ferry, Pier 3 (PIER) to Glass Island (ISL)  [F0833]  1 min to spare
+  08:50  08:58  bus L    Glass Island (ISL) to Lantern Park (PARK)           [L0850]  1 min to spare
+
+Lose 1 min 1 s at Dock Rail and you miss the 08:33 ferry, arriving 28 min later
+Mon 21 Dec 2026 08:29:01 to 09:26  56 min 59 s  2 rides  4 min on foot
+...
 ```
 
-`stops` searches names, IDs and public codes. Use the ID in the first
-column as the origin or destination. A station stands for any of its
-platforms. Use an entrance ID to include the walk inside the station.
+Whom does a storm cut off?
 
-`plan` finds the earliest arrival over the next 24 hours. With
-`--arrive-by` the time is a deadline and the search finds the latest
-departure. Set `--hours N` to search 1 to 168 hours in either direction.
-`board` lists up to ten boardable departures by default, or 1 to 200
-if you give a limit. Add `--calls` for remaining stops on each run,
-including revised times, skipped stops and drop-off restrictions. Enter a date as YYYY-MM-DD or YYYYMMDD and local agency time as HH:MM or
-H:MM:SS. Extended service hours are valid up to 47:59:59. An estimate
-is marked `estimated` in text. Times describe the timetable, with
-no timezone conversion or daylight-saving adjustment.
+```console
+$ nightjar coverage examples/bracken RID 2026-12-21 08:00 60 --scenario examples/updates/storm.csv
+Closed route CHANNEL: Channel crossings suspended during high winds
+Closed stop OLD: Loose masonry near Old Steps
+Closed trip R0814: Express train withdrawn
 
-Check the [connection rules](docs/feeds.md#service-exceptions) with
-`changes`. At Bracken Junction the 08:00 train has a four-minute
-minimum change to the 08:25 bus, half the usual time between those
-lines. Use `plan` to check the actual wait on your travel date.
-
-### What if I miss the ferry?
-
-```sh
-build/nightjar recover examples/bracken RID PARK 20261221 07:56
-build/nightjar recover examples/bracken RID PARK 20261221 09:00 --arrive-by --overrun 30 --step-free
+Reach from Ridge Gardens (RID), Mon 21 Dec 2026 08:00 to 09:00
+12 stops by the timetable, 9 with the changes
+3 lost, 0 gained, 0 slower, 0 faster, 9 unchanged
+  lost  Old Steps (OLD)      36 min 30 s  -
+  lost  Glass Island (ISL)   47 min       -
+  lost  Lantern Park (PARK)  58 min       -
 ```
 
-The train leaves a minute to spare for the 08:33 ferry. Lose 61 seconds
-after alighting and the next crossing gets you to the park at 09:26.
-The [recovery report](docs/recovery.md) tests each change independently.
-Try `--late 30` to see which connections survive a fixed delay.
+For your own city, unpack its GTFS file into a folder and start with `nightjar validate FOLDER` and `nightjar stops FOLDER NAME`.
 
-### Choose when to leave
+## How it works
 
-```sh
-build/nightjar profile examples/bracken RID PARK 20261221 07:00 240
-```
+The search goes in rounds, one ride per round, and keeps for every stop the arrivals that no other one beats in time, rides and walking together. Nothing is computed in advance, so a delay is simply another timetable.
 
-The [departure profile](docs/service.md#departure-profiles) finds three
-useful departures between 07:00 and 11:00. Take the 08:00 train to arrive
-at 08:58 or leave at 08:14 or 09:00 for later connections. A slower trip
-that leaves earlier and arrives at the same time is skipped. Use this
-view for timing choices and `plan --alternatives` for trade-offs with
-walking and transfers.
+| Folder | What is in it |
+| --- | --- |
+| [`core`](core) | The planner: feeds, search, live changes, dispatch, passengers, vehicles |
+| [`load`](load) | Reads the files a question needs |
+| [`cli`](cli) | The program and its text output |
+| [`wasm`](wasm) | The same planner as a WebAssembly library |
+| [`web`](web), [`site`](site) | The town guide and the web page |
 
-### Check a vehicle assignment
+If you read it for the Blood: days, times, stops and trips are types of their own, so they cannot be mixed up. A function that touches files, the clock or the network has to declare it with `needs`, the compiler checks that, and `core` has no such function. `core/plan/property_tests.blood` builds 800 random towns and compares every plan with an exhaustive search. `mise run test` runs all tests, `mise run test-site` uses the web page in Chromium.
 
-```sh
-build/nightjar blocks examples/bracken 20261221 --turnaround 300 --issues-only --updates examples/updates/channel.json
-```
+## Limits
 
-The [block audit](docs/vehicles.md) shows that the delayed train is
-one minute short of its five-minute turnaround. It also finds a bus
-that finishes at a different stop from its next assignment. Add
-`--moves examples/operations/moves.csv` to allow a timed empty bus
-movement between those stops.
+Nightjar walks only where the feed has a path or a transfer, not along streets. It has no fares, no time zones and no live connection to a transport company. Some feeds are refused, with the file and line that is the reason: [the input profile](docs/feeds.md) lists what is read. Blood is pre-alpha, and so is this.
 
-### Protect a connection
+## Guides
 
-```sh
-build/nightjar connections examples/bracken 20261221 examples/operations/connections.csv --updates examples/updates/channel.json
-build/nightjar dispatch examples/bracken examples/operations/protect.csv --updates examples/updates/channel.json
-build/nightjar plan examples/bracken RID PARK 20261221 07:56 --step-free --updates examples/updates/channel.json --dispatch examples/operations/protect.csv
-```
+[Planning trips](docs/planning.md), [missed connections](docs/recovery.md), [gaps and departure profiles](docs/service.md), [service updates](docs/updates.md), [holding connections](docs/dispatch.md), [passenger groups](docs/demand.md), [late arrivals](docs/stress.md), [vehicle work](docs/vehicles.md), [the town guide and the atlas](docs/atlas.md), [GeoJSON](docs/maps.md), [JSON](docs/output.md), [your own web page](docs/browser.md), [what is read from a feed](docs/feeds.md). The [changelog](CHANGELOG.md) lists the versions.
 
-With the signal fault, the train leaves just two minutes to catch
-the ferry. The [dispatch policy](docs/dispatch.md) allows the boat
-to wait up to three minutes. A hold of 150 seconds makes the lift
-transfer possible. The island bus waits another 90 seconds and reaches
-Lantern Park at 08:59:30. This policy also delays the returning train
-and ferry. The ordinary timetable and input snapshot remain intact.
-
-### Measure passenger impact
-
-```sh
-build/nightjar demand examples/bracken 20261221 examples/operations/demand.csv --loads
-build/nightjar study examples/bracken examples/operations/protect.csv examples/operations/demand.csv --updates examples/updates/channel.json --capacity examples/operations/capacity.csv
-```
-
-The [passenger study](docs/demand.md) tests twelve groups against
-their own travel budgets. Holding connections brings eight people
-within their deadlines and puts six outside theirs. The protected
-ferry carries seven more people than its example capacity. The
-island bus carries three extra. Capacity is a diagnostic only.
-
-### Test a hold limit
-
-```sh
-build/nightjar stress examples/bracken examples/operations/protect.csv examples/operations/demand.csv examples/operations/delays.csv --updates examples/updates/channel.json --capacity examples/operations/capacity.csv
-```
-
-The [delay study](docs/stress.md) reruns both timetables for thirteen
-different train arrivals at Dock Rail. At 08:31:30 the crew can still
-hold the ferry. One second later the transfer exceeds the limit and
-the ferry leaves on schedule. Compare the Island shift and School pickup
-groups to see how this decision changes who arrives on time.
-
-### Plan a fleet
-
-```sh
-build/nightjar fleet examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --summary
-```
-
-Nightjar finds [vehicle duties](docs/vehicles.md#plan-a-fleet) for all
-46 fixed-time runs, including individual exact frequency departures.
-With these movement times the minimum is four buses, two trains and
-two ferries. Twelve modeled departures without exact times are excluded.
-Omit `--summary` to see each chain of trips.
-
-### Check gaps in service
-
-```sh
-build/nightjar headways examples/bracken PIER 20261221 08:30 90 --updates examples/updates/channel.json
-```
-
-The cancelled 09:00 ferry leaves a 62-minute gap between sailings.
-The [service report](docs/service.md) groups departures by platform,
-route and direction. It includes a time-weighted average wait and
-reports the part of the window after the final departure separately.
-
-### Find every stop in reach
-
-```sh
-build/nightjar reach examples/bracken RID 20261221 07:56 35
-build/nightjar reach examples/bracken PARK 20261221 09:00 60 --arrive-by
-```
-
-The first query gives all six boarding locations within 35 minutes
-of Ridge Gardens, including the origin. The second finds all places
-where leaving at or after 08:00 can get you to Lantern Park by 09:00.
-It lists each possible origin with its latest departure. The minute
-budget includes waiting. The search covers a single platform, station
-or entrance and runs once across the network.
-
-Use a budget of 1 to 10,080 minutes. Rider preferences, updates,
-closures and `--prefer` work as in `plan`. One choice per platform is
-shown. The origin or destination station itself can contribute
-multiple zero-minute platforms.
-
-### Measure a disruption across the network
-
-```sh
-build/nightjar coverage examples/bracken RID 20261221 07:56 65 --updates examples/updates/channel.json
-```
-
-Compare all reachable platforms under the same budget. The revised
-morning service puts two stops out of reach, adds time to six and
-leaves four at their original elapsed time. The text view lists
-changes. Use [JSON](docs/output.md#coverage) or [GeoJSON](docs/maps.md)
-to include unaffected locations too.
-
-### Compare alternatives
-
-```sh
-build/nightjar plan examples/bracken RID JB 20261221 07:56 --alternatives 4
-```
-
-The train and a two-minute walk reach Junction Bus at 08:20. The
-direct bus arrives at 08:27 without any walking. These are the two
-trade-offs here. Nightjar keeps one journey per distinct combination
-of time, boardings and walking that no other journey matches or
-beats on every measure. Arrive-by queries favor later departures.
-
-`--alternatives N` returns up to 50 choices. `--prefer rides` ranks
-the fewest boardings first, and `--prefer walk` prioritizes the least
-walking. `--prefer time` is the default. Ties use time, then boardings,
-then walking seconds.
-
-### Rider preferences
-
-Add `--step-free` to `plan` or `board` to require affirmative wheelchair
-information for both vehicle and boarding stop. On a journey, alighting
-stops and walking connections must also pass this check. Try
-`plan examples/bracken RID PARK 20261221 07:56 --step-free` to use the
-lift and reach the ferry with 30 seconds to spare.
-
-- `--bike` requires explicit bicycle permission on every vehicle.
-- `--scheduled-only` skips headway estimates and estimated boarding
-  or alighting times. It still permits riding through untimed stops.
-- `--min-change SECONDS` sets a floor on the total time between two
-  rides. It includes the walk and any transfer time in the feed.
-- `--buffer SECONDS` reserves extra time after the walking and transfer
-  requirements. With `--step-free` on the first trip, a 30-second buffer
-  still catches the 08:33 ferry. A 31-second buffer means waiting for
-  the 09:00 sailing.
-- `--max-rides N` limits boardings. Zero allows walking only.
-- `--max-walk SECONDS` sets a total budget across the entire journey.
-
-The last four options apply to journeys, profiles and network reach.
-None of the access flags establish current equipment availability.
-
-The command returns 0 for a valid query, including an empty result.
-Malformed input returns 2 with a diagnostic on stderr. Run
-`build/nightjar --help` for all commands.
-
-## Service updates
-
-Inspect a snapshot, then pass the same file to `plan` or `board`.
-
-```sh
-build/nightjar updates examples/bracken examples/updates/channel.json
-build/nightjar plan examples/bracken RID PARK 20261221 07:56 --updates examples/updates/channel.json
-```
-
-With a delayed train and a cancelled ferry, the example now reaches
-Lantern Park at 10:23. The file is read once per command. Check the
-snapshot timestamp before relying on predictions. See the [accepted
-TripUpdate profile](docs/updates.md).
-
-Try a lift outage with `--step-free --scenario examples/updates/lift.csv`
-on the original 07:56 query. The accessible route now starts on bus 6 and
-gets to Lantern Park at 09:26. The [scenario format](docs/updates.md#closures)
-can also close a stop, a trip or an entire route.
-
-Use `impact` with the same options to compare both timetables.
-
-```sh
-build/nightjar impact examples/bracken RID PARK 20261221 07:56 --updates examples/updates/channel.json
-```
-
-The train is three minutes late at the dock. The resulting arrival
-at the park is 85 minutes later. Try `--hours 2` to see the connection
-disappear from the shorter search window.
-
-## Machine-readable results
-
-Add `--json` to `plan`, `recover`, `reach`, `board` or `impact` for one versioned document on stdout.
-Local timestamps include the calendar date. Each vehicle run also has
-its service date and extended first-stop time. See the [output fields](docs/output.md).
-
-Use `--geojson` with `plan` or `reach` for [journey lines or reachable
-stop points](docs/maps.md). Each leg and stop retains its place in the
-results even if the feed has no coordinates. Measured lines from
-`shapes.txt` are clipped to the portion of the route you ride.
-
-## Use your own feed
-
-Extract the text files into a directory, then run
-`build/nightjar validate DIR`. See [the input profile](docs/feeds.md)
-for required fields, interpolation, access rules and limitations.
-The examples contain original fictional data.
-
-## Verification
-
-`mise run test` runs the Blood suite. Random small towns with service
-updates, closed paths and transfer rules for routes and trips are
-planned and compared with an exhaustive search over all events. Small
-fleets are compared with every possible assignment of vehicles, and a
-dispatch with repeated recalculation until no time changes any more.
-With Node and Chromium installed, `mise run test-demo` uses the guide
-like a passenger at four window sizes.
-
-## Releases
-
-- [0.12.0 · Weighted delay studies and interactive hold limits](docs/releases/v0.12.0.md)
-- [0.11.0 · Passenger demand, policy comparisons and vehicle loads](docs/releases/v0.11.0.md)
-- [0.10.0 · Protected connections and vehicle delay simulation](docs/releases/v0.10.0.md)
-- [0.9.0 · Missed connections and updated stops on departure boards](docs/releases/v0.9.0.md)
-- [0.8.0 · Offline passenger map, journey replay and atlas export](docs/releases/v0.8.0.md)
-- [0.7.0 · Service-specific transfers and interchange inspection](docs/releases/v0.7.0.md)
-- [0.6.0 · Block audits, empty movements and vehicle scheduling](docs/releases/v0.6.0.md)
-- [0.5.0 · Headways, departure profiles and connection margins](docs/releases/v0.5.0.md)
-- [0.4.0 · Reachability, network coverage and map layers](docs/releases/v0.4.0.md)
-- [0.3.0 · Service updates, closures and journey impact](docs/releases/v0.3.0.md)
-- [0.2.0 · Arrive by, rider preferences and alternatives](docs/releases/v0.2.0.md)
-- [0.1.0 · Timetables and earliest arrival](docs/releases/v0.1.0.md)
+The tables in a GTFS file are CSV: [Quarry](https://github.com/OneNoted/blood-quarry) runs SQL on them, and [Folio](https://github.com/OneNoted/blood-folio) opens them as a spreadsheet. Both belong to [a collection of 24 programs in Blood](https://github.com/OneNoted/blood-transfusions-boogaloo).

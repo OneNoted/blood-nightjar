@@ -125,7 +125,7 @@ For all other rows, `change_seconds` is the difference. A positive
 change is `slower` in either direction. A negative change is `faster`.
 The `unchanged` outcome refers to elapsed time alone. A route or the
 number of transfers can still differ. The text view lists changed
-stops only and marks estimated times with a trailing tilde.
+stops only.
 
 ## Matching vehicle runs
 

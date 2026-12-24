@@ -11,7 +11,7 @@ and other files alone.
 | Table | Fields and behavior |
 | --- | --- |
 | `stops.txt` | Unique `stop_id` and `stop_name`. Optional `stop_code`, paired latitude and longitude, `location_type`, `parent_station` and `wheelchair_boarding`. |
-| `routes.txt` | Unique `route_id`, short or long name, `route_type` of 0 through 7, 11 or 12. |
+| `routes.txt` | Unique `route_id`, short or long name, `route_type` of 0 through 7, 11 or 12, or one of the extended types from 100 to 1499 except air travel, such as 700 for a bus. |
 | `trips.txt` | Unique `trip_id`, known `route_id` and `service_id`. Optional headsign, direction, block ID, shape ID, wheelchair and bike flags. |
 | `stop_times.txt` | Trip and stop IDs, nonnegative `stop_sequence`, `arrival_time` and `departure_time`. Optional pickup, drop-off, timepoint and shape distance. |
 | `calendar.txt` | Service ID, seven 0/1 flags from Monday to Sunday, inclusive start and end dates. |
@@ -20,7 +20,7 @@ and other files alone.
 | `frequencies.txt` | Optional table. Requires trip ID, start and end times and positive `headway_secs`. `exact_times` is optional. |
 | `shapes.txt` | Optional lines with shape ID, sequence, latitude, longitude and optional distance along the shape. |
 | `pathways.txt` | Optional links with pathway ID, endpoints, mode, direction flag and traversal time in seconds. |
-| `transfers.txt` | Optional stop or station pairs with transfer type 0 to 3. Type 2 requires `min_transfer_time`. |
+| `transfers.txt` | Optional stop or station pairs with a transfer type, where empty means 0. Type 2 requires `min_transfer_time`. Rows of type 4 and 5, about staying in the seat, are left out. |
 
 Column order is free. The reader accepts a UTF-8 byte order mark, CRLF
 or LF, commas in quoted values and doubled quotes. Values cannot contain

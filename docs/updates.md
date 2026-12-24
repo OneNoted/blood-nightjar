@@ -16,11 +16,10 @@ the originally scheduled time, and another bus can overtake a delayed
 frequency run. The search evaluates both possibilities. A cancellation
 applies only on the service date and to the named run.
 
-In text, the snapshot timestamp appears first. Changed rides show the
-entity ID and signed changes in departure and arrival time. For example,
-`[signal-delay +60s/+180s]` means leaving one minute late and reaching
-the alighting stop three minutes late. The board shows just the
-departure offset. With `--json`, see [the structured fields](output.md).
+In text, the snapshot timestamp appears first. A changed ride ends with
+its delay and the entity ID, such as `3 min late (signal-delay)`. In a
+journey this is the delay where you get off, on a board the delay of
+the departure. With `--json`, see [the structured fields](output.md).
 
 ## Accepted messages
 
