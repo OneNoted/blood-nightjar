@@ -110,6 +110,7 @@ fn stress_text(stress: demand.Stress) -> str {
             "+${lasting(sample.extra_seconds)}", short(sample.input_arrival), share(sample.weight, total),
             "${sample.baseline.served} without", "${sample.proposed.served} with",
             if dispatch.held_departures > 0 { "${count(dispatch.held_departures, "departure")} held ${lasting(dispatch.total_hold_seconds)}" } else { "no holds" },
+            crowding(sample.proposed.loads),
         ])
     }
     let groups = Grid {}
@@ -119,10 +120,17 @@ fn stress_text(stress: demand.Stress) -> str {
     "$text\n${samples.text("  ")}\n\nHow often each group is in time, without and with the policy\n${groups.text("  ")}"
 }
 
+priv fn crowding(loads: Option<demand.SampleLoads>) -> str {
+    let .Some(found) = loads else { return "" }
+    if found.overloaded_runs == 0 { "" } else { "${count(found.overloaded_runs, "run")} over capacity" }
+}
+
 priv fn worst_text(case: demand.Reliability) -> str { "${case.worst_served} at +${lasting(case.worst_extra_seconds)}" }
 
-priv fn mean(weight: u64, total: u64) -> str { decimal(weight * 10 / total) }
+fn mean(weight: u64, total: u64) -> str {
+    let text = ""
+    std.text.push_f64_trimmed(mut text, weight.to_f64() / total.to_f64(), 3)
+    text
+}
 
-priv fn share(weight: u64, total: u64) -> str { "${decimal(weight * 1000 / total)} %" }
-
-priv fn decimal(tenths: u64) -> str { if tenths % 10 == 0 { "${tenths / 10}" } else { "${tenths / 10}.${tenths % 10}" } }
+priv fn share(weight: u64, total: u64) -> str { "${mean(weight * 100, total)} %" }

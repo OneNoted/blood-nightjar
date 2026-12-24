@@ -42,6 +42,14 @@ test "the program and its manifest name the same version" {
     }
 }
 
+test "help comes with the word, with the option and without any argument" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let help = shown("")?
+        assert help == shown("--help")? && help.contains("recover      Show the way on after every missed connection")
+        assert shown("recover --help")?.contains("--late <SECONDS>")
+    }
+}
+
 test "looking into a feed" {
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         assert shown("validate FEED")?.contains("26 trips with 74 calls") && shown("stops FEED 303")?.contains("Bracken Ferry, Pier 3")
@@ -152,6 +160,17 @@ test "the study counts who gains and who loses" {
     }
 }
 
+test "averages keep three decimals, so that a small chance does not vanish" {
+    assert mean(14920, 100) == "149.2" && mean(8, 8) == "1" && mean(1, 1000) == "0.001" && mean(1, 100) == "0.01"
+    assert mean(1, 6) == "0.167" && mean(1, 11) == "0.091" && mean(0, 7) == "0"
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let files = "FEED $PROTECT examples/operations/demand.csv examples/operations/delays.csv"
+        assert shown("stress $files")?.contains("In time on average: 156 without the policy, 155.46 with it")
+        let crowded = shown("stress $files --updates $CHANNEL --capacity examples/operations/capacity.csv")?
+        assert crowded.contains("148 without  150 with  2 departures held 4 min       2 runs over capacity\n")
+    }
+}
+
 test "reach and coverage as lists, JSON and maps" {
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         let reach: report.Reach = read("reach FEED RID 20261221 07:56 62")?
@@ -167,7 +186,7 @@ test "reach and coverage as lists, JSON and maps" {
 test "wrong words, files and combinations end with status 2 and say why" {
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         for (line, reason) in [
-            ("plan FEED RID PARK 20260229 08:00", "a date as YYYYMMDD"), ("plan FEED RID PARK 2026-1-221 08:00", "a date as YYYYMMDD"), ("plan FEED RID PARK 20261221 8am", "a time as HH:MM"),
+            ("plan FEED RID PARK 20260229 08:00", "a date as YYYY-MM-DD or YYYYMMDD"), ("plan FEED RID PARK 2026-1-221 08:00", "'2026-1-221'"), ("plan FEED RID PARK 20261221 8am", "a time as HH:MM"),
             ("plan FEED nowhere PARK 20261221 08:00", "unknown stop_id 'nowhere'\n"), ("board FEED glass 2026-12-21 08:00", "perhaps Glass Island (ISL)"), ("plan FEED", "required"),
             ("plan FEED RID PARK 20261221 08:00 --hours 169", "from 1 to 168"), ("plan FEED RID PARK 20261221 08:00 --json --geojson", "cannot be used with"),
             ("plan FEED RID PARK 20261221 08:00 --hours 2 --hours 3", "multiple times"), ("plan FEED RID PARK 20261221 08:00 --late 9", "--late"),
@@ -179,6 +198,7 @@ test "wrong words, files and combinations end with status 2 and say why" {
             ("blocks FEED 20261222 --dispatch $PROTECT", "for service on 20261221"), ("dispatch FEED $PROTECT --dispatch x", "--dispatch"),
             ("study FEED $PROTECT examples/operations/demand.csv --loads", "--loads"), ("demand FEED 20261221 groups --against x", "--against"),
             ("changes FEED JCT --between R0800", "--between"), ("trip FEED nope", "unknown trip_id 'nope'"), ("fly FEED", "fly"),
+            ("plan FEED RID PARK 99991231 47:00", "after the year 9999"), ("when 99991231 24:00", "after the year 9999"),
         ] {
             let outcome = nightjar(line)?
             assert outcome.code == 2 && outcome.out == "" && outcome.err.contains(reason)
