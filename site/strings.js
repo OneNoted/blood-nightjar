@@ -160,7 +160,7 @@ export class Strings {
       this.#svg.append(draw("line", { x1: x, x2: x, y1: top, y2: bottom + 6, class: at % 3600 ? "tick" : "tick hour" }));
       const anchor = !wide && at === this.#from ? "start" : !wide && at === this.#to ? "end" : "middle";
       const middle = x + { start: 20, end: -20, middle: 0 }[anchor];
-      if (at % named || Math.abs(middle - Math.max(58, this.#x(flag))) < 72) continue;
+      if (at % named || Math.abs(middle - Math.max(58, this.#x(flag))) < 80) continue;
       this.#svg.append(draw("text", { x, y: top - 14, class: "hour", "text-anchor": anchor }, clock(at)));
     }
   }

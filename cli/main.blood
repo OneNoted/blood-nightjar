@@ -1,6 +1,6 @@
 namespace nightjar
 
-const VERSION: str = "0.12.0"
+const VERSION: str = "0.13.0"
 
 struct Misuse { why: str }
 

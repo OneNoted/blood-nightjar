@@ -151,8 +151,9 @@
 <section id="install">
   <h2>On the command line</h2>
   <div>
-    <p>Take the program for Linux or macOS from the <a href="https://github.com/OneNoted/blood-nightjar/releases/latest">latest release</a>, or build it with <a href="https://blood-lang.org">Blood</a>:</p>
-    <pre tabindex="0">curl -fsSL https://blood-lang.org/install.sh | sh
+    <p>Take the program for Linux or macOS from the <a href="https://github.com/OneNoted/blood-nightjar/releases/latest">latest release</a>, or build it with <a href="https://blood-lang.org">Blood</a>. On Linux that also needs Clang.</p>
+    <pre tabindex="0">curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh &amp;&amp; sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
 git clone https://github.com/OneNoted/blood-nightjar
 cd blood-nightjar
 blood pkg update

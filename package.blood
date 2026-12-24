@@ -1,6 +1,6 @@
 Package {
     name: "nightjar"
-    version: "0.12.0"
+    version: "0.13.0"
     src: "cli"
     entry: "nightjar.main"
     caps: [.Env, .Fs, .Stdio]

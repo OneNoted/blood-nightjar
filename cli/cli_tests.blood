@@ -36,6 +36,12 @@ test "the first trip of the README takes the train, the ferry and the bus" {
     }
 }
 
+test "the program and its manifest name the same version" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert std.sys.Fs.read_text("package.blood")?.contains("version: \"${shown("--version")?.trim().replace("nightjar ", "")}\"")
+    }
+}
+
 test "looking into a feed" {
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         assert shown("validate FEED")?.contains("26 trips with 74 calls") && shown("stops FEED 303")?.contains("Bracken Ferry, Pier 3")

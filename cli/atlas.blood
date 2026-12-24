@@ -26,7 +26,7 @@ struct ExportAtlas {
     capacity: Option<str>
     @cli.Command(section: "Contents", value_name: "FILE", require: "demand", help: "Repeat the study for these delay samples")
     delays: Option<str>
-    @cli.Command(section: "Guide", value_name: "FOLDER", help: "Write a page from index.html, guide.css and guide.js instead of JSON")
+    @cli.Command(section: "Guide", value_name: "FOLDER", help: "Write a page from the index.html in this folder instead of JSON")
     guide: Option<str>
     @cli.Command(section: "Guide", value_name: "FILE", require: "guide", help: "WebAssembly library for the page, so that it can answer for other days")
     engine: Option<str>
