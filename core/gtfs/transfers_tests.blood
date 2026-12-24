@@ -26,9 +26,14 @@ test "only services that a rule names get a class of their own" {
     assert feed.transfers.alighting_class(kit.stop(feed, "A")?, kit.trip(feed, "BAD")?, feed.trip(kit.trip(feed, "BAD")?).route) == .Plain
 }
 
+test "an empty kind of transfer allows it and staying in the seat is left out" {
+    let feed = kit.choosy("P,B,C,1,1,60", "B,C,,\nC,B,4,,,,BAD,FIRST\n,,5,,,,BAD,FIRST")?
+    assert selected(feed, "GOOD", "FIRST")? == .Some(.Allowed) && selected(feed, "BAD", "FIRST", "C", "B")? == .None
+}
+
 test "missing times, unknown names and rules of equal priority are refused" {
     for rows in [
-        "A,C,2", "A,C,1,45", "A,C,3,,Z", "X,C,3", "A,C,4", "S,C,3\nB,S,2,30", "A,C,2,30\nA,C,3", "G,C,2,60",
+        "A,C,2", "A,C,1,45", "A,C,3,,Z", "X,C,3", "A,C,6", "S,C,3\nB,S,2,30", "A,C,2,30\nA,C,3", "G,C,2,60",
         "B,C,3,,,,,WHAT", "B,C,3,,B,,BAD", "B,C,3,,R\nB,C,0,,,B", "B,C,0,,,,GOOD\nB,C,3,,,,,FIRST", "B,C,0,,R,,BAD\nB,C,3,,,,BAD",
     ] {
         let found = try { let _ = kit.choosy("", rows)?; "" } catch { error => error.message() }

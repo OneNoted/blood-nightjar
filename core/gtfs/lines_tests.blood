@@ -49,6 +49,12 @@ test "a route runs as often as its trips whose service is on" {
     assert runs.len() == 2 && !town.runs_on(runs[0], day.plus(1))
 }
 
+test "the extended kinds of vehicle fall back on the basic ones" {
+    let town = lines("A,,109,A\nB,,405,B\nC,,700,C\nD,,900,D\nE,,1000,E", "T,A,D")?
+    assert [route.mode for route in town.routes.values_view()] == [Mode.Rail, .Monorail, .Bus, .Tram, .Ferry]
+    for code in ["8", "300", "1100", "1700"] { assert (try lines("A,,$code,A", "T,A,D")) is .Err(_) }
+}
+
 test "keys of routes and trips are unique and references known" {
     for routes in ["", "R,,3", "R,,10,T", "R,,3,T\nR,,4,U", "R,X,3,Rapid"] { assert (try lines(routes, "T,R,D")) is .Err(_) }
     for trips in ["", "T,U,D", "T,R,Z", "T,R,D,3", "T,R,D,,,,2", "T,R,D\nT,R,D"] {

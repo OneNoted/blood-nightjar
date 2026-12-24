@@ -115,11 +115,13 @@ pub fn Transfers.parse(tables: Tables, places: Places, lines: Lines) -> Transfer
     if !tables.has(.Transfers) { return transfers }
     let rows = open(tables, .Transfers, ["from_stop_id", "to_stop_id", "transfer_type"])?
     while rows.next()? {
+        let kind = rows.code("transfer_type", 5)? ?? 0
+        if kind > 3 { continue }
         let before = selector(rows, lines, "from")?
         let after = selector(rows, lines, "to")?
         let from = rows.known("from_stop_id", places.by_id)?
         let to = rows.known("to_stop_id", places.by_id)?
-        let change = change(rows)?
+        let change = change(rows, kind)?
         let rank = 3 * (before.weight() + after.weight()) + precision(places, from) + precision(places, to)
         for a in platforms(rows, places, from)? {
             for b in platforms(rows, places, to)? {
@@ -136,8 +138,7 @@ priv fn platforms(rows: input.Rows, places: Places, stop: StopId) -> Vec<StopId>
     places.boarding(stop) ?? fail rows.fault(.Broken("${places.stop(stop).id} has no boarding platforms"))
 }
 
-priv fn change(rows: input.Rows) -> Change fails { input.Error } {
-    let kind = rows.number("transfer_type", 3)?
+priv fn change(rows: input.Rows, kind: u64) -> Change fails { input.Error } {
     if kind == 2 { return .Minimum(rows.number("min_transfer_time", clock.DAY)?) }
     if rows.optional("min_transfer_time") is .Some(_) { fail rows.fault(.Broken("min_transfer_time needs transfer_type 2")) }
     match kind { 0 => .Allowed, 1 => .Timed, _ => .Forbidden }
