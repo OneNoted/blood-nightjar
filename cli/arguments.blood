@@ -7,7 +7,9 @@ impl cli.Value for Date {
     fn kind() -> cli.Kind { .One }
     fn choices() -> Vec<str> { [] }
     fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
-        try { Date { day: clock.Day.parse(texts[0])? } } catch { clock.Invalid { text, expected } => fail cli.ValueError { text, expected } }
+        let text = texts[0]
+        let dashed = text.len() == 10 && text.byte(4) == '-' && text.byte(7) == '-'
+        try { Date { day: clock.Day.parse(if dashed { text.replace("-", "") } else { text.clone() })? } } catch { clock.Invalid { text, expected } => fail cli.ValueError { text, expected } }
     }
 }
 

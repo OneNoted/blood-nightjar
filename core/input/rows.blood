@@ -73,8 +73,6 @@ pub fn Rows.fault(rows: Rows, move problem: Problem) -> Error {
 
 pub fn Rows.line(rows: Rows) -> u64 { rows.line }
 
-pub fn Rows.has(rows: Rows, column: str) -> bool { rows.columns.contains(column) }
-
 pub fn Rows.text(rows: Rows, column: str) -> str {
     let .Some(index) = rows.columns.get_cloned(column) else { return "" }
     rows.field(index)

@@ -42,7 +42,7 @@ test "blank cells, words, large numbers and unknown columns are different proble
     assert (try rows.required("a")) is .Err(_) && (try rows.code("b", 2)) is .Err(_) && (try rows.code("c", 2)) is .Err(_)
     assert rows.number("d", 9)? == 9
     assert (try Rows.open_closed("test", "a,b\n1,2", ["a"], [])) is .Err(_)
-    assert Rows.open_closed("test", "b,a\n1,2", ["a"], ["b"])?.has("b")
+    assert (try Rows.open_closed("test", "b,a\n1,2", ["a"], ["b"])) is .Ok(_)
 }
 
 test "names in a file are looked up beside it" {

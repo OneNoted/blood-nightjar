@@ -15,8 +15,8 @@ pub fn Session.ask(mut session: Session, question: [u8]) -> str {
     provide { std.sys.Fs.Empty } {
         try { session.answer(question)? } catch {
             std.json.Bad { at, expected, .. } => refuse("the question cannot be read at byte $at, expected $expected"),
-            input.Error { file, line, problem } => refuse(input.explain(file, line, problem)),
-            gtfs.Unknown { id, missing } => refuse(gtfs.Unknown { id, missing }.message()),
+            input.Error { file, line, problem } => refuse(input.Error { file, line, problem }.message()),
+            gtfs.Unknown { id, missing, near } => refuse(gtfs.Unknown { id, missing, near }.message()),
             fleet.Error { problem } => refuse(problem.text()),
             std.sys.IoError { path, .. } => refuse("$path is not among the files"),
         }
@@ -27,7 +27,7 @@ pub fn Session.atlas(mut session: Session, request: [u8]) -> str {
     provide { std.sys.Fs.Empty } {
         try { session.draw(request)? } catch {
             std.json.Bad { at, expected, .. } => refuse("the request cannot be read at byte $at, expected $expected"),
-            input.Error { file, line, problem } => refuse(input.explain(file, line, problem)),
+            input.Error { file, line, problem } => refuse(input.Error { file, line, problem }.message()),
             atlas.Error { problem } => refuse(problem.text()),
             std.sys.IoError { path, .. } => refuse("$path is not among the files"),
         }

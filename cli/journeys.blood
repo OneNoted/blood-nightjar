@@ -8,7 +8,7 @@ struct TripArguments {
     from: str
     @cli.Command(positional: true, help: "Stop, station or entrance to go to")
     to: str
-    @cli.Command(positional: true, help: "Day as YYYYMMDD")
+    @cli.Command(positional: true, help: "Day as YYYY-MM-DD or YYYYMMDD")
     date: Date
     @cli.Command(positional: true, help: "Local time as HH:MM or HH:MM:SS")
     time: Time
@@ -60,7 +60,7 @@ fn Plan.run(args: Plan) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Un
     let query = query_at(trip, args.search, args.rider, args.limits)
     if args.geojson { return std.json.encode(report.plan_map(timetable, library.shapes(trip.feed, feed.lines)?, trip.from, trip.to, query)?) }
     let found = report.plan_trip(timetable, trip.from, trip.to, query)?
-    if args.json { std.json.encode(found) } else { plan_text(found) }
+    if args.json { std.json.encode(found) } else { plan_text(found, feed.places) }
 }
 
 @derive(cli.Command)
@@ -88,7 +88,7 @@ fn Profile.run(args: Profile) -> str needs { std.sys.Fs } fails { input.Error, g
     if args.offset > window.seconds() { fail Misuse { why: "--offset is past the end of the window" } }
     let query = plan.Query { window, rider: args.rider.rider(), limits: args.limits.limits() }
     let found = report.profile(timetable, trip.from, trip.to, query, args.offset, args.limit.count)?
-    if args.json { std.json.encode(found) } else { profile_text(found) }
+    if args.json { std.json.encode(found) } else { profile_text(found, feed.places) }
 }
 
 @derive(cli.Command)
@@ -115,7 +115,7 @@ fn Recover.run(args: Recover) -> str needs { std.sys.Fs } fails { input.Error, g
     let late = args.late.map { move seconds => seconds.count }
     let overrun = args.overrun.map_or(0) { move minutes => minutes.seconds() }
     let found = report.recover(timetable, trip.from, trip.to, query, late, overrun)?
-    if args.json { std.json.encode(found) } else { recovery_text(found) }
+    if args.json { std.json.encode(found) } else { recovery_text(found, feed.places) }
 }
 
 @derive(cli.Command)
@@ -136,5 +136,5 @@ fn Impact.run(args: Impact) -> str needs { std.sys.Fs } fails { input.Error, gtf
     let feed = library.feed(trip.feed)?
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
     let found = report.impact(timetable, trip.from, trip.to, query_at(trip, args.search, args.rider, args.limits))?
-    if args.json { std.json.encode(found) } else { impact_text(found) }
+    if args.json { std.json.encode(found) } else { impact_text(found, feed.places) }
 }

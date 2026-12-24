@@ -31,8 +31,8 @@ test "the first trip of the README takes the train, the ferry and the bus" {
         let text = shown("plan FEED RID PARK 20261221 07:56")?
         assert text.starts_with("Mon 21 Dec 2026 08:00 to 08:58  58 min  3 rides  4 min on foot\n") && text.lines().len() == 5
         for trip in ["[R0800]", "[F0833]", "[L0850]"] { assert text.contains(trip) }
-        assert shown("plan FEED RID PARK 20261225 23:40")?.contains("[F2420] service of Fri 25 Dec 2026")
-        assert shown("plan FEED RID ISL 20300101 06:00")?.starts_with("No journey from RID to ISL")
+        assert shown("plan FEED RID PARK 20261225 23:40")?.contains("[F2420] service of Fri 25 Dec 2026") && shown("plan FEED RID PARK 2026-12-21 07:56")? == text
+        assert shown("plan FEED RID ISL 20300101 06:00")?.starts_with("No journey from Ridge Gardens (RID) to Glass Island (ISL)")
     }
 }
 
@@ -46,6 +46,9 @@ test "looking into a feed" {
         assert shown("changes FEED JCT --between R0800 C0825")?.contains("rule for trip R0800 to trip C0825")
         assert shown("changes FEED JCT --step-free --between R0710 C0825")?.contains("allow 8 min")
         assert shown("updates FEED $CHANNEL")?.contains("skips #20")
+        let (station, stop) = (shown("board FEED DOC 20261221 08:00 9")?, shown("board FEED PIER 20261221 08:00 9")?)
+        assert station.starts_with("Departures from Dock Exchange (DOC), Mon 21 Dec 2026 08:00\n") && station.contains("from Dock Rail (DR)")
+        assert !stop.contains("from Bracken Ferry, Pier 3 (PIER)  [")
     }
 }
 
@@ -158,8 +161,8 @@ test "reach and coverage as lists, JSON and maps" {
 test "wrong words, files and combinations end with status 2 and say why" {
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         for (line, reason) in [
-            ("plan FEED RID PARK 20260229 08:00", "a date as YYYYMMDD"), ("plan FEED RID PARK 20261221 8am", "a time as HH:MM"),
-            ("plan FEED nowhere PARK 20261221 08:00", "unknown stop_id 'nowhere'"), ("plan FEED", "required"),
+            ("plan FEED RID PARK 20260229 08:00", "a date as YYYYMMDD"), ("plan FEED RID PARK 2026-1-221 08:00", "a date as YYYYMMDD"), ("plan FEED RID PARK 20261221 8am", "a time as HH:MM"),
+            ("plan FEED nowhere PARK 20261221 08:00", "unknown stop_id 'nowhere'\n"), ("board FEED glass 2026-12-21 08:00", "perhaps Glass Island (ISL)"), ("plan FEED", "required"),
             ("plan FEED RID PARK 20261221 08:00 --hours 169", "from 1 to 168"), ("plan FEED RID PARK 20261221 08:00 --json --geojson", "cannot be used with"),
             ("plan FEED RID PARK 20261221 08:00 --hours 2 --hours 3", "multiple times"), ("plan FEED RID PARK 20261221 08:00 --late 9", "--late"),
             ("plan nowhere RID PARK 20261221 08:00", "nowhere"), ("plan FEED RID PARK 20261221 08:00 --updates missing.json", "missing.json: no such file"),

@@ -70,7 +70,7 @@ fn ShowWalk.run(args: ShowWalk) -> str needs { std.sys.Fs } fails { input.Error,
     for step in walks.order {
         if trip.to.contains(step.stop) { return walk_text(places, args.from, args.to, step.seconds, walks.paths_to(places, step)) }
     }
-    "No way on foot from ${args.from} to ${args.to}"
+    "No way on foot from ${place(places, args.from)} to ${place(places, args.to)}"
 }
 
 @derive(cli.Command)

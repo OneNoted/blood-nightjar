@@ -43,7 +43,25 @@ pub fn Places.stop(places: Places, id: StopId) -> view Stop { places.stops.at_vi
 pub fn Places.path(places: Places, id: PathId) -> view Path { places.paths.at_view(id) }
 
 pub fn Places.find(places: Places, id: str) -> StopId fails { Unknown } {
-    places.by_id.get_cloned(id) ?? fail Unknown { id: id.clone(), missing: .Stop }
+    places.by_id.get_cloned(id) ?? {
+        let near = places.search(id)
+        near.truncate(3)
+        fail Unknown { id: id.clone(), missing: .Stop, near: [places.title(stop) for stop in near] }
+    }
+}
+
+pub fn Places.search(places: Places, term: str) -> Vec<StopId> {
+    let wanted = std.text.lower(term)
+    [id for id in places.stops.ids() if places.stop(id).answers_to(wanted)]
+}
+
+priv fn Stop.answers_to(stop: Stop, wanted: str) -> bool {
+    std.text.lower("${stop.id}\n${stop.name}\n${stop.code ?? ""}").contains(wanted)
+}
+
+pub fn Places.title(places: Places, id: StopId) -> str {
+    let stop = places.stop(id)
+    if stop.name == "" { stop.id.clone() } else { "${stop.name} (${stop.id})" }
 }
 
 pub fn Places.boarding(places: Places, id: StopId) -> Vec<StopId> fails { Unknown } {

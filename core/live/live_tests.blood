@@ -57,10 +57,10 @@ test "a snapshot with one bad part is refused as a whole" {
     ] {
         let changes = Changes.none()
         assert (try changes.read_snapshot("live.json", json, feed)) is .Err(_)
-        assert changes.is_empty() && changes.timestamp is .None
+        assert changes.revisions.is_empty() && changes.timestamp is .None
     }
     let quiet = kit.updating(feed, "")?
-    assert quiet.is_empty() && quiet.timestamp == .Some(1000)
+    assert quiet.revisions.is_empty() && quiet.timestamp == .Some(1000)
 }
 
 test "a trip that calls twice at a stop needs a sequence" {

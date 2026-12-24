@@ -34,8 +34,6 @@ pub struct Changes {
 
 pub fn Changes.none() -> Changes { Changes {} }
 
-pub fn Changes.is_empty(changes: Changes) -> bool { changes.revisions.is_empty() && changes.closures.notices.is_empty() }
-
 pub fn Changes.revision(changes: Changes, id: RevisionId) -> view Revision { changes.revisions.at_view(id) }
 
 pub fn Changes.add(mut changes: Changes, move revision: Revision) -> RevisionId {

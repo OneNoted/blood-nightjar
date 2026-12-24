@@ -57,7 +57,7 @@ enum Command {
     Updates { args: ShowUpdates }
     @cli.Command(help: "Say when a service time such as 24:20 is on the calendar")
     When {
-        @cli.Command(positional: true, help: "Service day as YYYYMMDD")
+        @cli.Command(positional: true, help: "Service day as YYYY-MM-DD or YYYYMMDD")
         date: Date
         @cli.Command(positional: true, help: "Service time as HH:MM or HH:MM:SS, up to 47:59:59")
         time: Time
@@ -69,8 +69,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { run(std.o
 fn run(words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let command = try { cli.parse_versioned<Command>("nightjar", "nightjar $VERSION", words)? } catch { usage => return cli.report(usage) }
     let output = try { command.output()? } catch {
-        input.Error { file, line, problem } => return complain(input.explain(file, line, problem)),
-        gtfs.Unknown { id, missing } => return complain(gtfs.Unknown { id, missing }.message()),
+        input.Error { file, line, problem } => return complain(input.Error { file, line, problem }.message()),
+        gtfs.Unknown { id, missing, near } => return complain(gtfs.Unknown { id, missing, near }.message()),
         fleet.Error { problem } => return complain(problem.text()),
         demand.Error { problem } => return complain(problem.text()),
         atlas.Error { problem } => return complain(problem.text()),

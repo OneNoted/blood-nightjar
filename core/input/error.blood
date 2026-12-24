@@ -25,15 +25,14 @@ pub fn Error.broken(file: str, line: u64, move rule: str) -> Error {
     Error { file: file.clone(), line: .Some(line), problem: .Broken(rule) }
 }
 
-pub fn Error.message(error: Error) -> str { explain(error.file, error.line, error.problem) }
-
-pub fn explain(file: str, line: Option<u64>, problem: Problem) -> str {
-    if line is .Some(number) { "$file:$number: ${problem.text()}" } else { "$file: ${problem.text()}" }
+pub fn Error.message(error: Error) -> str {
+    let why = error.problem.text()
+    if error.line is .Some(line) { "${error.file}:$line: $why" } else { "${error.file}: $why" }
 }
 
 pub fn Problem.text(problem: Problem) -> str {
     match problem {
-        .NoHeader => "missing header",
+        .NoHeader => "nothing in this file, the first line must name the columns",
         .NoRows => "no records",
         .BadHeader(name) => "blank or repeated column '$name'",
         .MissingColumn(name) => "missing column $name",

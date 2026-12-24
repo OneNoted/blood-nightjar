@@ -13,12 +13,12 @@ fn news(conditions: live.Conditions) -> str {
     text
 }
 
-fn plan_text(plan: report.Plan) -> str { "${news(plan.conditions)}${journeys_text(plan)}" }
+fn plan_text(plan: report.Plan, places: gtfs.Places) -> str { "${news(plan.conditions)}${journeys_text(plan, places)}" }
 
-fn journeys_text(plan: report.Plan) -> str {
+fn journeys_text(plan: report.Plan, places: gtfs.Places) -> str {
     let span = plan.span
     if plan.journeys.is_empty() {
-        return "No journey from ${plan.from} to ${plan.to} between ${moment(span.earliest)} and ${until(span.earliest, span.latest)}"
+        return "No journey from ${place(places, plan.from)} to ${place(places, plan.to)} between ${moment(span.earliest)} and ${until(span.earliest, span.latest)}"
     }
     std.text.join([journey_text(journey) for journey in plan.journeys], "\n\n")
 }
@@ -58,10 +58,10 @@ fn update_note(update: Option<live.Prediction>) -> str {
     if change.simulated { "  $timing (simulated)" } else { "  $timing (${change.entity_id})" }
 }
 
-fn profile_text(profile: report.Profile) -> str {
+fn profile_text(profile: report.Profile, places: gtfs.Places) -> str {
     let plan = profile.plan
     let span = plan.span
-    let text = "${news(plan.conditions)}${plan.from} to ${plan.to}, ${moment(span.earliest)} to ${until(span.earliest, span.latest)}"
+    let text = "${news(plan.conditions)}${place(places, plan.from)} to ${place(places, plan.to)}, ${moment(span.earliest)} to ${until(span.earliest, span.latest)}"
     if profile.direct_walk_seconds is .Some(seconds) { text.push("\n  on foot at any time in ${lasting(seconds)}") }
     let grid = Grid {}
     for journey in plan.journeys {
@@ -81,9 +81,9 @@ fn run_name(leg: report.Leg) -> str {
     if run.estimated { "~${run.trip_id}" } else { run.trip_id.clone() }
 }
 
-fn recovery_text(recovery: report.Recovery) -> str {
+fn recovery_text(recovery: report.Recovery, places: gtfs.Places) -> str {
     let plan = recovery.plan
-    let text = plan_text(plan)
+    let text = plan_text(plan, places)
     let .Some(journey) = plan.journeys.get_view(0) else { return text }
     if recovery.changes.is_empty() { return "$text\n\nNo change of vehicle to miss" }
     for change in recovery.changes {
@@ -107,14 +107,14 @@ priv fn onward_place(journey: report.Journey, change: report.Setback) -> str { j
 
 priv fn mode_of(leg: report.Leg) -> str { if leg.run is .Some(run) { run.mode.name() } else { "connection" } }
 
-fn impact_text(impact: report.Impact) -> str {
+fn impact_text(impact: report.Impact, places: gtfs.Places) -> str {
     let verdict = match impact.outcome {
         .Gained => "A journey appears that the timetable does not have",
         .Lost => "No journey is left in this window",
         .Unavailable => "No journey in this window, with or without the changes",
         .Comparable => if impact.change is .Some(change) { change_text(change) } else { "" },
     }
-    "${news(impact.revised.conditions)}$verdict\n\nTimetable\n${journeys_text(impact.scheduled)}\n\nWith the changes\n${journeys_text(impact.revised)}"
+    "${news(impact.revised.conditions)}$verdict\n\nTimetable\n${journeys_text(impact.scheduled, places)}\n\nWith the changes\n${journeys_text(impact.revised, places)}"
 }
 
 priv fn change_text(change: report.Difference) -> str {

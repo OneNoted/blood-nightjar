@@ -1,10 +1,10 @@
 namespace nightjar
 
-fn board_text(board: report.Board) -> str {
-    let text = "${news(board.conditions)}${board.stop_id} from ${moment(board.earliest)}"
+fn board_text(board: report.Board, places: gtfs.Places) -> str {
+    let text = "${news(board.conditions)}Departures from ${place(places, board.stop_id)}, ${moment(board.earliest)}"
     if board.departures.is_empty() { return "$text\n  nothing leaves before ${until(board.earliest, board.latest)}" }
     let grid = Grid {}
-    for row in board.departures { grid.add(departure_cells(row, board.earliest)) }
+    for row in board.departures { grid.add(departure_cells(row, board)) }
     let lines = grid.text("  ").lines()
     for i in 0..lines.len() {
         text.push("\n${lines[i]}")
@@ -13,13 +13,14 @@ fn board_text(board: report.Board) -> str {
     text
 }
 
-priv fn departure_cells(row: report.Departure, from: clock.Instant) -> Vec<str> {
+priv fn departure_cells(row: report.Departure, board: report.Board) -> Vec<str> {
     let run = row.run
     let note = "[${run.trip_id}]"
     if run.service_date != row.departure.day() { note.push(" service of ${long_date(run.service_date)}") }
     if run.estimated { note.push("  estimated") }
     note.push(update_note(run.update))
-    [until(from, row.departure), "${run.mode.name()} ${run.label}", run.destination.clone(), "from ${row.stop.name} (${row.stop.stop_id})", note]
+    let from = if row.stop.stop_id == board.stop_id { "" } else { "from ${row.stop.name} (${row.stop.stop_id})" }
+    [until(board.earliest, row.departure), "${run.mode.name()} ${run.label}", run.destination.clone(), from, note]
 }
 
 priv fn calls_text(calls: Vec<report.OnwardCall>, start: clock.Instant) -> str {
@@ -33,8 +34,8 @@ priv fn calls_text(calls: Vec<report.OnwardCall>, start: clock.Instant) -> str {
     "\n${grid.text("      ")}"
 }
 
-fn headways_text(report: report.Headways) -> str {
-    let text = "${news(report.conditions)}${report.stop_id}, ${moment(report.earliest)} to ${until(report.earliest, report.latest)}"
+fn headways_text(report: report.Headways, places: gtfs.Places) -> str {
+    let text = "${news(report.conditions)}${place(places, report.stop_id)}, ${moment(report.earliest)} to ${until(report.earliest, report.latest)}"
     if report.groups.is_empty() { text.push("\n  nothing leaves here in this window") }
     for line in report.groups {
         text.push("\n\n${line.label} (${line.route_id}) from ${line.stop_id}")
@@ -52,11 +53,11 @@ fn headways_text(report: report.Headways) -> str {
     text
 }
 
-fn reach_text(reach: report.Reach) -> str {
+fn reach_text(reach: report.Reach, places: gtfs.Places) -> str {
     let span = reach.span
     let direction = if span.arrive_by { "to" } else { "from" }
     let time = if span.arrive_by { "leave" } else { "arrive" }
-    let text = "${news(reach.conditions)}${count(reach.stops.len(), "stop")} $direction ${reach.stop_id}, ${moment(span.earliest)} to ${until(span.earliest, span.latest)}"
+    let text = "${news(reach.conditions)}${count(reach.stops.len(), "stop")} $direction ${place(places, reach.stop_id)}, ${moment(span.earliest)} to ${until(span.earliest, span.latest)}"
     let grid = Grid {}
     for row in reach.stops {
         grid.add([
@@ -69,11 +70,11 @@ fn reach_text(reach: report.Reach) -> str {
     text
 }
 
-fn coverage_text(coverage: report.Coverage) -> str {
+fn coverage_text(coverage: report.Coverage, places: gtfs.Places) -> str {
     let span = coverage.context.span
     let totals = coverage.totals
     let direction = if span.arrive_by { "to" } else { "from" }
-    let text = "${news(coverage.context.conditions)}Reach $direction ${coverage.stop_id}, ${moment(span.earliest)} to ${until(span.earliest, span.latest)}"
+    let text = "${news(coverage.context.conditions)}Reach $direction ${place(places, coverage.stop_id)}, ${moment(span.earliest)} to ${until(span.earliest, span.latest)}"
     text.push("\n${count(totals.scheduled, "stop")} by the timetable, ${totals.revised} with the changes")
     text.push("\n${totals.lost} lost, ${totals.gained} gained, ${totals.slower} slower, ${totals.faster} faster, ${totals.unchanged} unchanged")
     let grid = Grid {}

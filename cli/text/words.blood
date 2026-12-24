@@ -31,11 +31,9 @@ fn short(time: clock.Time) -> str {
     if time.seconds % clock.MINUTE == 0 { text[..5].clone() } else { text }
 }
 
-priv const WEEKDAYS: [str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-
 fn long_date(day: clock.Day) -> str {
     let date = day.date()
-    "${WEEKDAYS[day.number % 7]} ${date.day.to_u64()} ${std.time.month_short(date.month)} ${date.year}"
+    "${std.time.weekday_short(day.weekday())} ${date.day.to_u64()} ${std.time.month_short(date.month)} ${date.year}"
 }
 
 fn moment(at: clock.Instant) -> str { "${long_date(at.day())} ${time_of(at)}" }
@@ -43,6 +41,8 @@ fn moment(at: clock.Instant) -> str { "${long_date(at.day())} ${time_of(at)}" }
 fn until(from: clock.Instant, to: clock.Instant) -> str {
     if from.day() == to.day() { time_of(to) } else { moment(to) }
 }
+
+fn place(places: gtfs.Places, id: str) -> str { places.title(places.by_id.get_cloned(id) ?? return id.clone()) }
 
 fn mark(condition: bool, text: str) -> str { if condition { "  $text" } else { "" } }
 

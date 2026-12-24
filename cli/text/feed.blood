@@ -14,21 +14,18 @@ fn summary_text(feed: gtfs.Feed, shapes: gtfs.Shapes) -> str {
 }
 
 fn stops_text(places: gtfs.Places, term: str) -> str {
-    let wanted = std.text.lower(term)
+    let found = places.search(term)
+    if found.is_empty() { return "No stop matches '$term'" }
     let grid = Grid {}
-    let found: u64 = 0
-    for id in places.stops.ids() {
+    for id in found {
         let stop = places.stop(id)
-        let names = std.text.lower("${stop.id}\n${stop.name}\n${stop.code ?? ""}")
-        if !names.contains(wanted) { continue }
-        found += 1
         let access = match places.access(id) { .Yes => "step-free", .No => "not step-free", .Unknown => "" }
         grid.add([
             stop.id.clone(), stop.name.clone(), stop.kind.name(), if stop.code is .Some(code) { "code $code" } else { "" },
             if stop.parent is .Some(parent) { "at ${places.stop(parent).id}" } else { "" }, access,
         ])
     }
-    if found == 0 { "No stop matches '$term'" } else { grid.text("") }
+    grid.text("")
 }
 
 fn services_text(calendar: gtfs.Calendar, day: clock.Day) -> str {
@@ -89,18 +86,14 @@ priv fn boarding_note(boarding: gtfs.Boarding, what: str) -> Option<str> {
 }
 
 fn walk_text(places: gtfs.Places, from: str, to: str, seconds: u64, paths: Vec<gtfs.PathId>) -> str {
-    if paths.is_empty() { return "$from and $to are the same place" }
+    let trip = "${place(places, from)} to ${place(places, to)}"
+    if paths.is_empty() { return "$trip: no need to walk" }
     let grid = Grid {}
     for id in paths {
         let path = places.path(id)
-        grid.add([lasting(path.seconds), path.mode.name(), "${name_of(places, path.from)} to ${name_of(places, path.to)}", "[${path.id}]"])
+        grid.add([lasting(path.seconds), path.mode.name(), "${places.title(path.from)} to ${places.title(path.to)}", "[${path.id}]"])
     }
-    "$from to $to on foot in ${lasting(seconds)}\n${grid.text("  ")}"
-}
-
-priv fn name_of(places: gtfs.Places, id: gtfs.StopId) -> str {
-    let stop = places.stop(id)
-    if stop.name == "" { stop.id.clone() } else { "${stop.name} (${stop.id})" }
+    "$trip on foot in ${lasting(seconds)}\n${grid.text("  ")}"
 }
 
 fn changes_text(feed: gtfs.Feed, stop: str, stops: Vec<gtfs.StopId>, step_free: bool) -> str {
@@ -112,12 +105,12 @@ fn changes_text(feed: gtfs.Feed, stop: str, stops: Vec<gtfs.StopId>, step_free: 
             let walk = if crossing.transfer_only { "no path" } else if crossing.walk == 0 { "" } else { "${lasting(crossing.walk)} on foot" }
             let change = if crossing.change is .Some(seconds) { "allow ${lasting(seconds)}" } else { "not allowed" }
             grid.add([
-                "${name_of(feed.places, from)} to ${if crossing.stop == from { "the same stop" } else { name_of(feed.places, crossing.stop) }}",
+                "${feed.places.title(from)} to ${if crossing.stop == from { "the same stop" } else { feed.places.title(crossing.stop) }}",
                 change, walk, if crossing.scoped { "other rules for some trips" } else { "" },
             ])
         }
     }
-    "Changing at $stop\n${grid.text("  ")}"
+    "Changing at ${place(feed.places, stop)}\n${grid.text("  ")}"
 }
 
 fn rule_text(feed: gtfs.Feed, stops: Vec<gtfs.StopId>, before: gtfs.TripId, after: gtfs.TripId, step_free: bool) -> str {
@@ -134,7 +127,7 @@ fn rule_text(feed: gtfs.Feed, stops: Vec<gtfs.StopId>, before: gtfs.TripId, afte
         let verdict = if found.passage is .Some(passage) { "allow ${lasting(passage.change)}, ${lasting(passage.walk)} on foot" }
             else if found.rule is .Some(rule) && rule.change is .Forbidden { "not allowed" }
             else { "no way across" }
-        grid.add(["${name_of(feed.places, found.from)} to ${name_of(feed.places, found.to)}", verdict, scope_text(feed, found.rule)])
+        grid.add(["${feed.places.title(found.from)} to ${feed.places.title(found.to)}", verdict, scope_text(feed, found.rule)])
     }
     "$heading\n${grid.text("  ")}"
 }

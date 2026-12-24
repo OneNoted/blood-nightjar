@@ -4,7 +4,7 @@ namespace nightjar
 struct DayArguments {
     @cli.Command(positional: true, help: "Folder with the GTFS tables")
     feed: str
-    @cli.Command(positional: true, help: "Service day as YYYYMMDD")
+    @cli.Command(positional: true, help: "Service day as YYYY-MM-DD or YYYYMMDD")
     date: Date
 }
 

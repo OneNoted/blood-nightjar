@@ -5,11 +5,11 @@ pub struct Feed { pub places: Places, pub lines: Lines, pub transfers: Transfers
 @derive(Copy)
 pub enum Missing { Stop, Trip, Platforms }
 
-pub struct Unknown { pub id: str, pub missing: Missing }
+pub struct Unknown { pub id: str, pub missing: Missing, pub near: Vec<str> = [] }
 
 pub fn Unknown.message(error: Unknown) -> str {
     match error.missing {
-        .Stop => "unknown stop_id '${error.id}'",
+        .Stop => "unknown stop_id '${error.id}'${if error.near.is_empty() { "" } else { ", perhaps ${std.text.join(error.near, " or ")}" }}",
         .Trip => "unknown trip_id '${error.id}'",
         .Platforms => "${error.id} has no boarding platforms",
     }

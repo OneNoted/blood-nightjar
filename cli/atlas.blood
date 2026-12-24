@@ -4,7 +4,7 @@ namespace nightjar
 struct ExportAtlas {
     @cli.Command(positional: true, help: "Folder with the GTFS tables")
     feed: str
-    @cli.Command(positional: true, help: "Day as YYYYMMDD")
+    @cli.Command(positional: true, help: "Day as YYYY-MM-DD or YYYYMMDD")
     date: Date
     @cli.Command(positional: true, help: "Start as HH:MM or HH:MM:SS")
     time: Time

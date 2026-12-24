@@ -6,7 +6,7 @@ struct WindowArguments {
     feed: str
     @cli.Command(positional: true, help: "Stop, station or platform")
     stop: str
-    @cli.Command(positional: true, help: "Day as YYYYMMDD")
+    @cli.Command(positional: true, help: "Day as YYYY-MM-DD or YYYYMMDD")
     date: Date
     @cli.Command(positional: true, help: "Local time as HH:MM or HH:MM:SS")
     time: Time
@@ -43,7 +43,7 @@ fn Reach.run(args: Reach) -> str needs { std.sys.Fs } fails { input.Error, gtfs.
     let feed = library.feed(args.place.feed)?
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
     let found = report.reach(timetable, args.place.stop, args.query())?
-    if args.geojson { std.json.encode(found.map()) } else if args.json { std.json.encode(found) } else { reach_text(found) }
+    if args.geojson { std.json.encode(found.map()) } else if args.json { std.json.encode(found) } else { reach_text(found, feed.places) }
 }
 
 fn Reach.compare(args: Reach) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError, Misuse } {
@@ -52,7 +52,7 @@ fn Reach.compare(args: Reach) -> str needs { std.sys.Fs } fails { input.Error, g
     let feed = library.feed(args.place.feed)?
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
     let found = report.coverage(timetable, args.place.stop, args.query())?
-    if args.geojson { std.json.encode(found.map(feed.places)) } else if args.json { std.json.encode(found) } else { coverage_text(found) }
+    if args.geojson { std.json.encode(found.map(feed.places)) } else if args.json { std.json.encode(found) } else { coverage_text(found, feed.places) }
 }
 
 @derive(cli.Command)
@@ -74,7 +74,7 @@ fn Board.run(args: Board) -> str needs { std.sys.Fs } fails { input.Error, gtfs.
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
     let window = window_at(args.place.date, args.place.time, false, clock.DAY)
     let found = report.board(timetable, args.place.stop, window, args.rider.rider(), args.limit.count, args.calls)?
-    if args.json { std.json.encode(found) } else { board_text(found) }
+    if args.json { std.json.encode(found) } else { board_text(found, feed.places) }
 }
 
 @derive(cli.Command)
@@ -94,5 +94,5 @@ fn Headways.run(args: Headways) -> str needs { std.sys.Fs } fails { input.Error,
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
     let window = window_at(args.place.date, args.place.time, false, args.minutes.seconds())
     let found = report.headways(timetable, args.place.stop, window, args.rider.rider())?
-    if args.json { std.json.encode(found) } else { headways_text(found) }
+    if args.json { std.json.encode(found) } else { headways_text(found, feed.places) }
 }
