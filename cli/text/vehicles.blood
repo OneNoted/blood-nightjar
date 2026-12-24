@@ -7,8 +7,9 @@ fn blocks_text(blocks: fleet.Blocks) -> str {
     if blocks.ignored_frequency_blocks > 0 {
         text.push("\nThe block IDs of ${count(blocks.ignored_frequency_blocks, "frequency run")} are ignored, a template cannot name its vehicles")
     }
+    if !blocks.blocks.is_empty() { text.push("\n") }
     for block in blocks.blocks {
-        text.push("\n\n${block.id}: ${count(block.runs.len(), "run")}, ${count(block.issues, "issue")}")
+        text.push("\n${block.id}: ${count(block.runs.len(), "run")}, ${count(block.issues, "issue")}")
         for i in 1..block.runs.len() {
             let turn = block.runs[i].turn_before ?? continue
             if !(turn.status is .Ready) { text.push("\n  ${turn_text(block.runs[i - 1], block.runs[i], turn)}") }
