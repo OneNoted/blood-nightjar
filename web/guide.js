@@ -7,9 +7,7 @@ const code = i => stops[i].stop_id;
 const nameOf = i => stops[i].name;
 const routeOf = ride => routes[trips[ride.trip].route];
 const ink = "#102f4c";
-const routeColor = {
-  RIDGE: "#c62349", STEPS: "#b85905", CROSS: "#7647bc", CHANNEL: "#075fb9", ISLAND: "#047651", walk: "#526979"
-};
+const routeColor = Town.colors;
 
 function element(tag, style = "", label = "") {
   const node = document.createElement(tag);
@@ -18,11 +16,7 @@ function element(tag, style = "", label = "") {
   return node;
 }
 
-function drawing(tag, attributes = {}) {
-  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-  return node;
-}
+const drawing = Town.draw;
 
 function icon(id, extra = "") {
   const svg = drawing("svg", { class: "icon " + extra, "aria-hidden": "true" });
@@ -863,77 +857,13 @@ function installDelays(report, groupId) {
   menu.onchange();
 }
 
-const layout = {
-  RID: [111, 106, 0, -31, "middle"],
-  MIL: [269, 106, 0, -28, "middle"],
-  JR: [378, 220, -24, 7, "end", "Junction Rail"],
-  JB: [467, 220, 22, -24, "start", "Junction Bus"],
-  OLD: [564, 316, 24, 6, "start"],
-  DB: [564, 388, 24, 6, "start"],
-  DR: [378, 380, -24, 6, "end"],
-  DE: [252, 440, -23, 6, "end"],
-  DH: [435, 432, 0, 0, "middle"],
-  PIER: [477, 485, -26, 24, "end", "Pier 3"],
-  ISL: [727, 510, 0, 42, "middle"],
-  PARK: [880, 431, 0, -30, "middle"],
-  ART: [709, 220, 18, 30, "middle"],
-  HOS: [830, 99, -10, -27, "middle"]
-};
-const corridors = [
-  ["RIDGE", "RID", "MIL", "M111 106 Q125 113 140 113 H244 Q259 113 269 106"],
-  ["RIDGE", "MIL", "JR", "M269 106 Q280 113 290 113 L367 190 Q378 201 378 220"],
-  ["RIDGE", "JR", "DR", "M378 220 V380"],
-  ["STEPS", "RID", "MIL", "M111 106 Q125 99 140 99 H244 Q259 99 269 106"],
-  ["STEPS", "MIL", "JB", "M269 106 Q280 99 290 99 H331 Q346 99 358 111 L467 220"],
-  ["STEPS", "JB", "OLD", "M467 220 L564 316"],
-  ["STEPS", "OLD", "DB", "M564 316 V388"],
-  ["CROSS", "JB", "ART", "M467 220 H709"],
-  ["CROSS", "ART", "HOS", "M709 220 L830 99"],
-  ["CHANNEL", "PIER", "ISL", "M477 485 Q518 522 569 522 H649 Q698 522 727 510"],
-  ["ISLAND", "ISL", "PARK", "M727 510 H783 Q801 510 815 496 L880 431"],
-  ["walk", "JR", "JB", "M378 220 H467"],
-  ["walk", "DR", "DH", "M378 380 L435 432"],
-  ["walk", "DH", "PIER", "M435 432 L477 485"],
-  ["walk", "DB", "DH", "M564 388 H502 Q489 388 479 398 L435 432"],
-  ["walk", "DE", "DH", "M252 440 H373 L435 432"]
-];
-const lineOrder = {
-  RIDGE: ["RID", "MIL", "JR", "DR"], STEPS: ["RID", "MIL", "JB", "OLD", "DB"],
-  CROSS: ["JB", "ART", "HOS"], CHANNEL: ["PIER", "ISL"], ISLAND: ["ISL", "PARK"]
-};
-const shields = [
-  ["RIDGE", 378, 306], ["STEPS", 398, 151], ["CROSS", 629, 220],
-  ["CHANNEL", 603, 522], ["ISLAND", 820, 491]
-];
+const layout = Town.stops;
 const chart = byId("map");
-const edges = new Map();
 const stationNodes = new Map();
-const lineKeys = new Map();
+let town;
 const baseMap = { x: 500, y: 310, zoom: 1 };
 let camera = { ...baseMap };
 let drag = null;
-
-function addCorridor([line, a, b, d]) {
-  const size = line === "walk" ? 5 : line === "CHANNEL" ? 9 : 10;
-  const dash = line === "walk" ? "1 10" : line === "CHANNEL" ? "15 13" : "none";
-  const attrs = { d, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" };
-  const border = drawing("path", { ...attrs, stroke: "#fff", "stroke-width": size + 5, "stroke-opacity": 0.9 });
-  const path = drawing("path", { ...attrs, stroke: routeColor[line], "stroke-width": size, "stroke-dasharray": dash });
-  byId("paths").append(border, path);
-  const piece = { line, a, b, path, border, length: path.getTotalLength() };
-  edges.set(line + a + b, piece);
-}
-
-function addShield([id, x, y]) {
-  const route = routes.find(row => row.id === id);
-  const group = drawing("g", { transform: "translate(" + x + " " + y + ")" });
-  group.append(drawing("rect", { x: -17, y: -14, width: 34, height: 28, rx: 7, fill: routeColor[id], stroke: "white", "stroke-width": 2.5 }));
-  const label = drawing("text", { y: 6, class: "shield" });
-  label.textContent = route.label;
-  group.append(label);
-  byId("badges").append(group);
-  lineKeys.set(id, group);
-}
 
 function addStation(i) {
   const id = code(i);
@@ -960,32 +890,13 @@ function addStation(i) {
   stationNodes.set(i, { group, circle, badge, cross });
 }
 
-function trackBetween(line, from, to) {
-  const start = code(from);
-  const end = code(to);
-  const order = line === "walk" ? [start, end] : lineOrder[line];
-  const a = order.indexOf(start);
-  const b = order.indexOf(end);
-  if (a < 0 || b < 0 || a === b) return [];
-  const step = a < b ? 1 : -1;
-  const pieces = [];
-  for (let i = a; i !== b; i += step) {
-    const fwd = edges.get(line + order[i] + order[i + step]);
-    const edge = fwd || edges.get(line + order[i + step] + order[i]);
-    if (edge) pieces.push({ edge, reverse: !fwd });
-  }
-  return pieces;
-}
-
 function segments(leg) {
   const result = [];
   let from = leg.from;
   let start = leg.start;
   const line = leg.ride ? routeOf(leg.ride).id : "walk";
   const advance = (to, end) => {
-    const tracks = trackBetween(line, from, to);
-    const length = tracks.reduce((n, track) => n + track.edge.length, 0);
-    result.push({ line, from, to, start, end, tracks, length, ride: leg.ride });
+    result.push({ line, from, to, start, end, tracks: town.track(line, code(from), code(to)), ride: leg.ride });
     from = to;
     start = end;
   };
@@ -1011,7 +922,7 @@ function drawSelection(parts) {
   const closed = new Set(closures.filter(event => event.kind === "stop").map(event => event.id));
   const suspended = new Set(closures.filter(event => event.kind === "route").map(event => event.id));
   const boardLines = new Set(isBoard() ? boardOptions(currentPanel()).map(row => routeOf(row.ride).id) : []);
-  for (const edge of edges.values()) {
+  for (const edge of town.edges.values()) {
     const focus = selected.has(edge) || boardLines.has(edge.line);
     const off = suspended.has(edge.line) || state.access && edge.a === "DR" && edge.b === "DH" &&
       closures.some(event => event.kind === "pathway" && event.id === "DL");
@@ -1019,7 +930,7 @@ function drawSelection(parts) {
     edge.path.setAttribute("opacity", opacity);
     edge.border.setAttribute("opacity", focus ? 1 : .55);
   }
-  for (const [id, node] of lineKeys) {
+  for (const [id, node] of town.shields) {
     node.setAttribute("opacity", suspended.has(id) ? .22 : !selected.size || active.has(id) ? 1 : .78);
   }
   const source = state.recovery > 0 ? legList(original, currentPanel()).filter(leg => leg.ride)[state.recovery - 1].to : state.from;
@@ -1084,16 +995,7 @@ let frame = null;
 const seek = byId("seek");
 
 function markerPosition(part, at) {
-  const ratio = (at - part.start) / Math.max(1, part.end - part.start);
-  let length = Math.max(0, Math.min(1, ratio)) * part.length;
-  for (const { edge, reverse } of part.tracks) {
-    if (length <= edge.length) {
-      const point = edge.path.getPointAtLength(reverse ? edge.length - length : length);
-      return [point.x, point.y];
-    }
-    length -= edge.length;
-  }
-  return layout[code(part.to)];
+  return Town.pointAlong(part.tracks, (at - part.start) / Math.max(1, part.end - part.start)) ?? layout[code(part.to)];
 }
 
 function seekTo(at, show = true) {
@@ -1248,8 +1150,7 @@ function install() {
       menu.add(new Option(nameOf(i), String(i)));
     }
   }
-  corridors.forEach(addCorridor);
-  shields.forEach(addShield);
+  town = new Town(byId("paths"), byId("badges"), id => routes.find(route => route.id === id).label);
   sites.forEach(addStation);
   mapEvents();
   byId("access").disabled = !layers.every(layer => layer.step_free);
