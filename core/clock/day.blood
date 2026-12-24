@@ -9,8 +9,6 @@ priv const LAST_DAY: u64 = 3652058
 
 pub struct Invalid { pub text: str, pub expected: str }
 
-pub fn Invalid.message(error: Invalid) -> str { "expected ${error.expected}, got '${error.text}'" }
-
 @derive(Copy, Eq, Ord, Hash)
 pub struct Day { pub number: u64 }
 

@@ -12,8 +12,6 @@ pub struct Rule { pub before: Selector, pub after: Selector, pub change: Change,
 @derive(Copy, Eq, Hash)
 pub struct Pair { pub from: StopId, pub to: StopId }
 
-pub struct Rules { pub all: Vec<Rule> = [] }
-
 priv struct Named { trips: Set<TripId> = Set.new(), routes: Set<RouteId> = Set.new() }
 
 pub struct Transfers {

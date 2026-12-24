@@ -52,7 +52,3 @@ pub struct Query {
     pub alternatives: u64 = 1
     pub needs_ride: bool = false
 }
-
-pub fn Query.origin_time(query: Query) -> clock.Instant {
-    match query.direction { .Forward => query.window.from, .Backward => query.window.to }
-}
