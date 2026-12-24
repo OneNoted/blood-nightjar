@@ -25,6 +25,7 @@ run = ["mkdir -p build", "blood build -o build/nightjar"]
 [tasks.wasm]
 description = "Build the library for browsers into build/nightjar.wasm"
 depends = ["packages"]
+wait_for = ["build"]
 run = ["mkdir -p build", "blood build nightjar.wasm --target wasm32-unknown-unknown --emit cdylib --opt z -o build/nightjar.wasm"]
 
 [tasks.demo]
