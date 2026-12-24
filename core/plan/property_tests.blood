@@ -228,9 +228,9 @@ priv fn missed(journey: Journey, onward: u64, late: Option<u64>, day: clock.Day)
     Arrived { at: start.at + (late ?? spare + 1), ..start }
 }
 
-priv fn City.recovers(city: City, timetable: live.Timetable, to: u64, query: Query, late: Option<u64>) -> bool {
+priv fn City.recovers(city: City, timetable: live.Timetable, from: u64, to: u64, query: Query, late: Option<u64>) -> bool {
     let day = query.window.from.day()
-    let trip = Trip { from: [gtfs.StopId { index: 0 }], to: [gtfs.StopId { index: to.to_u32() }] }
+    let trip = Trip { from: [gtfs.StopId { index: from.to_u32() }], to: [gtfs.StopId { index: to.to_u32() }] }
     for journey in journeys(timetable, trip, query) {
         let found = recoveries(timetable, journey, trip.to, query, query.window.to, late)
         if found.len() + 1 != std.num.max(journey.rides, 1) { return false }
@@ -244,13 +244,14 @@ priv fn City.recovers(city: City, timetable: live.Timetable, to: u64, query: Que
 }
 
 test "after a missed change the planner finds what an exhaustive search finds" {
-    verify.property(seed: 2600, trials: 400) { mut t =>
+    verify.property(seed: 2600, trials: 800) { mut t =>
         let city = any_city(mut t)
         let feed = city.feed()?
         let timetable = live.Timetable { feed, changes: city.changes(feed)? }
+        city.limits.walk = t.pick(8) * 60
         let query = Query { window: kit.from(clock.Time { seconds: city.start }.text(), 5400)?, limits: city.limits, alternatives: 50 }
         let late: Option<u64> = if t.pick(2) == 0 { .None } else { .Some(t.pick(6) * 60) }
-        city.recovers(timetable, city.goal(mut t), query, late)
+        city.recovers(timetable, t.pick(2), city.goal(mut t), query, late)
     }
 }
 
