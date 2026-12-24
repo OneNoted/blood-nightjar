@@ -177,8 +177,10 @@ test "several requests share one hold and never add up past its limit" {
         assert found.decisions[good].status == .Held && found.decisions[1 - good].status == .TooLate
         assert found.decisions[1 - good].margin_after_seconds == .Some(-60)
     }
-    let both = dispatch(timetable, kit.policy(120, Moves.none(), kit.protect(feed, "BAD,2,FIRST,1,80,1\nGOOD,2,FIRST,1,80,1")?))?
-    assert both.held_departures == 1 && both.total_hold_seconds == 80
+    for rows in ["BAD,2,FIRST,1,80,1\nGOOD,2,FIRST,1,80,1", "GOOD,2,FIRST,1,80,1\nBAD,2,FIRST,1,80,1"] {
+        let both = dispatch(timetable, kit.policy(120, Moves.none(), kit.protect(feed, rows)?))?
+        assert both.held_departures == 1 && both.total_hold_seconds == 80
+    }
 }
 
 test "holds that wait for each other are refused, closed connections hold nothing" {
