@@ -249,6 +249,13 @@ test "precise rules win in any file order and never reopen a closed path" {
     }
 }
 
+test "trips with rules of their own never hide each other" {
+    let feed = kit.choosy("P,B,C,1,1,60", "B,C,2,300,,,BAD,LAST\nB,C,2,60,,,BAD,FIRST\nB,C,2,60,,,GOOD,LAST")?
+    let window = kit.morning()?
+    assert must(feed, "A", "D", Query { window })?.end == kit.at("08:17")?
+    assert must(feed, "A", "D", Query { window, direction: .Backward })?.start == kit.at("08:02")?
+}
+
 test "a rule that names only the next route does not split the arrivals" {
     let journey = must(kit.choosy("P,B,C,1,1,60", "B,C,2,200,,B")?, "A", "D", Query { window: kit.morning()? })?
     assert journey.start == kit.at("08:02")? && journey.end == kit.at("08:17")?
