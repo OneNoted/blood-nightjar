@@ -23,11 +23,6 @@ pub struct Tables { pub texts: Map<str, str> }
 
 pub fn Tables.new() -> Tables { Tables { texts: Map.new() } }
 
-pub fn Tables.with(move tables: Tables, table: Table, text: str) -> Tables {
-    tables.texts.insert(table.file(), text.clone())
-    tables
-}
-
 pub fn Tables.has(tables: Tables, table: Table) -> bool { tables.texts.contains(table.file()) }
 
 priv fn open(tables: Tables, name: Table, required: [str]) -> input.Rows fails { input.Error } {

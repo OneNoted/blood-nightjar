@@ -7,8 +7,6 @@ pub struct Shapes { priv lines: Map<str, Vec<Vertex>> = Map.new() }
 
 pub fn Shapes.len(shapes: Shapes) -> u64 { shapes.lines.len() }
 
-pub fn Shapes.none() -> Shapes { Shapes {} }
-
 pub fn Shapes.parse(tables: Tables, trips: Lines) -> Shapes fails { input.Error } {
     let shapes = Shapes {}
     if tables.has(.Shapes) { shapes.read(tables)? }

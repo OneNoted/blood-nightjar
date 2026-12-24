@@ -100,6 +100,13 @@ fn turning() -> gtfs.Feed fails { input.Error } {
     }.feed()?
 }
 
+fn gtfs.Tables.with(move tables: gtfs.Tables, table: gtfs.Table, text: str) -> gtfs.Tables {
+    tables.texts.insert(table.file(), text.clone())
+    tables
+}
+
+fn clock.Day.plus(day: clock.Day, days: u64) -> clock.Day { clock.Day { number: day.number + days } }
+
 fn christmas() -> clock.Day { clock.Day.parse("20261225") ?? clock.Day { number: 0 } }
 
 fn time(text: str) -> clock.Time fails { clock.Invalid } { clock.Time.parse_short(text)? }

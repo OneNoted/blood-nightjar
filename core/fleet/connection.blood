@@ -7,7 +7,7 @@ pub fn CallRef.read(rows: input.Rows, lines: gtfs.Lines, trip_column: str, seque
     let id = rows.known(trip_column, lines.trip_ids)?
     let trip = lines.trip(id)
     if !trip.headways.is_empty() { fail rows.fault(.Broken("${trip.id} is a frequency template")) }
-    let sequence = rows.number(sequence_column, 4_294_967_295)?
+    let sequence = rows.number(sequence_column, gtfs.LAST_SEQUENCE)?
     let index = trip.calls.find_index { call => call.sequence == sequence }
     CallRef { trip: id, index: index ?? fail rows.fault(.Broken("${trip.id} has no stop_sequence $sequence")) }
 }

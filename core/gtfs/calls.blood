@@ -1,6 +1,6 @@
 namespace gtfs
 
-priv const LAST_SEQUENCE: u64 = 4_294_967_295
+pub const LAST_SEQUENCE: u64 = 4_294_967_295
 
 priv fn read_calls(mut lines: Lines, places: Places, tables: Tables) fails { input.Error } {
     let rows = open(tables, .StopTimes, ["trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence"])?

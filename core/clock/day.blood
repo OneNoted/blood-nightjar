@@ -43,8 +43,6 @@ pub fn Day.iso(day: Day) -> str { std.time.format_date(day.date()) }
 
 pub fn Day.compact(day: Day) -> str { day.iso().replace("-", "") }
 
-pub fn Day.plus(day: Day, days: u64) -> Day { Day { number: day.number + days } }
-
 pub fn Day.midnight(day: Day) -> Instant { Instant { second: day.number * DAY } }
 
 pub fn Day.at(day: Day, time: Time) -> Instant { day.midnight().plus(time.seconds) }

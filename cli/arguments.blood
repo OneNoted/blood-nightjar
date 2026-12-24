@@ -110,8 +110,7 @@ struct LimitOptions {
 fn LimitOptions.limits(options: LimitOptions) -> plan.Limits {
     let usual = plan.Limits {}
     plan.Limits {
-        rides: std.num.min(options.max_rides ?? usual.rides, usual.rides),
-        walk: std.num.min(options.max_walk ?? usual.walk, usual.walk),
+        rides: options.max_rides ?? usual.rides, walk: options.max_walk ?? usual.walk,
         change: options.min_change.count, buffer: options.buffer.count,
     }
 }

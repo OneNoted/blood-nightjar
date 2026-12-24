@@ -8,6 +8,8 @@ fn located() -> gtfs.Feed fails { input.Error } {
     feed
 }
 
+priv fn unshaped(feed: gtfs.Feed) -> gtfs.Shapes fails { input.Error } { gtfs.Shapes.parse(gtfs.Tables.new(), feed.lines)? }
+
 test "a plan keeps ids and splits waiting from walking" {
     let feed = located()?
     let query = plan.Query { window: kit.morning()?, alternatives: 3 }
@@ -54,20 +56,20 @@ test "calls after the last day of the calendar have no date" {
 test "map lines keep the order of travel and every choice" {
     let feed = located()?
     let query = plan.Query { window: kit.morning()?, direction: .Backward, alternatives: 3 }
-    let map = plan_map(live.Timetable.of(feed), gtfs.Shapes.none(), "A", "D", query)?
+    let map = plan_map(live.Timetable.of(feed), unshaped(feed)?, "A", "D", query)?
     let walk = map.features[1].clone()
     assert map.journey_count == 2 && map.features.len() == 4 && map.context.span.arrive_by
     assert walk.properties.kind == .Walk && walk.properties.pathway_ids == ["P"] && walk.properties.journey == 1 && walk.properties.leg == 2
     assert (walk.geometry ?? Track { coordinates: [] }).coordinates == [[-8.2, 31.1], [-8.3, 31.2]]
     assert map.features[3].properties.mode == "bus" && std.json.encode(map).contains("\"type\":\"LineString\"")
-    assert plan_map(live.Timetable.of(feed), gtfs.Shapes.none(), "A", "A", query)?.journey_count == 1
+    assert plan_map(live.Timetable.of(feed), unshaped(feed)?, "A", "A", query)?.journey_count == 1
 }
 
 test "a stop without a place leaves the line out instead of cutting the corner" {
     let feed = located()?
     feed.places.stops.update_at(kit.stop(feed, "B")?) { mut stop => stop.point = .None }
     let query = plan.Query { window: kit.morning()? }
-    let map = plan_map(live.Timetable.of(feed), gtfs.Shapes.none(), "A", "B", query)?
+    let map = plan_map(live.Timetable.of(feed), unshaped(feed)?, "A", "B", query)?
     assert map.features[0].geometry is .None && map.features[0].properties.geometry_source == .None
     let points = reach(live.Timetable.of(feed), "A", query)?.map()
     assert points.features.len() == 4 && points.features[1].geometry is .None && points.features[1].properties.elapsed_seconds == 600
