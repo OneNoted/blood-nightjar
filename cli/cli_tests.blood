@@ -111,6 +111,8 @@ test "a missed ferry is followed by the next one" {
         assert text.contains("Lose 1 min 1 s at Dock Rail and you miss the 08:33 ferry, arriving 28 min later")
         let found: report.Recovery = read("recover FEED RID PARK 20261221 09:00 --arrive-by --overrun 30 --step-free")?
         assert found.changes.len() == 2 && found.cutoff.time().text() == "09:30:00" && found.changes[0].remaining.len() == 1
+        assert [change.extra_seconds for change in found.changes] == [31, 61] && [change.spent_walk_seconds for change in found.changes] == [0, 270]
+        assert found.changes.all { change => change.arrival_change_seconds == .Some(1680) }
     }
 }
 

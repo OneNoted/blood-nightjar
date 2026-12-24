@@ -251,7 +251,7 @@ test "after a missed change the planner finds what an exhaustive search finds" {
         city.limits.walk = t.pick(8) * 60
         let query = Query { window: kit.from(clock.Time { seconds: city.start }.text(), 5400)?, limits: city.limits, alternatives: 50 }
         let late: Option<u64> = if t.pick(2) == 0 { .None } else { .Some(t.pick(6) * 60) }
-        city.recovers(timetable, t.pick(2), city.goal(mut t), query, late)
+        city.recovers(timetable, t.pick(city.size - 1), city.goal(mut t), query, late)
     }
 }
 
