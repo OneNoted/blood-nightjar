@@ -62,7 +62,7 @@ build/nightjar reach examples/bracken RID 2026-12-21 07:56 35
 build/nightjar reach examples/bracken PARK 2026-12-21 09:00 60 --arrive-by
 ```
 
-The first command lists the six places within 35 minutes of Ridge Gardens. The second lists every place from which you can still leave at 08:00 or later and be at Lantern Park by 09:00, with the latest departure from each. Waiting counts. The options for riders work as in `plan`.
+The first command lists the six stops within 35 minutes of Ridge Gardens, itself included. The second lists every place from which you can still leave at 08:00 or later and be at Lantern Park by 09:00, with the latest departure from each. Waiting counts. The options for riders work as in `plan`.
 
 ## When something changes
 

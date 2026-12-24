@@ -13,7 +13,8 @@ New:
 - Every command has `--help`, and there is `--version`.
 - Text output is new: aligned columns, stop names in every heading, durations such as `4 min 30 s`.
 - An unknown stop gets suggestions, and days may be written as `2026-12-21`.
-- Feeds with extended route types, with empty transfer types and with in-seat transfers are read.
+- Feeds with extended route types, with empty transfer types, with in-seat transfers and with repeated points in a shape are read.
+- `validate` says which commands a mistake in `shapes.txt` concerns.
 - Programs for Linux and macOS.
 
 Changed:
