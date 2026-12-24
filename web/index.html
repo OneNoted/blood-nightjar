@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bracken Bay travel guide</title>
 {{guide.css}}
 </head>
@@ -50,7 +50,8 @@
   </div>
   <div class="calendar">
     <svg class="icon"><use href="#i-calendar"/></svg>
-    <span id="date">Mon 21 Dec 2026</span>
+    <button id="date" title="Choose another day" aria-label="Choose another day">Mon 21 Dec 2026</button>
+    <input type="date" id="day" min="2026-01-01" max="2027-12-31" tabindex="-1" aria-hidden="true">
     <span id="hours">07:00 to 12:00</span>
   </div>
   <div class="actions">
@@ -291,7 +292,9 @@
   </div>
 </dialog>
 <footer>Fictional timetable for Bracken Bay. Times use the local service clock. The diagram is schematic.</footer>
-{{atlas.json}}
+{{inputs.json}}
+{{nightjar.wasm}}
+{{nightjar.js}}
 {{guide.js}}
 </body>
 </html>

@@ -1,4 +1,10 @@
-(() => {
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+async function probe() {
   const report = { checks: 0 };
   const get = selector => document.querySelector(selector);
   const all = selector => [...document.querySelectorAll(selector)];
@@ -26,6 +32,7 @@
     }
   };
   try {
+    for (let i = 0; i < 400 && !all(".station").length; i++) await new Promise(resolve => setTimeout(resolve, 25));
     expect(text("#summary").includes("08:00 – 08:58"), "default timetable");
     expect(text("#count") === "1 of 3" && get("#prev").disabled, "three options");
     expect(all(".trip-step").length === 5 && all(".station").length === 13, "journey steps and platforms");
@@ -192,7 +199,16 @@
     expect(get("#map").classList.contains("zoomed") && !get("#minus").disabled, "zoom in");
     click("#fit");
     expect(!get("#map").classList.contains("zoomed") && get("#minus").disabled, "reset zoom");
-    const source = JSON.parse(text("#atlas-data"));
+    click("#reset");
+    set("#day", "2026-12-26");
+    expect(text("#date") === "Sat 26 Dec 2026" && all("#cases button").length === 3, "another day keeps the closures only");
+    expect(new URLSearchParams(location.hash.slice(1)).get("day") === "20261226", "link stores the day");
+    expect(text("#count").includes(" of ") && text("#steps").includes("Glass Island"), "saturday journey");
+    fits("another day");
+    set("#day", "2026-12-21");
+    expect(text("#date") === "Mon 21 Dec 2026" && all("#cases button").length === 5 && text("#summary").includes("08:00 – 08:58"), "back to the first day");
+    click("#reset");
+    const source = atlas;
     const scenario = source.layers.findIndex(layer => layer.study);
     const study = source.layers[scenario].study;
     const cases = [source.layers[scenario].reference_layer, scenario];
@@ -252,4 +268,26 @@
   result.textContent = JSON.stringify(report);
   document.head.replaceChildren();
   document.body.replaceChildren(result);
-})();
+}
+
+const [file = "build/bracken.html", browser = process.env.CHROMIUM ?? "chromium"] = process.argv.slice(2);
+const page = readFileSync(file, "utf8");
+if (/<script src=|<link /.test(page)) throw new Error(file + " loads something from outside");
+const folder = mkdtempSync(join(tmpdir(), "nightjar-"));
+try {
+  const probed = join(folder, "guide.html");
+  writeFileSync(probed, page.replace("</body>", () => "<script>(" + probe + ")()</script></body>"));
+  for (const size of ["1366,850", "920,740", "390,844", "320,680"]) {
+    const run = spawnSync(browser, [
+      "--headless=new", "--disable-gpu", "--disable-extensions", "--disable-background-networking", "--no-first-run",
+      "--virtual-time-budget=30000", "--window-size=" + size, "--user-data-dir=" + join(folder, "profile"), "--dump-dom", pathToFileURL(probed).href,
+    ], { encoding: "utf8", timeout: 90000, maxBuffer: 64 << 20 });
+    const found = /<pre id="verification">(.*?)<\/pre>/s.exec(run.stdout ?? "");
+    if (!found) throw new Error("no result at " + size + "\n" + (run.stderr ?? run.error).slice(-1500));
+    const report = JSON.parse(found[1].replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"));
+    if (report.error) throw new Error(size + ": " + report.error);
+    console.log(size.replace(",", " x ") + ": " + report.checks + " checks passed");
+  }
+} finally {
+  rmSync(folder, { recursive: true, force: true });
+}

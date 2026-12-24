@@ -197,7 +197,7 @@ test "a study fits into the window and the zero delay is its first sample" {
     let stress = tested.stress.clone().get()?
     assert stress.searches == 4 && [sample.proposed.served for sample in stress.samples] == [7, 0] && stress.proposed.served_weight == 63
     assert tested.study.clone().map({ move study => study.proposed.totals.served }) == .Some(7)
-    for (window, samples) in [(kit.from("08:00", 600)?, Option<str>.None), (window, .Some("T,2,0,9\nT,2,3000,1"))] {
+    for (window, samples) in [(kit.from("08:00", 600)?, Option<str>.None), (window, .Some("T,2,0,9\nT,2,3001,1"))] {
         let refused: Option<Layer> = try layered(feed, kit.policy(240), window, .Some(groups.clone()), samples)
         assert refused is .None
     }
@@ -243,6 +243,6 @@ test "a page names parts that exist, once each, and none closes its own element"
     for page in ["", "{{guide.css}}{{guide.js}}", "{{atlas.json}}{{atlas.json}}", "{{atlas.json}}{{other.js}}"] {
         assert (try filled(page, "{}")) is .Err(_)
     }
-    assert filled("{{nightjar.wasm}}{{atlas.json}} {{", "{}")?.ends_with("id=\"atlas\">{}</script> {{")
+    assert filled("{{nightjar.wasm}}{{atlas.json}} {{", "{}")?.ends_with("id=\"atlas-data\">{}</script> {{")
     assert (try filled("{{atlas.json}}{{guide.js}}", "{}", "var x = '</SCRIPT>'")) is .Err(_)
 }

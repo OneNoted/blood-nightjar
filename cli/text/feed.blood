@@ -69,8 +69,8 @@ fn trip_text(feed: gtfs.Feed, id: gtfs.TripId) -> str {
         let stop = feed.stop(call.stop)
         let notes: Vec<str> = []
         if call.is_estimated() { notes.push("estimated") }
-        if boarding_note(call.pickup, "boarding") is .Some(note) { notes.push(note) }
-        if boarding_note(call.dropoff, "leaving") is .Some(note) { notes.push(note) }
+        if boarding_note(call.pickup, "pickup") is .Some(note) { notes.push(note) }
+        if boarding_note(call.dropoff, "drop-off") is .Some(note) { notes.push(note) }
         grid.add([
             "#${call.sequence}", short(call.arrival), if call.departure == call.arrival { "" } else { short(call.departure) },
             "${stop.name} (${stop.id})", std.text.join(notes, ", "),
@@ -79,12 +79,12 @@ fn trip_text(feed: gtfs.Feed, id: gtfs.TripId) -> str {
     "$text\n${grid.text("  ")}"
 }
 
-priv fn boarding_note(boarding: gtfs.Boarding, verb: str) -> Option<str> {
+priv fn boarding_note(boarding: gtfs.Boarding, what: str) -> Option<str> {
     match boarding {
         .Regular => .None,
-        .Unavailable => .Some("no $verb"),
-        .ByPhone => .Some("$verb by phone request"),
-        .WithDriver => .Some("$verb by asking the driver"),
+        .Unavailable => .Some("no $what"),
+        .ByPhone => .Some("$what only by phone request"),
+        .WithDriver => .Some("$what only by asking the driver"),
     }
 }
 

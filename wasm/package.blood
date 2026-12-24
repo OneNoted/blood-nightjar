@@ -1,0 +1,6 @@
+Package {
+    name: "nightjar.wasm"
+    caps: [.Fs]
+    deps: [Dep { name: "nightjar.core", caps: [] }, Dep { name: "nightjar.load", caps: [.Fs] }]
+    ffi: Ffi { symbols: ["nightjar_*"] }
+}

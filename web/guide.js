@@ -1,14 +1,11 @@
 "use strict";
 
 const byId = id => document.getElementById(id);
-const atlas = JSON.parse(byId("atlas-data").textContent);
-const { stops, sites, routes, trips, paths, layers, duration } = atlas;
-const codes = new Map(stops.map(({ stop_id }, i) => [stop_id, i]));
+const inputs = JSON.parse(byId("inputs-data").textContent);
+let planner, atlas, stops, sites, routes, trips, paths, layers, duration, codes, base, baseTime;
 const code = i => stops[i].stop_id;
 const nameOf = i => stops[i].name;
 const routeOf = ride => routes[trips[ride.trip].route];
-const base = new Date(atlas.start + "Z");
-const baseTime = base.getUTCHours() * 3600 + base.getUTCMinutes() * 60 + base.getUTCSeconds();
 const ink = "#102f4c";
 const routeColor = {
   RIDGE: "#c62349", STEPS: "#b85905", CROSS: "#7647bc", CHANNEL: "#075fb9", ISLAND: "#047651", walk: "#526979"
@@ -55,15 +52,27 @@ function quantity(value, noun) {
   return value + " " + noun + (value === 1 ? "" : "s");
 }
 
+function openDay(day) {
+  const own = day === inputs.request.date;
+  const { feed, time, minutes, variants, sites: offered, step_free, recovery } = inputs.request;
+  atlas = planner.atlas(own ? inputs.request : { feed, date: day, time, minutes, variants, sites: offered, step_free, recovery });
+  if (!own) atlas.layers = atlas.layers.filter(layer => layer.snapshot_timestamp == null && !layer.dispatch);
+  ({ stops, sites, routes, trips, paths, layers, duration } = atlas);
+  codes = new Map(stops.map(({ stop_id }, i) => [stop_id, i]));
+  base = new Date(atlas.start + "Z");
+  baseTime = base.getUTCHours() * 3600 + base.getUTCMinutes() * 60 + base.getUTCSeconds();
+}
+
 function initialState() {
   return {
+    day: inputs.request.date,
     from: codes.get("RID"), to: codes.get("PARK"), board: codes.get("PIER"),
     at: 7 * 3600 + 56 * 60 - baseTime, reverse: false, access: false,
     layer: 0, index: 0, recovery: -1, view: "plan", sort: "time"
   };
 }
 
-let state = initialState();
+let state;
 let activeJourney = null;
 let original = null;
 let choices = [];
@@ -73,7 +82,9 @@ const currentPanel = () => panelFor(layers[state.layer]);
 
 function readLink() {
   const values = new URLSearchParams(location.hash.slice(1));
-  state = initialState();
+  const day = values.get("day") ?? inputs.request.date;
+  if (day !== state?.day) showDay(/^\d{8}$/.test(day) ? day : inputs.request.date);
+  state = { ...initialState(), day: state.day };
   for (const key of ["from", "to", "board"]) {
     const stop = codes.get(values.get(key));
     if (sites.includes(stop)) state[key] = stop;
@@ -88,6 +99,33 @@ function readLink() {
   state.reverse = values.get("reverse") === "1";
   if (values.get("view") === "board") state.view = "board";
   if (["rides", "walk"].includes(values.get("sort"))) state.sort = values.get("sort");
+}
+
+function showDay(day) {
+  try {
+    openDay(day);
+  } catch {
+    day = inputs.request.date;
+    openDay(day);
+  }
+  state = { ...initialState(), day };
+  const format = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  byId("date").textContent = format.format(base).replace(",", "");
+  byId("hours").textContent = clock(0) + " to " + clock(duration);
+  byId("day").value = day.replace(/^(....)(..)(..)$/, "$1-$2-$3");
+  byId("cases").replaceChildren(...layers.map((layer, i) => {
+    const button = element("button");
+    button.addEventListener("click", () => setState({ layer: i }));
+    return button;
+  }));
+}
+
+function chooseDay() {
+  const day = byId("day").value.replaceAll("-", "");
+  if (!day || day === state.day) return;
+  const { from, to, board, at, view, reverse, access, sort } = state;
+  showDay(day);
+  setState({ from, to, board, at, view, reverse, access, sort });
 }
 
 function writeLink() {
@@ -1196,27 +1234,20 @@ function install() {
   if (atlas.version !== 1 || sites.some(i => !layout[code(i)])) {
     throw new Error("The Bracken Bay template requires the matching stop layout.");
   }
-  const format = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   byId("dispatch-info").onclick = () => compareDispatch();
   for (const button of byId("study-menu").children) {
     button.onclick = () => showStudyPanel(button.dataset.panel);
   }
   byId("dispatch-close").onclick = () => byId("dispatch-dialog").close();
   byId("dispatch-dialog").onclose = writeLink;
-  byId("date").textContent = format.format(base).replace(",", "");
-  byId("hours").textContent = clock(0) + " to " + clock(duration);
+  byId("date").onclick = () => byId("day").showPicker();
+  byId("day").onchange = chooseDay;
   for (const id of ["from", "to", "board-stop"]) {
     const menu = byId(id);
     for (const i of [...sites].sort((a, b) => nameOf(a).localeCompare(nameOf(b), "en"))) {
       menu.add(new Option(nameOf(i), String(i)));
     }
   }
-  const cases = byId("cases");
-  layers.forEach((layer, i) => {
-    const button = element("button");
-    button.addEventListener("click", () => setState({ layer: i }));
-    cases.append(button);
-  });
   corridors.forEach(addCorridor);
   shields.forEach(addShield);
   sites.forEach(addStation);
@@ -1243,6 +1274,7 @@ function install() {
   byId("print").onclick = () => { pause(); window.print(); };
   byId("reset").onclick = () => {
     camera = { ...baseMap };
+    if (state.day !== inputs.request.date) showDay(inputs.request.date);
     setState(initialState());
   };
   byId("play").onclick = play;
@@ -1260,9 +1292,14 @@ function openLink() {
   if (["1", "2", "3", "4"].includes(inspect)) compareDispatch(inspect);
 }
 
-try {
+async function start() {
+  const bytes = Uint8Array.from(atob(byId("nightjar-wasm").textContent), letter => letter.charCodeAt(0));
+  planner = await Nightjar.open(bytes, inputs.files);
+  showDay(inputs.request.date);
   install();
-} catch (error) {
+}
+
+start().catch(error => {
   byId("summary").textContent = "This guide could not load its timetable. Open the complete Bracken Bay HTML file.";
   throw error;
-}
+});

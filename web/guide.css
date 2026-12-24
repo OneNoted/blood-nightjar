@@ -58,7 +58,9 @@ header :focus-visible { outline-color: #bdefff }
 h1 { font-size: 1.58rem; letter-spacing: -.035em; font-weight: 780; white-space: nowrap }
 .calendar { gap: 10px; padding-left: 26px; border-left: 1px solid #547085; font-size: .96rem }
 .calendar .icon, #hours { color: #bce7ef }
-#date { font-weight: 630 }
+#date { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 630; cursor: pointer }
+#date:hover { text-decoration: underline; text-underline-offset: 3px }
+#day { width: 0; height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none }
 #hours { margin-left: 6px }
 .actions { margin-left: auto; gap: 14px }
 .actions button { font-size: .92rem; padding: 8px; border-radius: 6px }

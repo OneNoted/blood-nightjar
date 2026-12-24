@@ -1,0 +1,44 @@
+namespace nightjar.wasm
+
+@derive(std.Json)
+@std.Json(tag: "about", rename_all: "snake_case")
+pub enum Subject {
+    Trip { from: str, to: str }
+    Recovery { from: str, to: str, late: Option<u64> }
+    Board { stop: str, limit: u64 = 10, calls: bool = false }
+    Reach { stop: str }
+}
+
+@derive(std.Json)
+pub struct Question {
+    pub feed: str
+    pub ask: Subject
+    pub date: clock.Day
+    pub time: clock.Time
+    pub arrive_by: bool = false
+    pub minutes: u64 = 1440
+    pub alternatives: u64 = 1
+    pub prefer: plan.Preference = .Time
+    pub step_free: bool = false
+    pub bike: bool = false
+    pub scheduled_only: bool = false
+    pub max_rides: u64 = 100
+    pub max_walk: u64 = 604_800
+    pub min_change: u64 = 0
+    pub buffer: u64 = 0
+    pub updates: Option<str>
+    pub scenario: Option<str>
+    pub dispatch: Option<str>
+}
+
+pub fn Question.query(question: Question) -> plan.Query {
+    let at = question.date.at(question.time)
+    let seconds = std.num.min(question.minutes, 10_080) * clock.MINUTE
+    plan.Query {
+        window: if question.arrive_by { clock.Window.before(at, seconds) } else { clock.Window.after(at, seconds) },
+        direction: if question.arrive_by { .Backward } else { .Forward }, prefer: question.prefer,
+        alternatives: std.num.clamp(question.alternatives, 1, 200),
+        rider: plan.Rider { step_free: question.step_free, bike: question.bike, scheduled_only: question.scheduled_only },
+        limits: plan.Limits { rides: question.max_rides, walk: question.max_walk, change: question.min_change, buffer: question.buffer },
+    }
+}

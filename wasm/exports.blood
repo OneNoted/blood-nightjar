@@ -1,0 +1,37 @@
+namespace nightjar.wasm
+
+@export("nightjar_open")
+pub fn open(files: [u8]) -> u64 {
+    let session = Session.open(files) ?? return 0
+    std.hot.box_new(session)
+}
+
+@export("nightjar_ask")
+pub fn ask(handle: u64, question: [u8]) -> u32 {
+    let session = std.hot.try_box_take<Session>(handle) ?? return 0
+    session.reply = std.bytes.of_str(session.ask(question))
+    keep(handle, session)
+}
+
+@export("nightjar_atlas")
+pub fn atlas(handle: u64, request: [u8]) -> u32 {
+    let session = std.hot.try_box_take<Session>(handle) ?? return 0
+    session.reply = std.bytes.of_str(session.atlas(request))
+    keep(handle, session)
+}
+
+priv fn keep(handle: u64, move session: Session) -> u32 {
+    let size = session.reply.len().to_u32()
+    std.hot.box_put(handle, session)
+    size
+}
+
+@export("nightjar_reply")
+pub fn reply(handle: u64, mut out: [u8]) -> u32 {
+    let session = std.hot.try_box_take<Session>(handle) ?? return 0
+    if out.len() >= session.reply.len() { let _ = out.copy_bytes(session.reply) }
+    keep(handle, session)
+}
+
+@export("nightjar_close")
+pub fn close(handle: u64) -> u32 { if std.hot.try_box_drop<Session>(handle) { 1 } else { 0 } }

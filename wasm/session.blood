@@ -1,0 +1,62 @@
+namespace nightjar.wasm
+
+pub struct Session { priv library: load.Library, priv feeds: Map<str, gtfs.Feed> = Map.new(), pub reply: Vec<u8> = [] }
+
+pub fn Session.open(files: [u8]) -> Session fails { std.json.Bad } {
+    Session { library: load.Library { texts: std.json.decode_bytes(files)? } }
+}
+
+@derive(std.Json)
+struct Refusal { error: str }
+
+priv fn refuse(error: str) -> str { std.json.encode(Refusal { error: error.clone() }) }
+
+pub fn Session.ask(mut session: Session, question: [u8]) -> str {
+    provide { std.sys.Fs.Empty } {
+        try { session.answer(question)? } catch {
+            std.json.Bad { at, expected, .. } => refuse("the question cannot be read at byte $at, expected $expected"),
+            input.Error { file, line, problem } => refuse(input.explain(file, line, problem)),
+            gtfs.Unknown { id, missing } => refuse(gtfs.Unknown { id, missing }.message()),
+            fleet.Error { problem } => refuse(problem.text()),
+            std.sys.IoError { path, .. } => refuse("$path is not among the files"),
+        }
+    }
+}
+
+pub fn Session.atlas(mut session: Session, request: [u8]) -> str {
+    provide { std.sys.Fs.Empty } {
+        try { session.draw(request)? } catch {
+            std.json.Bad { at, expected, .. } => refuse("the request cannot be read at byte $at, expected $expected"),
+            input.Error { file, line, problem } => refuse(input.explain(file, line, problem)),
+            atlas.Error { problem } => refuse(problem.text()),
+            std.sys.IoError { path, .. } => refuse("$path is not among the files"),
+        }
+    }
+}
+
+priv fn Session.feed_at(mut session: Session, folder: str) -> u64 needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    session.feeds.index_of_opt(folder) ?? session.feeds.ensure(folder.clone(), session.library.feed(folder)?)
+}
+
+priv fn Session.answer(mut session: Session, text: [u8]) -> str needs { std.sys.Fs }
+    fails { std.json.Bad, input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError } {
+    let question: Question = std.json.decode_bytes(text)?
+    let slot = session.feed_at(question.feed)?
+    let feed = session.feeds.values_view()[slot]
+    let service = load.Service { updates: question.updates.clone(), scenario: question.scenario.clone(), dispatch: question.dispatch.clone() }
+    let timetable = live.Timetable { feed, changes: session.library.changes(feed, service)? }
+    let query = question.query()
+    match question.ask {
+        .Trip { from, to } => std.json.encode(report.plan_trip(timetable, from, to, query)?),
+        .Recovery { from, to, late } => std.json.encode(report.recover(timetable, from, to, query, late, 0)?),
+        .Board { stop, limit, calls } => std.json.encode(report.board(timetable, stop, query.window, query.rider, std.num.min(limit, 200), calls)?),
+        .Reach { stop } => std.json.encode(report.reach(timetable, stop, query)?),
+    }
+}
+
+priv fn Session.draw(mut session: Session, text: [u8]) -> str needs { std.sys.Fs } fails { std.json.Bad, input.Error, atlas.Error, std.sys.IoError } {
+    let request: load.AtlasRequest = std.json.decode_bytes(text)?
+    let slot = session.feed_at(request.feed)?
+    let feed = session.feeds.values_view()[slot]
+    std.json.encode(session.library.atlas(feed, request)?)
+}

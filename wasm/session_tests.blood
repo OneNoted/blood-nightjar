@@ -1,0 +1,45 @@
+namespace nightjar.wasm
+
+const FEED: str = """
+{
+  "town/stops.txt": "stop_id,stop_name\nA,Hill\nB,Harbour",
+  "town/routes.txt": "route_id,route_type,route_short_name\nR,3,7",
+  "town/trips.txt": "trip_id,route_id,service_id\nT,R,D\nU,R,D",
+  "town/calendar_dates.txt": "service_id,date,exception_type\nD,20261225,1",
+  "town/stop_times.txt": "trip_id,stop_id,stop_sequence,arrival_time,departure_time\nT,A,1,08:00:00,08:00:00\nT,B,2,08:10:00,08:10:00\nU,A,1,09:00:00,09:00:00\nU,B,2,09:10:00,09:10:00",
+  "closed.csv": "kind,id,reason\ntrip,T,Broken down"
+}
+"""
+
+fn question(ask: str, more: str = "") -> str { "{\"feed\":\"town\",\"ask\":$ask,\"date\":\"20261225\",\"time\":\"07:30\"$more}" }
+
+test "a session plans, follows changes and remembers its feed" {
+    let session = Session.open(FEED)?
+    let trip = "{\"about\":\"trip\",\"from\":\"A\",\"to\":\"B\"}"
+    let first = std.json.decode<report.Plan>(session.ask(question(trip)))?
+    let changed = std.json.decode<report.Plan>(session.ask(question(trip, ",\"scenario\":\"closed.csv\"")))?
+    assert first.journeys[0].arrival.time().text() == "08:10:00" && changed.journeys[0].arrival.time().text() == "09:10:00"
+    let back = std.json.decode<report.Plan>(session.ask(question(trip, ",\"time\":\"09:00\",\"arrive_by\":true").replace("\"time\":\"07:30\",", "")))?
+    assert back.journeys[0].departure.time().text() == "08:00:00" && session.feeds.len() == 1
+    let board = std.json.decode<report.Board>(session.ask(question("{\"about\":\"board\",\"stop\":\"A\",\"limit\":1}")))?
+    assert board.departures.len() == 1 && board.departures[0].calls is .None
+}
+
+test "a session draws an atlas of its files" {
+    let session = Session.open(FEED)?
+    let atlas = std.json.decode<atlas.Atlas>(session.atlas("{\"feed\":\"town\",\"date\":\"20261225\",\"time\":\"08:00\",\"minutes\":120}"))?
+    assert atlas.layers.len() == 1 && atlas.layers[0].standard.journeys.len() == 2
+}
+
+test "a session answers mistakes with a reason" {
+    let session = Session.open(FEED)?
+    for (text, reason) in [
+        ("{", "byte 1"), (question("{\"about\":\"dance\"}"), "cannot be read"), (question("{\"about\":\"trip\",\"from\":\"A\",\"to\":\"Z\"}"), "unknown stop_id 'Z'"),
+        (question("{\"about\":\"reach\",\"stop\":\"A\"}", ",\"updates\":\"live.json\""), "live.json is not among the files"),
+        (question("{\"about\":\"reach\",\"stop\":\"A\"}").replace("town", "city"), "city: no GTFS tables here"),
+    ] {
+        let answer = std.json.decode<Refusal>(session.ask(text))?
+        assert answer.error.contains(reason)
+    }
+    assert (try Session.open("[]")) is .Err(_)
+}

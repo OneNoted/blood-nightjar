@@ -14,16 +14,20 @@ run = "blood test"
 description = "Build the program into build/nightjar"
 run = ["mkdir -p build", "blood build -o build/nightjar"]
 
+[tasks.wasm]
+description = "Build the library for browsers into build/nightjar.wasm"
+run = ["mkdir -p build", "blood build nightjar.wasm --target wasm32-unknown-unknown --emit cdylib --opt z -o build/nightjar.wasm"]
+
 [tasks.demo]
 description = "Write the passenger guide of Bracken Bay to build/bracken.html"
-depends = ["build"]
+depends = ["build", "wasm"]
 run = """
-build/nightjar atlas examples/bracken 20261221 07:00 300 build/bracken.html --replace --guide web --variants examples/guide.csv \
-  --include-step-free --with-recovery --demand examples/operations/demand.csv --capacity examples/operations/capacity.csv \
-  --delays examples/operations/delays.csv
+build/nightjar atlas examples/bracken 20261221 07:00 300 build/bracken.html --replace --guide web --engine build/nightjar.wasm \
+  --variants examples/guide.csv --include-step-free --with-recovery --demand examples/operations/demand.csv \
+  --capacity examples/operations/capacity.csv --delays examples/operations/delays.csv
 """
 
 [tasks.test-demo]
-description = "Use the guide in a headless Chromium"
+description = "Use the guide in a headless Chromium as a passenger would"
 depends = ["demo"]
-run = "python3 tests/guide.py build/bracken.html"
+run = "node tests/page.mjs build/bracken.html"

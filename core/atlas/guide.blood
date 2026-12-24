@@ -42,7 +42,7 @@ pub fn fill_page(page: str, parts: Map<str, str>) -> str fails { PageError } {
 }
 
 priv fn element(name: str, content: str) -> str fails { PageError } {
-    let id = name.replace(".json", "").replace(".wasm", "")
+    let id = name.replace(".json", "-data").replace(".", "-")
     if name.ends_with(".json") { return "<script type=\"application/json\" id=\"$id\">${content.replace("<", "\\u003c")}</script>" }
     if name.ends_with(".wasm") { return "<script type=\"application/octet-stream\" id=\"$id\">$content</script>" }
     let tag = if name.ends_with(".css") { "style" } else { "script" }
