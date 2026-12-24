@@ -107,7 +107,8 @@ journey and `--buffer` for extra time at each change.
 `validate` and `plan --geojson` read shapes.txt and verify every
 nonempty trip `shape_id`. Other commands skip this potentially large
 table. A line must have at least two points with unique nonnegative
-sequence numbers. Known distances must increase in sequence order.
+sequence numbers. Known distances must increase in sequence order,
+except where a point is repeated.
 A fully measured line must cover all known distances of its calls.
 Use the same units for both tables.
 

@@ -38,17 +38,17 @@ priv fn arrange(id: str, mut vertices: Vec<Vertex>) fails { input.Error } {
     let file = Table.Shapes.file()
     if vertices.len() < 2 { fail input.Error { file, problem: .Broken("shape $id needs two or more points") } }
     vertices.sort_by_key { vertex => vertex.sequence }
-    let last: Option<f64> = .None
+    let last: Option<(f64, Point)> = .None
     for i in 0..vertices.len() {
         let vertex = vertices[i]
         if i > 0 && vertex.sequence == vertices[i - 1].sequence {
             fail input.Error.broken(file, vertex.line, "duplicate sequence ${vertex.sequence} in shape $id")
         }
         let .Some(distance) = vertex.distance else { continue }
-        if last is .Some(previous) && distance <= previous {
+        if last is .Some((previous, point)) && (distance < previous || (distance == previous && vertex.point != point)) {
             fail input.Error.broken(file, vertex.line, "distance must increase along shape $id")
         }
-        last = .Some(distance)
+        last = .Some((distance, vertex.point))
     }
 }
 

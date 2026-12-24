@@ -6,10 +6,17 @@ struct FeedArguments {
     feed: str
 }
 
-fn FeedArguments.validate(args: FeedArguments) -> str needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+fn FeedArguments.validate(args: FeedArguments) -> str needs { std.sys.Fs } fails { input.Error, std.sys.IoError, Misuse } {
     let library = load.Library.new()
     let feed = library.feed(args.feed)?
-    summary_text(feed, library.shapes(args.feed, feed.lines)?)
+    let shapes = try { library.shapes(args.feed, feed.lines)? } catch {
+        input.Error { file, line, problem } => {
+            let fault = input.Error { file, line, problem }.message()
+            fail Misuse { why: "$fault\nOnly plan --geojson reads the shapes. All other commands work with this feed." }
+        }
+        _ => ?
+    }
+    summary_text(feed, shapes)
 }
 
 @derive(cli.Command)
