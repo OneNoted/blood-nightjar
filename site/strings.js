@@ -99,6 +99,7 @@ export class Strings {
     const { left, right, top, bottom } = this.#frame;
     this.#x = time => left + (time - this.#from) / (this.#to - this.#from) * (right - left);
     this.#range.value = at;
+    this.#range.setAttribute("aria-valuetext", clock(at));
     this.#root.style.setProperty("--left", left + "px");
     this.#root.style.setProperty("--right", width - right + "px");
     this.#root.style.setProperty("--at", this.#x(at) + "px");
