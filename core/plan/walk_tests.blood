@@ -23,6 +23,11 @@ test "a walk found backwards lists its paths forwards, also when they take no ti
     assert walk(feed, "C", "A", false, .Backward)? == .Some((60, "gate pier")) && walk(feed, "C", "A")? is .None
 }
 
+test "of equally long walks the one with the fewest pathways wins" {
+    let feed = kit.choosy("a,B,G,1,1,0\nb,G,C,1,1,60\nc,B,C,1,1,60", "")?
+    assert walk(feed, "B", "C")? == .Some((60, "c")) && walk(feed, "C", "B", false, .Backward)? == .Some((60, "c"))
+}
+
 fn changes(feed: gtfs.Feed, stop: str, step_free: bool = false) -> Vec<(str, u64, Option<u64>, bool)> fails { gtfs.Unknown } {
     [(feed.stop(way.stop).id.clone(), way.walk, way.change, way.transfer_only)
         for way in crossings(live.Timetable.of(feed), kit.stop(feed, stop)?, .Forward, step_free)]

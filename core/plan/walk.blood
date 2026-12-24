@@ -1,7 +1,7 @@
 namespace plan
 
 @derive(Copy, Eq, Ord)
-pub struct Step { pub seconds: u64, pub stop: gtfs.StopId, pub via: Option<gtfs.PathId> = .None }
+pub struct Step { pub seconds: u64, pub links: u32, pub stop: gtfs.StopId, pub via: Option<gtfs.PathId> = .None }
 
 pub struct Walks {
     priv direction: Direction
@@ -13,7 +13,7 @@ pub fn Walks.from(places: gtfs.Places, closures: live.Closures, starts: Vec<gtfs
     let walks = Walks { direction }
     let open: std.BinaryHeap<std.Reverse<Step>> = std.BinaryHeap.new()
     for stop in starts {
-        if walkable(places, closures, stop, step_free) { open.push(std.Reverse { value: Step { seconds: 0, stop } }) }
+        if walkable(places, closures, stop, step_free) { open.push(std.Reverse { value: Step { seconds: 0, links: 0, stop } }) }
     }
     while open.pop() is .Some(nearest) {
         let step = nearest.value
@@ -27,7 +27,7 @@ pub fn Walks.from(places: gtfs.Places, closures: live.Closures, starts: Vec<gtfs
             let next = match direction { .Forward => path.to, .Backward => path.from }
             if walks.reaches(next) || closures.paths.contains(path.id) || (step_free && !path.mode.is_step_free()) { continue }
             if !walkable(places, closures, next, step_free) { continue }
-            open.push(std.Reverse { value: Step { seconds: step.seconds + path.seconds, stop: next, via: .Some(id) } })
+            open.push(std.Reverse { value: Step { seconds: step.seconds + path.seconds, links: step.links + 1, stop: next, via: .Some(id) } })
         }
     }
     walks

@@ -2,12 +2,12 @@ namespace nightjar.wasm
 
 const FEED: str = """
 {
-  "town/stops.txt": "stop_id,stop_name\nA,Hill\nB,Harbour",
-  "town/routes.txt": "route_id,route_type,route_short_name\nR,3,7",
-  "town/trips.txt": "trip_id,route_id,service_id\nT,R,D\nU,R,D",
-  "town/calendar_dates.txt": "service_id,date,exception_type\nD,20261225,1",
-  "town/stop_times.txt": "trip_id,stop_id,stop_sequence,arrival_time,departure_time\nT,A,1,08:00:00,08:00:00\nT,B,2,08:10:00,08:10:00\nU,A,1,09:00:00,09:00:00\nU,B,2,09:10:00,09:10:00",
-  "closed.csv": "kind,id,reason\ntrip,T,Broken down"
+  "town/stops.txt": "stop_id,stop_name\\nA,Hill\\nB,Harbour",
+  "town/routes.txt": "route_id,route_type,route_short_name\\nR,3,7",
+  "town/trips.txt": "trip_id,route_id,service_id\\nT,R,D\\nU,R,D",
+  "town/calendar_dates.txt": "service_id,date,exception_type\\nD,20261225,1",
+  "town/stop_times.txt": "trip_id,stop_id,stop_sequence,arrival_time,departure_time\\nT,A,1,08:00:00,08:00:00\\nT,B,2,08:10:00,08:10:00\\nU,A,1,09:00:00,09:00:00\\nU,B,2,09:10:00,09:10:00",
+  "closed.csv": "kind,id,reason\\ntrip,T,Broken down"
 }
 """
 
