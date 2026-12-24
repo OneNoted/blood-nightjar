@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightjar: GTFS trip planner that runs in your browser</title>
+<meta name="description" content="Pick two stops and see the trip on a map and in a timetable diagram. Open the GTFS file of a real city and plan there. Nothing is uploaded.">
+<link rel="canonical" href="https://onenoted.github.io/blood-nightjar/">
+<meta name="theme-color" content="#102f4c">
+<meta name="color-scheme" content="light">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Nightjar">
+<meta property="og:title" content="Nightjar: GTFS trip planner that runs in your browser">
+<meta property="og:description" content="Pick two stops and see the trip on a map and in a timetable diagram. Open the GTFS file of a real city and plan there. Nothing is uploaded.">
+<meta property="og:url" content="https://onenoted.github.io/blood-nightjar/">
+<meta property="og:image" content="https://onenoted.github.io/blood-nightjar/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A town map with a trip by train, ferry and bus, and below it the same trip in a diagram of the timetable">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touch.png">
+<link rel="preload" href="sofia.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="page.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "Nightjar",
+      "url": "https://onenoted.github.io/blood-nightjar/",
+      "description": "Plans public transport trips from GTFS timetables, in a web page or on the command line, with delays, closures and missed connections.",
+      "applicationCategory": "TravelApplication",
+      "operatingSystem": "Any browser with WebAssembly, Linux, macOS",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "Nightjar",
+      "codeRepository": "https://github.com/OneNoted/blood-nightjar",
+      "programmingLanguage": "Blood"
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#more">Skip the planner</a>
+<header class="bar">
+  <a class="brand" href="./"><img src="mark.svg" alt="" width="30" height="30">Nightjar</a>
+  <nav aria-label="Pages">
+    <a href="open/">Open a timetable</a>
+    <a href="guide/">Town guide</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/OneNoted/blood-nightjar">Source</a>
+  </nav>
+</header>
+<main>
+<section class="planner" aria-label="Trip planner for Bracken Bay">
+  <div class="side">
+    <h1>Plan a trip by train, ferry and bus</h1>
+    <p class="lead">Bracken Bay is made up, but its timetable is not simple. Pick two stops, move the time, or <a href="open/">open the timetable of a real city</a>.</p>
+    <div class="ends">
+      <label><b class="a">A</b><span>From</span>
+        <select id="from">
+{{stops RID}}
+        </select>
+      </label>
+      <label><b class="b">B</b><span>To</span>
+        <select id="to">
+{{stops PARK}}
+        </select>
+      </label>
+      <button id="swap" type="button" aria-label="Swap the two stops"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 19V5m-4 4 4-4 4 4m4-4v14m4-4-4 4-4-4"/></svg></button>
+    </div>
+    <div class="wishes">
+      <label class="check"><input type="checkbox" id="access">Without steps</label>
+      <button id="again" type="button" hidden>Start over</button>
+    </div>
+    <div id="headline" aria-live="polite"></div>
+    <ol id="trip" class="trip"></ol>
+    <noscript>
+      <p class="facts">The planner needs JavaScript. This is one trip as the command line shows it.</p>
+      <pre tabindex="0">{{plan}}</pre>
+    </noscript>
+  </div>
+  <div class="views">
+    <div class="town">
+{{map}}
+      <div class="corner"><p id="clock" aria-hidden="true">07:56</p><p class="hint">Click a stop to go there. Drag A to start somewhere else.</p></div>
+      <button id="ride" class="along" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8Z"/></svg><span>Ride along</span></button>
+    </div>
+    <div id="strings" class="strings">
+      <svg aria-hidden="true"></svg>
+      <label class="leave"><span>Leave at</span><input type="range" min="25200" max="39600" step="60" value="28560" aria-describedby="note"></label>
+      <output aria-hidden="true">07:56</output>
+    </div>
+    <p id="note" class="note" aria-live="polite">Every line is one train, bus or ferry: it moves right with the time and down along your way. Your trip is the thick one.</p>
+    <div id="cases" class="cases" role="group" aria-label="What happens today, and when you arrive"></div>
+  </div>
+</section>
+<div id="more" class="more">
+<section>
+  <h2>Open the timetable of a real city</h2>
+  <div>
+    <a href="open/" class="picture"><img src="subway.webp" width="1400" height="925" alt="The New York City subway drawn from its timetable, stops colored by travel time from Wakefield, with a trip to Coney Island" loading="lazy"></a>
+    <p>Transport companies publish their timetables as a ZIP file in a format called GTFS. <a href="open/">Open one in Nightjar</a> and you get a map of the lines, the time it takes to every stop, and trips between any two of them. The file is read in the page and stays on your computer.</p>
+    <p>The picture is the New York City subway: 20,310 trips that stop 562,943 times. Its file opens in about a second, and a trip across it then takes a few tenths of one. The timetable of Prague and its surroundings, with 94,014 trips, takes five seconds.</p>
+  </div>
+</section>
+<section>
+  <h2>Should the ferry wait for a late train?</h2>
+  <div>
+    <p>With the signal fault the 08:00 train reaches the docks three minutes late. If the ferry waits, 20 of its passengers catch it. The 48 people already at the pier pay for that with two and a half minutes, and for six of them, on their way to a school pickup, that is too late.</p>
+    <div class="scroll">
+    <table class="groups">
+      <caption>156 made-up passengers, from <code>nightjar study</code></caption>
+      <thead><tr><th scope="col">Group</th><th scope="col">People</th><th scope="col">Ferry leaves</th><th scope="col">Ferry waits</th><th scope="col">Difference</th></tr></thead>
+{{groups}}
+    </table>
+    </div>
+    <p>Nightjar holds the vehicles you name for as long as you allow, carries the delay on to their next runs, and sends every group on its way again. <a href="https://github.com/OneNoted/blood-nightjar/blob/main/docs/dispatch.md">Holding connections</a> explains the rules.</p>
+  </div>
+</section>
+<section>
+  <h2>Other questions a timetable can answer</h2>
+  <div class="scroll">
+    <table class="asked">
+      <thead><tr><th scope="col">Question</th><th scope="col">Command</th><th scope="col">Bracken Bay, Monday morning</th></tr></thead>
+      <tbody>
+        <tr><td>When should I leave?</td><td><code>profile</code></td><td>08:00, 08:14 or 09:00. Nothing else between seven and eleven is worth it.</td></tr>
+        <tr><td>What if I miss the ferry?</td><td><code>recover</code></td><td>Lose 61 seconds on the way to the pier and you arrive 28 minutes later.</td></tr>
+        <tr><td>How far do I get in 35 minutes?</td><td><code>reach</code></td><td>From Ridge Gardens to six places, the last of them Dock Street.</td></tr>
+        <tr><td>Whom does a storm cut off?</td><td><code>coverage</code></td><td>Old Steps, Glass Island and Lantern Park. The other nine stops keep their times.</td></tr>
+        <tr><td>Where is the longest gap?</td><td><code>headways</code></td><td>62 minutes at Pier 3, once the 09:00 ferry is cancelled.</td></tr>
+        <tr><td>How many vehicles does the day need?</td><td><code>fleet</code></td><td>Four buses, two trains and two ferries for 46 runs.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+<section>
+  <h2>A town guide in one file</h2>
+  <div>
+    <a href="guide/" class="picture"><img src="guide.webp" width="1400" height="871" alt="The Bracken Bay guide: a trip from Ridge Gardens to Lantern Park beside the town map, with arrival times for five service conditions" loading="lazy"></a>
+    <p><code>nightjar atlas</code> packs a timetable, the planner and a page into one HTML file. <a href="guide/">Open the guide to Bracken Bay</a>, or <a href="guide/index.html" download="bracken-bay.html">save it</a> ({{weight}} MB) and open it without a connection. It has departure boards, every day of 2026 and 2027, and the study of the waiting ferry with a slider for the delay.</p>
+    <p>Its map is drawn by hand for this town. For yours you write the page, and Nightjar fills in the data.</p>
+  </div>
+</section>
+<section id="install">
+  <h2>On the command line</h2>
+  <div>
+    <p>Take the program for Linux or macOS from the <a href="https://github.com/OneNoted/blood-nightjar/releases/latest">latest release</a>, or build it with <a href="https://blood-lang.org">Blood</a>:</p>
+    <pre tabindex="0">curl -fsSL https://blood-lang.org/install.sh | sh
+git clone https://github.com/OneNoted/blood-nightjar
+cd blood-nightjar
+blood pkg update
+mkdir -p build
+blood build -o build/nightjar</pre>
+    <p>Then ask for a trip in the example, or in a folder with the unpacked files of your own feed:</p>
+    <pre tabindex="0">{{session}}</pre>
+    <p>Every command has <code>--help</code>, most have <code>--json</code>, and <code>plan</code> and <code>reach</code> write GeoJSON for a map.</p>
+  </div>
+</section>
+<section>
+  <h2>How it works</h2>
+  <div>
+    <p>Nightjar searches in rounds, one ride per round, as the RAPTOR algorithm does. Each round takes the vehicles that leave from the stops reached so far and keeps, for every stop, the arrivals that no other one beats in time, rides and walking together. The same search runs backwards when you want to arrive by a certain time. Nothing is computed in advance, so a delay or a closed stop is simply another timetable.</p>
+    <p>The planner is a package of its own written in <a href="https://blood-lang.org">Blood</a>. In Blood a function that touches files, the clock or the network has to say so, and none in this package does. That is why the same code runs in the terminal and, as {{size}} KB of WebAssembly, in this page. Its tests compare it with an exhaustive search on 800 random small towns.</p>
+  </div>
+</section>
+<section>
+  <h2>What it does not do</h2>
+  <div>
+    <ul>
+      <li>It doesn’t know streets. It walks only where the timetable has a path or a transfer between two stops.</li>
+      <li>There are no fares, no bookings and no time zones, and one feed at a time.</li>
+      <li>It doesn’t fetch live data. Delays come from a file, in the JSON form of GTFS Realtime.</li>
+      <li>Some feeds are refused: station paths need a walking time, and runs may last until 47:59 after midnight at most.</li>
+      <li>Blood is pre-alpha, and so is this.</li>
+    </ul>
+  </div>
+</section>
+</div>
+</main>
+<footer>
+  <p>More programs in Blood for the same kind of file: <a href="https://onenoted.github.io/blood-quarry/">Quarry</a> runs SQL on CSV tables, and the tables in a GTFS file are CSV. <a href="https://onenoted.github.io/blood-folio/">Folio</a> opens them as a spreadsheet. <a href="https://onenoted.github.io/blood-cartograph/">Cartograph</a> is a game about a mail boat that has to catch the tide.</p>
+  <p><a href="https://github.com/OneNoted/blood-nightjar">Source on GitHub</a> <a href="https://github.com/OneNoted/blood-nightjar/tree/main/docs">Guides</a> <a href="https://github.com/OneNoted/blood-transfusions-boogaloo">All 24 projects</a></p>
+</footer>
+</body>
+</html>

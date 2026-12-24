@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTFS viewer: open a feed and plan trips in the browser</title>
+<meta name="description" content="Open a GTFS ZIP file and see its lines on a map, travel times to every stop and trips between any two stops. The file never leaves your computer.">
+<link rel="canonical" href="https://onenoted.github.io/blood-nightjar/open/">
+<meta name="theme-color" content="#102f4c">
+<meta name="color-scheme" content="light">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Nightjar">
+<meta property="og:title" content="GTFS viewer: open a feed and plan trips in the browser">
+<meta property="og:description" content="Open a GTFS ZIP file and see its lines on a map, travel times to every stop and trips between any two stops. The file never leaves your computer.">
+<meta property="og:url" content="https://onenoted.github.io/blood-nightjar/open/">
+<meta property="og:image" content="https://onenoted.github.io/blood-nightjar/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A town map with a trip by train, ferry and bus, and below it the same trip in a diagram of the timetable">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../touch.png">
+<link rel="preload" href="../sofia.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<script type="module" src="open.js"></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Nightjar GTFS viewer", "url": "https://onenoted.github.io/blood-nightjar/open/", "description": "Opens GTFS timetable files in the browser, draws the network and plans trips.", "applicationCategory": "TravelApplication", "operatingSystem": "Any browser with WebAssembly", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+</head>
+<body>
+<a class="skip" href="#more">Skip the planner</a>
+<header class="bar">
+  <a class="brand" href="../"><img src="../mark.svg" alt="" width="30" height="30">Nightjar</a>
+  <nav aria-label="Pages">
+    <a href="./" aria-current="page">Open a timetable</a>
+    <a href="../guide/">Town guide</a>
+    <a href="../#install">Install</a>
+    <a href="https://github.com/OneNoted/blood-nightjar">Source</a>
+  </nav>
+</header>
+<main>
+<section class="planner" aria-label="Trip planner for the open timetable">
+  <div class="side">
+    <h1>Open a GTFS timetable</h1>
+    <p class="lead">Choose the ZIP file a transport company publishes, or drop it on this page. It is read here and sent nowhere.</p>
+    <div class="file">
+      <label class="choose"><input type="file" id="files" multiple accept=".zip,.txt,application/zip">Choose a file</label>
+      <p id="about" aria-live="polite">Showing the made-up town of Bracken Bay.</p>
+    </div>
+    <div class="ends">
+      <label><b class="a">A</b><span>From</span><input id="from" list="from-names" autocomplete="off" spellcheck="false"></label>
+      <label><b class="b">B</b><span>To</span><input id="to" list="to-names" autocomplete="off" spellcheck="false"></label>
+      <button id="swap" type="button" aria-label="Swap the two stops"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 19V5m-4 4 4-4 4 4m4-4v14m4-4-4 4-4-4"/></svg></button>
+      <datalist id="from-names"></datalist>
+      <datalist id="to-names"></datalist>
+    </div>
+    <div class="when">
+      <label><span>Day</span><input type="date" id="day" required></label>
+      <label><span>Leave at</span><input type="time" id="time" step="60" required></label>
+    </div>
+    <div id="headline" aria-live="polite"></div>
+    <ol id="trip" class="trip"></ol>
+    <noscript><p class="facts">Opening a file here needs JavaScript. The command line reads the same files: <code>nightjar validate FOLDER</code>.</p></noscript>
+  </div>
+  <div class="views">
+    <div class="town plain">
+      <canvas id="chart" role="img" aria-label="Map of the lines, stops colored by travel time from the start"></canvas>
+      <div class="zoom"><button id="closer" type="button" aria-label="Zoom in">+</button><button id="wider" type="button" aria-label="Zoom out">&minus;</button><button id="whole" type="button">All</button></div>
+      <p id="legend" class="legend"></p>
+      <p id="busy" class="busy" role="status" hidden></p>
+    </div>
+    <div id="strings" class="strings">
+      <svg aria-hidden="true"></svg>
+      <label class="leave"><span>Leave at</span><input type="range" step="60" aria-describedby="note"></label>
+      <output aria-hidden="true"></output>
+    </div>
+    <p id="note" class="note">Click a stop on the map to go there. Below it, every thin line is a vehicle on your way: right with the time, down along the stops. Drag the marker to leave later.</p>
+  </div>
+</section>
+<div id="more" class="more">
+<section>
+  <h2>Where to find a timetable file</h2>
+  <div>
+    <p>Most public transport companies offer their timetable as a GTFS feed, a ZIP file with tables such as <code>stops.txt</code> and <code>stop_times.txt</code>. Look for “open data” or “developers” on the company’s site, or search the <a href="https://mobilitydatabase.org/">Mobility Database</a>, which lists feeds from all over the world.</p>
+  </div>
+</section>
+<section>
+  <h2>Feeds that were tried</h2>
+  <div>
+    <p>These were opened on this page in December 2026. The time covers unpacking, checking, drawing and the first trip, on one fast computer.</p>
+    <div class="scroll">
+    <table class="tried">
+      <thead><tr><th scope="col">Feed</th><th scope="col">Trips</th><th scope="col">Stop times</th><th scope="col">Opened in</th></tr></thead>
+      <tbody>
+        <tr><td>New York City subway</td><td>20,310</td><td>562,943</td><td>0.9 s</td></tr>
+        <tr><td>Prague region, without <code>pathways.txt</code></td><td>94,014</td><td>2,007,433</td><td>4.6 s</td></tr>
+        <tr><td>Portland, TriMet</td><td>64,564</td><td>3,313,326</td><td>5.7 s</td></tr>
+        <tr><td>Adelaide</td><td>45,412</td><td>1,798,100</td><td>3.2 s</td></tr>
+        <tr><td>Auckland</td><td>39,083</td><td>1,198,868</td><td>2.9 s</td></tr>
+        <tr><td>Vilnius</td><td>23,853</td><td>475,605</td><td>0.9 s</td></tr>
+        <tr><td>Tallinn</td><td>20,101</td><td>486,670</td><td>0.8 s</td></tr>
+        <tr><td>Washington State Ferries</td><td>28,295</td><td>56,590</td><td>0.2 s</td></tr>
+        <tr><td>Lisbon Metro</td><td>5,106</td><td>70,324</td><td>0.2 s</td></tr>
+        <tr><td>San Francisco Bay Area, BART</td><td>2,689</td><td>37,825</td><td>0.1 s</td></tr>
+        <tr><td>Budapest</td><td></td><td>6,447,493</td><td>Too big for the page</td></tr>
+        <tr><td>Boston, MBTA</td><td></td><td>3,278,268</td><td>Refused, a trip has only one stop</td></tr>
+        <tr><td>Amtrak</td><td></td><td>30,762</td><td>Refused, trains run past 48:00</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</section>
+<section>
+  <h2>When a file is refused</h2>
+  <div>
+    <p>Nightjar checks every row it uses and names the file and line of the first mistake. If the trouble is in <code>pathways.txt</code>, <code>transfers.txt</code> or <code>frequencies.txt</code>, you can leave that table out and open the rest. A page has room for about 400 MB of tables. For more, and for delays and closures, there is the <a href="../#install">command line</a>.</p>
+    <p>A trip changes vehicles only at the same stop, or where the feed has a transfer or a path between two stops. Where a company leaves those out, some changes that work on the street are missing here.</p>
+  </div>
+</section>
+</div>
+</main>
+<footer>
+  <p><a href="../">Nightjar</a> is a trip planner written in Blood. <a href="https://onenoted.github.io/blood-quarry/">Quarry</a> runs SQL on the tables of the same ZIP file, and <a href="https://onenoted.github.io/blood-folio/">Folio</a> opens them as a spreadsheet.</p>
+  <p><a href="https://github.com/OneNoted/blood-nightjar">Source on GitHub</a> <a href="https://github.com/OneNoted/blood-nightjar/blob/main/docs/feeds.md">What it reads from a feed</a></p>
+</footer>
+</body>
+</html>
