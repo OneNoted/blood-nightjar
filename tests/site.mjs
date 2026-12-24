@@ -108,6 +108,11 @@ try {
     await says("#headline", "No way there");
     await press("#again");
     await says("#headline", "08:00 to 08:58");
+    await press("#swap");
+    await says("#headline", "Nothing leaves from Lantern Park");
+    await press("#headline button");
+    await says("#headline", "08:10 to 09:02");
+    await press("#again");
     await press(".margin button");
     await says("#strings .other .arrival", "09:26");
     await set("to", "HOS");
@@ -122,6 +127,7 @@ try {
     for (const [name, content, place, text] of [
       ["bay.zip", zip("examples/bracken", (table, rows) => table === "routes.txt" ? rows.replace(",4\n", ",1000\n") : rows), "#about", "bay.zip: 26 trips on 5 routes"],
       ["steps.zip", zip("examples/bracken", (table, rows) => table === "pathways.txt" ? rows.replace(",120\n", ",\n") : rows), "#about button", "Open it without pathways.txt"],
+      ["<img src=file onerror=stop()>.zip", zip("examples/bracken", (table, rows) => rows.replaceAll("Ridge Gardens", "<img src=stop onerror=stop()>").replaceAll("Dock Rail", "<img src=trip onerror=stop()>")), "#trip", "<img src=stop onerror=stop()>"],
       ["notes.zip", Buffer.from("not a timetable"), "#about", "notes.zip is not a ZIP file"],
     ]) {
       writeFileSync(join(folder, name), content);

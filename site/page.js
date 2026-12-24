@@ -61,7 +61,7 @@ function render() {
   byId("access").checked = state.access;
   byId("again").hidden = Object.keys(first).every(key => state[key] === first[key]);
   if (!journey) {
-    byId("headline").replaceChildren(element("p", { class: "times" }, element("strong", { text: "No way there" })), element("p", { class: "facts", text: whyNot(usual) }));
+    byId("headline").replaceChildren(element("p", { class: "times" }, element("strong", { text: "No way there" })), element("p", { class: "facts" }, ...whyNot(usual)));
     byId("trip").replaceChildren();
   } else {
     byId("headline").replaceChildren(...headline(journey, DAY));
@@ -81,9 +81,19 @@ function render() {
 }
 
 function whyNot(usual) {
-  if (![...runs.values()].some(run => run.calls.slice(0, -1).some(call => call.id === state.from))) return "Nothing leaves from " + nameOf(state.from) + " in this timetable. Pick another start.";
-  if (usual) return "Not within 24 hours. As planned you would arrive at " + clock(seconds(usual.arrival, DAY)) + ".";
-  return "Not within 24 hours" + (state.access ? " without steps" : "") + ".";
+  if (usual) return ["Not within 24 hours. As planned you would arrive at " + clock(seconds(usual.arrival, DAY)) + "."];
+  if (leavesFrom(state.from)) return ["Not within 24 hours" + (state.access ? " without steps" : "") + "."];
+  const reason = "Nothing leaves from " + nameOf(state.from) + " in this timetable. ";
+  const start = startBefore(state.from);
+  return start ? [reason, element("button", { type: "button", class: "offer", text: "Start at " + nameOf(start), onclick: () => goTo(start, "from") })] : [reason + "Pick another start."];
+}
+
+const leavesFrom = stop => [...runs.values()].some(run => run.calls.slice(0, -1).some(call => call.id === stop));
+
+function startBefore(stop) {
+  const way = ask({ about: "trip", from: state.to, to: stop }).journeys[0];
+  const last = way?.legs.findLast(leg => leg.run)?.from.stop_id;
+  return last !== state.to && ask({ about: "trip", from: last ?? stop, to: state.to }).journeys.length ? last : undefined;
 }
 
 const nameOf = id => stations.get(id).name;

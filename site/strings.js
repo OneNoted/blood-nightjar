@@ -121,7 +121,7 @@ export class Strings {
       if (index) y += least + spread * rung.after / total;
       this.#y.set(rung.place, y);
       this.#svg.append(draw("line", { x1: left, x2: right, y1: y, y2: y, class: rung.main ? "rung main" : "rung" }));
-      if ((tight && !rung.main) || (y - labelled < 11 && index)) continue;
+      if (((tight || !wide) && !rung.main) || (y - labelled < 11 && index)) continue;
       labelled = y;
       const name = rung.name.length > 23 && wide ? rung.name.slice(0, 22).trimEnd() + "…" : rung.name;
       names.append(draw("text", wide ? { x: left - 12, y: y + 4.5, class: rung.main ? "name main" : "name", "text-anchor": "end" }
@@ -135,10 +135,11 @@ export class Strings {
       line.append(draw("title", {}, clock(run.calls[0].depart) + " " + run.label + " to " + run.toward));
       strings.append(line);
     }
-    this.#svg.append(strings, names);
+    this.#svg.append(strings);
     this.#svg.append(draw("line", { x1: this.#x(at), x2: this.#x(at), y1: top - 8, y2: bottom + 6, class: "cursor" }));
     if (journey) this.#trip(journey, runs, at, day, "trip");
     if (other) this.#trip(other.journey, runs, other.at, day, "other");
+    this.#svg.append(names);
     this.#sweep = draw("line", { y1: top, y2: bottom + 6, class: "sweep", visibility: "hidden" });
     this.#svg.append(this.#sweep);
   }
