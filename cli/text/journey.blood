@@ -1,0 +1,126 @@
+namespace nightjar
+
+fn news(conditions: live.Conditions) -> str {
+    let text = ""
+    if conditions.snapshot_timestamp is .Some(second) {
+        text.push("With updates from ${clock.Instant.from_unix(second).iso()}Z\n")
+    }
+    if conditions.dispatch is .Some(projection) {
+        text.push("With ${count(projection.shifted_runs, "run")} moved by the dispatch policy for ${long_date(projection.service_date)}\n")
+    }
+    for closure in conditions.closures { text.push("Closed ${closure.kind.name()} ${closure.id}: ${closure.reason}\n") }
+    if text != "" { text.push("\n") }
+    text
+}
+
+fn plan_text(plan: report.Plan) -> str { "${news(plan.conditions)}${journeys_text(plan)}" }
+
+fn journeys_text(plan: report.Plan) -> str {
+    let span = plan.span
+    if plan.journeys.is_empty() {
+        return "No journey from ${plan.from} to ${plan.to} between ${moment(span.earliest)} and ${until(span.earliest, span.latest)}"
+    }
+    std.text.join([journey_text(journey) for journey in plan.journeys], "\n\n")
+}
+
+fn journey_text(journey: report.Journey) -> str {
+    let heading = "${moment(journey.departure)} to ${until(journey.departure, journey.arrival)}  ${lasting(journey.duration_seconds)}"
+    heading.push("  ${count(journey.rides, "ride")}")
+    if journey.walk_seconds > 0 { heading.push("  ${lasting(journey.walk_seconds)} on foot") }
+    if journey.legs.is_empty() { return "$heading\n  already there" }
+    let grid = Grid {}
+    for leg in journey.legs { grid.add(leg_cells(leg)) }
+    "$heading\n${grid.text("  ")}"
+}
+
+priv fn leg_cells(leg: report.Leg) -> Vec<str> {
+    let start = time_of(leg.departure)
+    let end = time_of(leg.arrival)
+    let places = "${leg.from.name} (${leg.from.stop_id}) to ${leg.to.name} (${leg.to.stop_id})"
+    if leg.run is .Some(run) { return [start, end, "${run.mode.name()} ${run.label}", places, ride_note(leg, run)] }
+    let modes = [path.mode.name() for path in leg.pathways]
+    [start, end, leg.kind.name(), places, std.text.join(modes, ", ")]
+}
+
+priv fn ride_note(leg: report.Leg, run: report.Run) -> str {
+    let note = "[${run.trip_id}]"
+    if run.service_date != leg.departure.day() { note.push(" service of ${long_date(run.service_date)}") }
+    if run.estimated { note.push("  estimated") }
+    if leg.connection_before is .Some(change) { note.push("  ${lasting(change.spare_seconds)} to spare") }
+    note.push(update_note(run.update))
+    note
+}
+
+fn update_note(update: Option<live.Prediction>) -> str {
+    let .Some(change) = update else { return "" }
+    let delay = change.arrival_delay_seconds ?? change.departure_delay_seconds
+    let timing = if delay == 0 { "on time" } else { later(delay, "late", "early") }
+    if change.simulated { "  $timing (simulated)" } else { "  $timing (${change.entity_id})" }
+}
+
+fn profile_text(profile: report.Profile) -> str {
+    let plan = profile.plan
+    let span = plan.span
+    let text = "${news(plan.conditions)}${plan.from} to ${plan.to}, ${moment(span.earliest)} to ${until(span.earliest, span.latest)}"
+    if profile.direct_walk_seconds is .Some(seconds) { text.push("\n  on foot at any time in ${lasting(seconds)}") }
+    let grid = Grid {}
+    for journey in plan.journeys {
+        let runs = ["[${run_name(leg)}]" for leg in journey.legs if leg.run is .Some(_)]
+        grid.add([
+            time_of(journey.departure), time_of(journey.arrival), lasting(journey.duration_seconds),
+            if journey.walk_seconds > 0 { "${lasting(journey.walk_seconds)} on foot" } else { "" }, std.text.join(runs, " "),
+        ])
+    }
+    if plan.journeys.is_empty() { text.push("\n  no ride in this window") } else { text.push("\n${grid.text("  ")}") }
+    if profile.next_offset_seconds is .Some(offset) { text.push("\nMore departures with --offset $offset") }
+    text
+}
+
+fn run_name(leg: report.Leg) -> str {
+    let .Some(run) = leg.run else { return "" }
+    if run.estimated { "~${run.trip_id}" } else { run.trip_id.clone() }
+}
+
+fn recovery_text(recovery: report.Recovery) -> str {
+    let plan = recovery.plan
+    let text = plan_text(plan)
+    let .Some(journey) = plan.journeys.get_view(0) else { return text }
+    if recovery.changes.is_empty() { return "$text\n\nNo change of vehicle to miss" }
+    for change in recovery.changes {
+        let onward = journey.legs[change.onward_leg]
+        let title = if change.connection_possible { "you still catch" } else { "you miss" }
+        text.push("\n\nLose ${lasting(change.extra_seconds)} at ${onward_place(journey, change)} and $title the ${time_of(onward.departure)} ${mode_of(onward)}")
+        if change.remaining.is_empty() { text.push("\n  no way on before ${moment(recovery.cutoff)}") }
+        for rest in change.remaining {
+            let delay = rest.arrival.difference(journey.arrival)
+            text.push(", arriving ${later(delay, "later", "earlier")}")
+            if plan.span.arrive_by && rest.arrival > plan.span.latest {
+                text.push(" and ${lasting(rest.arrival.since(plan.span.latest))} past the deadline")
+            }
+            text.push("\n${journey_text(rest)}")
+        }
+    }
+    text
+}
+
+priv fn onward_place(journey: report.Journey, change: report.Setback) -> str { journey.legs[change.inbound_leg].to.name.clone() }
+
+priv fn mode_of(leg: report.Leg) -> str { if leg.run is .Some(run) { run.mode.name() } else { "connection" } }
+
+fn impact_text(impact: report.Impact) -> str {
+    let verdict = match impact.outcome {
+        .Gained => "A journey appears that the timetable does not have",
+        .Lost => "No journey is left in this window",
+        .Unavailable => "No journey in this window, with or without the changes",
+        .Comparable => if impact.change is .Some(change) { change_text(change) } else { "" },
+    }
+    "${news(impact.revised.conditions)}$verdict\n\nTimetable\n${journeys_text(impact.scheduled)}\n\nWith the changes\n${journeys_text(impact.revised)}"
+}
+
+priv fn change_text(change: report.Difference) -> str {
+    let text = "Arrive ${later(change.arrival_seconds, "later", "earlier")}, leave ${later(change.departure_seconds, "later", "earlier")}"
+    if change.rides != 0 { text.push(", ${count(change.rides.abs().to_u64(), if change.rides > 0 { "extra ride" } else { "ride" })}${if change.rides < 0 { " fewer" } else { "" }}") }
+    if change.walk_seconds != 0 { text.push(", ${later(change.walk_seconds, "more", "less")} on foot") }
+    if change.path_changed { text.push(", by another route or run") }
+    text
+}

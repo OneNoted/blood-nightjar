@@ -1,0 +1,93 @@
+namespace nightjar
+
+@derive(cli.Command)
+struct Demand {
+    day: DayArguments
+    @cli.Command(positional: true, help: "Passenger groups, in CSV")
+    groups: str
+    @cli.Command(help: "Count the people on board between all stops")
+    loads: bool
+    @cli.Command(value_name: "FILE", help: "Compare loads with the capacity of each route, in CSV")
+    capacity: Option<str>
+    service: ServiceOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Demand.run(args: Demand) -> str needs { std.sys.Fs } fails { input.Error, fleet.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.day.feed)?
+    let day = args.day.date.day
+    if args.service.dispatch is .Some(path) { library.policy(path, feed)?.require(day)? }
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let groups = library.demand(args.groups, feed.places, day)?
+    let capacities = library.capacities(args.capacity, feed.lines)?
+    let counted = args.loads || args.capacity is .Some(_)
+    let found = demand.serve(timetable, groups, if counted { .Some(capacities) } else { .None })
+    if args.json { std.json.encode(found) } else { demand_text(found) }
+}
+
+@derive(cli.Command)
+struct PolicyArguments {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+    @cli.Command(positional: true, help: "Dispatch policy to judge, a CSV file with one record")
+    policy: str
+    @cli.Command(positional: true, help: "Passenger groups, in CSV")
+    groups: str
+}
+
+@derive(cli.Command)
+struct StudyOptions {
+    @cli.Command(value_name: "POLICY", help: "Compare with another dispatch policy instead of none")
+    against: Option<str>
+    @cli.Command(value_name: "FILE", help: "Compare loads with the capacity of each route, in CSV")
+    capacity: Option<str>
+}
+
+fn StudyOptions.plan(options: StudyOptions, mut library: load.Library, policy: PolicyArguments, feed: gtfs.Feed) -> demand.StudyPlan
+    needs { std.sys.Fs } fails { input.Error, fleet.Error, std.sys.IoError } {
+    let proposed = library.policy(policy.policy, feed)?
+    let baseline: Option<fleet.Policy> = if options.against is .Some(path) { .Some(library.policy(path, feed)?) } else { .None }
+    if baseline is .Some(other) { other.require(proposed.day)? }
+    let groups = library.demand(policy.groups, feed.places, proposed.day)?
+    demand.StudyPlan { proposed, baseline, demand: groups, capacities: library.capacities(options.capacity, feed.lines)? }
+}
+
+@derive(cli.Command)
+struct Study {
+    policy: PolicyArguments
+    options: StudyOptions
+    service: InputOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Study.run(args: Study) -> str needs { std.sys.Fs } fails { input.Error, fleet.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.policy.feed)?
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let found = demand.study(timetable, args.options.plan(mut library, args.policy, feed)?)?
+    if args.json { std.json.encode(found) } else { study_text(found) }
+}
+
+@derive(cli.Command)
+struct Stress {
+    policy: PolicyArguments
+    @cli.Command(positional: true, help: "Delay samples for one arrival, in CSV")
+    delays: str
+    options: StudyOptions
+    service: InputOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Stress.run(args: Stress) -> str needs { std.sys.Fs } fails { input.Error, fleet.Error, demand.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.policy.feed)?
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let study = args.options.plan(mut library, args.policy, feed)?
+    let delays = library.delays(args.delays, timetable, study.proposed.day)?
+    let found = demand.stress(timetable, study, delays)?.stress
+    if args.json { std.json.encode(found) } else { stress_text(found) }
+}

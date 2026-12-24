@@ -1,41 +1,29 @@
-[tools]
-rust = "1.96.1"
-
-[tools."cargo:AfkaraLP/transfusion"]
-version = "rev:543fb88ec255ab785ac9098b5693c81f5394a580"
-locked = true
-install_env = { TRANSFUSION_RUNTIME = "0", CARGO_BUILD_JOBS = "2", CARGO_NET_GIT_FETCH_WITH_CLI = "true" }
-
 [tasks.check]
-run = "transfusion check"
+description = "Type check every package"
+run = "blood check"
+
+[tasks.lint]
+description = "Lint the code of this repository"
+run = "blood lint $(git ls-files '*.blood')"
 
 [tasks.test]
-depends = ["check"]
-run = "transfusion test"
+description = "Run all tests"
+run = "blood test"
 
-[tasks.run]
-run = "transfusion run --"
-
-[tasks.verify]
-depends = ["test"]
-run = [
-  "python3 tests/examples.py",
-  "python3 tests/headways.py",
-  "python3 tests/fleet.py",
-  "python3 tests/dispatch.py",
-  "python3 tests/demand.py",
-  "python3 tests/stress.py",
-  "python3 tests/atlas.py",
-  "python3 tests/recovery.py",
-  "python3 tests/oracle.py",
-  "python3 tests/oracle.py --updates --seed 420 --cases 40",
-  "python3 tests/oracle.py --updates --scenario --reach --profile --constraints --seed 633 --cases 30",
-  "python3 tests/oracle.py --updates --scenario --scoped --reach --seed 229 --cases 35",
-]
+[tasks.build]
+description = "Build the program into build/nightjar"
+run = ["mkdir -p build", "blood build -o build/nightjar"]
 
 [tasks.demo]
-run = "transfusion run -- atlas examples/bracken 20261221 07:00 300 build/bracken.html --variants examples/guide.csv --include-step-free --with-recovery --demand examples/operations/demand.csv --capacity examples/operations/capacity.csv --delays examples/operations/delays.csv --guide web --replace"
+description = "Write the passenger guide of Bracken Bay to build/bracken.html"
+depends = ["build"]
+run = """
+build/nightjar atlas examples/bracken 20261221 07:00 300 build/bracken.html --replace --guide web --variants examples/guide.csv \
+  --include-step-free --with-recovery --demand examples/operations/demand.csv --capacity examples/operations/capacity.csv \
+  --delays examples/operations/delays.csv
+"""
 
 [tasks.test-demo]
+description = "Use the guide in a headless Chromium"
 depends = ["demo"]
 run = "python3 tests/guide.py build/bracken.html"

@@ -1,0 +1,140 @@
+namespace nightjar
+
+@derive(cli.Command)
+struct TripArguments {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+    @cli.Command(positional: true, help: "Stop, station or entrance to start from")
+    from: str
+    @cli.Command(positional: true, help: "Stop, station or entrance to go to")
+    to: str
+    @cli.Command(positional: true, help: "Day as YYYYMMDD")
+    date: Date
+    @cli.Command(positional: true, help: "Local time as HH:MM or HH:MM:SS")
+    time: Time
+}
+
+@derive(cli.Command, Copy)
+struct SearchOptions {
+    @cli.Command(help: "Treat the time as a deadline and leave as late as possible")
+    arrive_by: bool
+    @cli.Command(value_name: "N", default: "24", help: "Search this many hours")
+    hours: Hours
+    @cli.Command(value_name: "N", default: "1", help: "Show up to N choices that trade time, rides and walking")
+    alternatives: Count
+    @cli.Command(value_name: "WHAT", default: "time", help: "What matters first")
+    prefer: Prefer
+}
+
+fn query_at(trip: TripArguments, search: SearchOptions, rider: RiderOptions, limits: LimitOptions) -> plan.Query {
+    plan.Query {
+        window: window_at(trip.date, trip.time, search.arrive_by, search.hours.count * clock.HOUR),
+        direction: if search.arrive_by { .Backward } else { .Forward }, prefer: search.prefer.preference(),
+        alternatives: search.alternatives.count, rider: rider.rider(), limits: limits.limits(),
+    }
+}
+
+fn window_at(date: Date, time: Time, arrive_by: bool, seconds: u64) -> clock.Window {
+    let at = date.day.at(time.time)
+    if arrive_by { clock.Window.before(at, seconds) } else { clock.Window.after(at, seconds) }
+}
+
+@derive(cli.Command)
+struct Plan {
+    trip: TripArguments
+    search: SearchOptions
+    rider: RiderOptions
+    limits: LimitOptions
+    service: ServiceOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+    @cli.Command(conflicts: "json", help: "Print the legs as GeoJSON lines")
+    geojson: bool
+}
+
+fn Plan.run(args: Plan) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError } {
+    let Plan { trip, .. } = args
+    let library = load.Library.new()
+    let feed = library.feed(trip.feed)?
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let query = query_at(trip, args.search, args.rider, args.limits)
+    if args.geojson { return std.json.encode(report.plan_map(timetable, library.shapes(trip.feed, feed.lines)?, trip.from, trip.to, query)?) }
+    let found = report.plan_trip(timetable, trip.from, trip.to, query)?
+    if args.json { std.json.encode(found) } else { plan_text(found) }
+}
+
+@derive(cli.Command)
+struct Profile {
+    trip: TripArguments
+    @cli.Command(positional: true, help: "Length of the window")
+    minutes: Minutes
+    @cli.Command(value_name: "N", default: "25", help: "Show up to N departures")
+    limit: Count
+    @cli.Command(value_name: "SECONDS", default: "0", help: "Continue this long after the start of the window")
+    offset: u64
+    rider: RiderOptions
+    limits: LimitOptions
+    service: ServiceOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Profile.run(args: Profile) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError, Misuse } {
+    let trip = args.trip
+    let library = load.Library.new()
+    let feed = library.feed(trip.feed)?
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let window = window_at(trip.date, trip.time, false, args.minutes.seconds())
+    if args.offset > window.seconds() { fail Misuse { why: "--offset is past the end of the window" } }
+    let query = plan.Query { window, rider: args.rider.rider(), limits: args.limits.limits() }
+    let found = report.profile(timetable, trip.from, trip.to, query, args.offset, args.limit.count)?
+    if args.json { std.json.encode(found) } else { profile_text(found) }
+}
+
+@derive(cli.Command)
+struct Recover {
+    trip: TripArguments
+    @cli.Command(help: "Lose this many seconds at every change (default: just enough to miss it)", value_name: "SECONDS")
+    late: Option<Seconds>
+    @cli.Command(value_name: "MINUTES", require: "arrive_by", help: "Accept arrivals this long after the deadline")
+    overrun: Option<Minutes>
+    search: SearchOptions
+    rider: RiderOptions
+    limits: LimitOptions
+    service: ServiceOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Recover.run(args: Recover) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError } {
+    let trip = args.trip
+    let library = load.Library.new()
+    let feed = library.feed(trip.feed)?
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let query = query_at(trip, args.search, args.rider, args.limits)
+    let late = args.late.map { move seconds => seconds.count }
+    let overrun = args.overrun.map_or(0) { move minutes => minutes.seconds() }
+    let found = report.recover(timetable, trip.from, trip.to, query, late, overrun)?
+    if args.json { std.json.encode(found) } else { recovery_text(found) }
+}
+
+@derive(cli.Command)
+struct Impact {
+    trip: TripArguments
+    search: SearchOptions
+    rider: RiderOptions
+    limits: LimitOptions
+    service: ServiceOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Impact.run(args: Impact) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError, Misuse } {
+    let trip = args.trip
+    args.service.require("impact")?
+    let library = load.Library.new()
+    let feed = library.feed(trip.feed)?
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let found = report.impact(timetable, trip.from, trip.to, query_at(trip, args.search, args.rider, args.limits))?
+    if args.json { std.json.encode(found) } else { impact_text(found) }
+}

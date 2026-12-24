@@ -1,0 +1,91 @@
+namespace nightjar
+
+fn board_text(board: report.Board) -> str {
+    let text = "${news(board.conditions)}${board.stop_id} from ${moment(board.earliest)}"
+    if board.departures.is_empty() { return "$text\n  nothing leaves before ${until(board.earliest, board.latest)}" }
+    let grid = Grid {}
+    for row in board.departures { grid.add(departure_cells(row, board.earliest)) }
+    let lines = grid.text("  ").lines()
+    for i in 0..lines.len() {
+        text.push("\n${lines[i]}")
+        if board.departures[i].calls is .Some(calls) { text.push(calls_text(calls, board.departures[i].departure)) }
+    }
+    text
+}
+
+priv fn departure_cells(row: report.Departure, from: clock.Instant) -> Vec<str> {
+    let run = row.run
+    let note = "[${run.trip_id}]"
+    if run.service_date != row.departure.day() { note.push(" service of ${long_date(run.service_date)}") }
+    if run.estimated { note.push("  estimated") }
+    note.push(update_note(run.update))
+    [until(from, row.departure), "${run.mode.name()} ${run.label}", run.destination.clone(), "from ${row.stop.name} (${row.stop.stop_id})", note]
+}
+
+priv fn calls_text(calls: Vec<report.OnwardCall>, start: clock.Instant) -> str {
+    let grid = Grid {}
+    for call in calls {
+        let arrival = if call.arrival is .Some(at) { until(start, at) } else { "" }
+        let note = if call.status is .Open { "" } else { call.status.name().replace("_", " ") }
+        if call.estimated && !(call.status is .Skipped) { note.push(if note == "" { "estimated" } else { ", estimated" }) }
+        grid.add([arrival, "${call.stop.name} (${call.stop.stop_id})", note])
+    }
+    "\n${grid.text("      ")}"
+}
+
+fn headways_text(report: report.Headways) -> str {
+    let text = "${news(report.conditions)}${report.stop_id}, ${moment(report.earliest)} to ${until(report.earliest, report.latest)}"
+    if report.groups.is_empty() { text.push("\n  nothing leaves here in this window") }
+    for line in report.groups {
+        text.push("\n\n${line.label} (${line.route_id}) from ${line.stop_id}")
+        if line.direction_id is .Some(direction) { text.push(", direction $direction") }
+        text.push("\n  ${count(line.departures, "departure")}, ${line.scheduled_departures} scheduled")
+        if line.estimated_departures > 0 { text.push(", ${line.estimated_departures} estimated") }
+        if line.first is .Some(first) && line.last is .Some(last) {
+            text.push("\n  first ${until(report.earliest, first)}, last ${until(report.earliest, last)}")
+        }
+        if line.mean_headway_seconds is .Some(mean) { text.push("\n  every ${lasting(mean.round().to_u64())} on average") }
+        if line.mean_wait_seconds is .Some(mean) { text.push("\n  ${lasting(mean.round().to_u64())} average wait until the last one") }
+        text.push("\n  longest gap ${lasting(line.longest_gap_seconds)}, ${until(report.earliest, line.gap_start)} to ${until(report.earliest, line.gap_end)}")
+        if line.unserved_tail_seconds > 0 { text.push("\n  nothing in the last ${lasting(line.unserved_tail_seconds)}") }
+    }
+    text
+}
+
+fn reach_text(reach: report.Reach) -> str {
+    let span = reach.span
+    let direction = if span.arrive_by { "to" } else { "from" }
+    let time = if span.arrive_by { "leave" } else { "arrive" }
+    let text = "${news(reach.conditions)}${count(reach.stops.len(), "stop")} $direction ${reach.stop_id}, ${moment(span.earliest)} to ${until(span.earliest, span.latest)}"
+    let grid = Grid {}
+    for row in reach.stops {
+        grid.add([
+            "$time ${until(span.earliest, row.time)}", lasting(row.elapsed_seconds), count(row.rides, "ride"),
+            if row.walk_seconds > 0 { "${lasting(row.walk_seconds)} on foot" } else { "" },
+            "${row.stop.name} (${row.stop.stop_id})", if row.estimated { "estimated" } else { "" },
+        ])
+    }
+    if !reach.stops.is_empty() { text.push("\n${grid.text("  ")}") }
+    text
+}
+
+fn coverage_text(coverage: report.Coverage) -> str {
+    let span = coverage.context.span
+    let totals = coverage.totals
+    let direction = if span.arrive_by { "to" } else { "from" }
+    let text = "${news(coverage.context.conditions)}Reach $direction ${coverage.stop_id}, ${moment(span.earliest)} to ${until(span.earliest, span.latest)}"
+    text.push("\n${count(totals.scheduled, "stop")} by the timetable, ${totals.revised} with the changes")
+    text.push("\n${totals.lost} lost, ${totals.gained} gained, ${totals.slower} slower, ${totals.faster} faster, ${totals.unchanged} unchanged")
+    let grid = Grid {}
+    for row in coverage.stops {
+        if row.outcome is .Unchanged { continue }
+        grid.add([
+            row.outcome.name(), "${row.name} (${row.stop_id})", elapsed(row.scheduled_seconds), elapsed(row.revised_seconds),
+            if row.change_seconds is .Some(change) { signed(change) } else { "" },
+        ])
+    }
+    let rows = grid.text("  ")
+    if rows == "" { text } else { "$text\n$rows" }
+}
+
+priv fn elapsed(seconds: Option<u64>) -> str { if seconds is .Some(count) { lasting(count) } else { "-" } }

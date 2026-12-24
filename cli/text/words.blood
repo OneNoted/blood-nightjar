@@ -1,0 +1,65 @@
+namespace nightjar
+
+fn count(amount: u64, noun: str) -> str { if amount == 1 { "1 $noun" } else { "$amount ${noun}s" } }
+
+fn lasting(seconds: u64) -> str {
+    let hours = seconds / clock.HOUR
+    let minutes = seconds % clock.HOUR / clock.MINUTE
+    let rest = seconds % clock.MINUTE
+    let parts: Vec<str> = []
+    if hours > 0 { parts.push("$hours h") }
+    if minutes > 0 { parts.push("$minutes min") }
+    if rest > 0 || parts.is_empty() { parts.push("$rest s") }
+    std.text.join(parts, " ")
+}
+
+fn signed(seconds: i64) -> str {
+    if seconds == 0 { return "no change" }
+    let size = lasting(seconds.abs().to_u64())
+    if seconds > 0 { "+$size" } else { "-$size" }
+}
+
+fn later(seconds: i64, more: str, less: str) -> str {
+    if seconds == 0 { return "at the same time" }
+    "${lasting(seconds.abs().to_u64())} ${if seconds > 0 { more } else { less }}"
+}
+
+fn time_of(at: clock.Instant) -> str { short(at.time()) }
+
+fn short(time: clock.Time) -> str {
+    let text = time.text()
+    if time.seconds % clock.MINUTE == 0 { text[..5].clone() } else { text }
+}
+
+priv const WEEKDAYS: [str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+fn long_date(day: clock.Day) -> str {
+    let date = day.date()
+    "${WEEKDAYS[day.number % 7]} ${date.day.to_u64()} ${std.time.month_short(date.month)} ${date.year}"
+}
+
+fn moment(at: clock.Instant) -> str { "${long_date(at.day())} ${time_of(at)}" }
+
+fn until(from: clock.Instant, to: clock.Instant) -> str {
+    if from.day() == to.day() { time_of(to) } else { moment(to) }
+}
+
+fn mark(condition: bool, text: str) -> str { if condition { "  $text" } else { "" } }
+
+struct Grid { priv rows: Vec<Vec<str>> = [] }
+
+fn Grid.add(mut grid: Grid, cells: [str]) { grid.rows.push(cells.to_vec()) }
+
+fn Grid.text(grid: Grid, indent: str) -> str {
+    let widths = std.text.column_widths(grid.rows)
+    std.text.join([line_of(row, widths, indent) for row in grid.rows], "\n")
+}
+
+priv fn line_of(row: Vec<str>, widths: Vec<u64>, indent: str) -> str {
+    let line = indent.clone()
+    for i in 0..row.len() {
+        if i > 0 && widths[i] > 0 { line.push("  ") }
+        std.text.push_pad_end(mut line, row[i], widths[i], std.text.Char(' '))
+    }
+    std.text.trim_end(line)
+}

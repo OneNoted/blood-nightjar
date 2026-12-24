@@ -1,0 +1,114 @@
+namespace nightjar
+
+fn blocks_text(blocks: fleet.Blocks) -> str {
+    let text = "${news(blocks.conditions)}${long_date(blocks.service_date)}: ${count(blocks.block_count, "block")}, ${count(blocks.issues, "issue")}"
+    text.push("\n${terms_text(blocks.turnaround_seconds, blocks.movement_count)}")
+    text.push("\n${blocks.assigned_runs} assigned runs, ${blocks.unassigned_runs} without a block, ${blocks.excluded_estimates} estimated runs left out")
+    if blocks.ignored_frequency_blocks > 0 {
+        text.push("\nThe block IDs of ${count(blocks.ignored_frequency_blocks, "frequency run")} are ignored, a template cannot name its vehicles")
+    }
+    for block in blocks.blocks {
+        text.push("\n\n${block.id}: ${count(block.runs.len(), "run")}, ${count(block.issues, "issue")}")
+        for i in 1..block.runs.len() {
+            let turn = block.runs[i].turn_before ?? continue
+            if !(turn.status is .Ready) { text.push("\n  ${turn_text(block.runs[i - 1], block.runs[i], turn)}") }
+        }
+    }
+    text
+}
+
+priv fn terms_text(turnaround: u64, moves: u64) -> str { "${lasting(turnaround)} turnaround, ${count(moves, "empty move")} allowed" }
+
+priv fn turn_text(before: fleet.DutyRun, after: fleet.DutyRun, turn: fleet.Turn) -> str {
+    let place = "${before.trip_id} ends at ${before.to_stop_id} ${short(before.occupied_until)}, ${after.trip_id} starts at ${after.from_stop_id} ${short(after.occupied_from)}"
+    let verdict = match turn.status {
+        .Ready => "works",
+        .ShortTurn => "${lasting((turn.margin_seconds ?? 0).abs().to_u64())} short",
+        .Overlap => "overlaps by ${lasting(turn.gap_seconds.abs().to_u64())}",
+        .Unlinked => "no move between them",
+        .Incompatible => "needs another vehicle",
+    }
+    "$place: $verdict"
+}
+
+fn fleet_text(fleet: fleet.Fleet) -> str {
+    let text = "${news(fleet.conditions)}${long_date(fleet.service_date)}: ${count(fleet.vehicles, "vehicle")} for ${count(fleet.runs, "run")}"
+    text.push("\n${terms_text(fleet.turnaround_seconds, fleet.movement_count)}, ${fleet.excluded_estimates} estimated runs left out")
+    let grid = Grid {}
+    for class in fleet.classes {
+        grid.add([
+            "${class.vehicles}", "${class.mode.name()}${if class.agency_id == "" { "" } else { " (${class.agency_id})" }}", count(class.runs, "run"),
+            "${lasting(class.occupied_seconds)} in service", "${lasting(class.movement_seconds)} empty", "${lasting(class.spare_seconds)} spare",
+        ])
+    }
+    if !fleet.classes.is_empty() { text.push("\n${grid.text("  ")}") }
+    for duty in fleet.duties {
+        text.push("\n\nVehicle ${duty.number}, ${count(duty.runs.len(), "run")}")
+        let runs = Grid {}
+        for run in duty.runs { runs.add(duty_cells(run)) }
+        text.push("\n${runs.text("  ")}")
+    }
+    text
+}
+
+priv fn duty_cells(run: fleet.DutyRun) -> Vec<str> {
+    let note = if run.estimated { "estimated" } else { "" }
+    if run.turn_before is .Some(turn) {
+        if (turn.movement_seconds ?? 0) > 0 { note.push("after ${lasting(turn.movement_seconds ?? 0)} empty, ") }
+        note.push("${lasting((turn.margin_seconds ?? 0).abs().to_u64())} spare")
+    }
+    [short(run.occupied_from), short(run.occupied_until), "${run.from_stop_id} to ${run.to_stop_id}", "[${run.trip_id}]", note]
+}
+
+priv fn pair_text(review: fleet.Review) -> str {
+    let access = if review.step_free { ", step-free" } else { "" }
+    "${review.from_trip_id} at ${review.from_stop_id} to ${review.to_trip_id} at ${review.to_stop_id}$access"
+}
+
+priv fn status_text(status: fleet.Status) -> str {
+    match status {
+        .Ready => "connects",
+        .Held => "connects with a hold",
+        .WithinLimit => "misses, a hold would save it",
+        .TooLate => "misses, beyond the hold limit",
+        .NoPath => "no way across",
+        .Prohibited => "transfer not allowed",
+        .Inbound(absence) => "arriving trip ${absence.name().replace("_", " ")}",
+        .Outbound(absence) => "departing trip ${absence.name().replace("_", " ")}",
+    }
+}
+
+fn connections_text(connections: fleet.Connections) -> str {
+    let text = "${news(connections.conditions)}Connections on ${long_date(connections.service_date)}"
+    for review in connections.connections {
+        text.push("\n\n${pair_text(review)}\n  ${status_text(review.status)}")
+        if review.arrival is .Some(arrival) && review.departure is .Some(departure) {
+            text.push("\n  arrives ${short(arrival)}, leaves ${short(departure)}")
+            if review.minimum_seconds is .Some(minimum) { text.push(", needs ${lasting(minimum)}") }
+            if review.margin_seconds is .Some(margin) { text.push(", ${if margin < 0 { "${lasting(margin.abs().to_u64())} short" } else { "${lasting(margin.to_u64())} spare" }}") }
+            text.push("\n  may wait up to ${lasting(review.max_hold_seconds)}${mark(review.estimated, "estimated")}")
+        }
+    }
+    text
+}
+
+fn dispatch_text(dispatch: fleet.Dispatch) -> str {
+    let text = "${news(dispatch.conditions)}Dispatch for ${long_date(dispatch.service_date)}: ${count(dispatch.shifts.len(), "run")} moved, ${count(dispatch.held_departures, "departure")} held"
+    text.push("\n${dispatch.assigned_runs} assigned runs, ${count(dispatch.turns, "turn")} of ${lasting(dispatch.turnaround_seconds)} each")
+    if dispatch.max_shift_seconds > 0 { text.push(", at most ${lasting(dispatch.max_shift_seconds)} late at the end") }
+    for shift in dispatch.shifts {
+        text.push("\n\n${shift.trip_id} ends ${short(shift.occupied_until)}, ${lasting(shift.delay_seconds)} late")
+        if shift.start_delay_seconds > 0 {
+            text.push("\n  starts at ${shift.from_stop_id} ${short(shift.occupied_from)} instead of ${short(shift.previously_from)}, its vehicle comes from ${shift.predecessor}")
+        }
+        for hold in shift.holds {
+            text.push("\n  waits ${lasting(hold.extra_seconds)} at ${hold.stop_id}, leaves ${short(hold.after)} instead of ${short(hold.before)}")
+        }
+    }
+    if !dispatch.decisions.is_empty() { text.push("\n") }
+    for decision in dispatch.decisions {
+        text.push("\n${pair_text(decision.connection)}: ${status_text(decision.status)}")
+        if decision.margin_after_seconds is .Some(margin) && margin >= 0 { text.push(", ${lasting(margin.to_u64())} spare") }
+    }
+    text
+}

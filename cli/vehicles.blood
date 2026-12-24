@@ -1,0 +1,112 @@
+namespace nightjar
+
+@derive(cli.Command)
+struct DayArguments {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+    @cli.Command(positional: true, help: "Service day as YYYYMMDD")
+    date: Date
+}
+
+@derive(cli.Command)
+struct VehicleOptions {
+    @cli.Command(section: "Vehicles", value_name: "SECONDS", help: "Time a vehicle needs between two runs [default: the policy's, or 0]")
+    turnaround: Option<Seconds>
+    @cli.Command(section: "Vehicles", value_name: "FILE", help: "Allow the empty runs between stops listed in a CSV file")
+    moves: Option<str>
+}
+
+struct Depot { changes: live.Changes, terms: fleet.Terms }
+
+fn VehicleOptions.depot(options: VehicleOptions, mut library: load.Library, service: ServiceOptions, day: clock.Day, feed: gtfs.Feed) -> Depot needs { std.sys.Fs }
+    fails { input.Error, fleet.Error, std.sys.IoError } {
+    let terms = fleet.Terms { moves: fleet.Moves.none() }
+    if service.dispatch is .Some(path) {
+        let policy = library.policy(path, feed)?
+        policy.require(day)?
+        terms = policy.terms
+    }
+    if options.turnaround is .Some(seconds) { terms.turnaround = seconds.count }
+    if options.moves is .Some(path) { terms.moves = library.moves(path, feed)? }
+    Depot { changes: library.changes(feed, service.files())?, terms }
+}
+
+@derive(cli.Command)
+struct Blocks {
+    day: DayArguments
+    vehicles: VehicleOptions
+    @cli.Command(help: "Show only the blocks that cannot work")
+    issues_only: bool
+    service: ServiceOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Blocks.run(args: Blocks) -> str needs { std.sys.Fs } fails { input.Error, fleet.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.day.feed)?
+    let day = args.day.date.day
+    let Depot { changes, terms } = args.vehicles.depot(mut library, args.service, day, feed)?
+    let found = fleet.blocks(live.Timetable { feed, changes }, day, terms, args.issues_only)
+    if args.json { std.json.encode(found) } else { blocks_text(found) }
+}
+
+@derive(cli.Command)
+struct Fleet {
+    day: DayArguments
+    vehicles: VehicleOptions
+    @cli.Command(help: "Leave out the list of duties")
+    summary: bool
+    service: ServiceOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Fleet.run(args: Fleet) -> str needs { std.sys.Fs } fails { input.Error, fleet.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.day.feed)?
+    let day = args.day.date.day
+    let Depot { changes, terms } = args.vehicles.depot(mut library, args.service, day, feed)?
+    let found = fleet.fleet(live.Timetable { feed, changes }, day, terms)
+    if args.summary { found.duties.clear() }
+    if args.json { std.json.encode(found) } else { fleet_text(found) }
+}
+
+@derive(cli.Command)
+struct Connections {
+    day: DayArguments
+    @cli.Command(positional: true, help: "Connections to check, in CSV")
+    requests: str
+    service: ServiceOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Connections.run(args: Connections) -> str needs { std.sys.Fs } fails { input.Error, fleet.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.day.feed)?
+    let day = args.day.date.day
+    if args.service.dispatch is .Some(path) { library.policy(path, feed)?.require(day)? }
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let found = fleet.connections(timetable, day, library.protections(args.requests, feed)?)
+    if args.json { std.json.encode(found) } else { connections_text(found) }
+}
+
+@derive(cli.Command)
+struct Dispatch {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+    @cli.Command(positional: true, help: "Dispatch policy, a CSV file with one record")
+    policy: str
+    service: InputOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Dispatch.run(args: Dispatch) -> str needs { std.sys.Fs } fails { input.Error, fleet.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.feed)?
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let found = fleet.dispatch(timetable, library.policy(args.policy, feed)?)?
+    if args.json { std.json.encode(found) } else { dispatch_text(found) }
+}

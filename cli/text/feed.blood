@@ -1,0 +1,178 @@
+namespace nightjar
+
+fn summary_text(feed: gtfs.Feed, shapes: gtfs.Shapes) -> str {
+    let calls: u64 = 0
+    let guessed: u64 = 0
+    for trip in feed.lines.trips.values_view() {
+        calls += trip.calls.len()
+        guessed += trip.calls.count { call => call.timing is .Interpolated }
+    }
+    let text = "This feed works: ${count(feed.places.stops.len(), "location")}, ${count(feed.lines.routes.len(), "route")}, ${count(feed.lines.calendar.services.len(), "service")}"
+    text.push("\n${count(feed.lines.trips.len(), "trip")} with ${count(calls, "call")}, ${count(guessed, "time")} interpolated")
+    text.push("\n${count(feed.places.paths.len(), "one-way path")}, ${count(shapes.len(), "shape")}")
+    text
+}
+
+fn stops_text(places: gtfs.Places, term: str) -> str {
+    let wanted = std.text.lower(term)
+    let grid = Grid {}
+    let found: u64 = 0
+    for id in places.stops.ids() {
+        let stop = places.stop(id)
+        let names = std.text.lower("${stop.id}\n${stop.name}\n${stop.code ?? ""}")
+        if !names.contains(wanted) { continue }
+        found += 1
+        let access = match places.access(id) { .Yes => "step-free", .No => "not step-free", .Unknown => "" }
+        grid.add([
+            stop.id.clone(), stop.name.clone(), stop.kind.name(), if stop.code is .Some(code) { "code $code" } else { "" },
+            if stop.parent is .Some(parent) { "at ${places.stop(parent).id}" } else { "" }, access,
+        ])
+    }
+    if found == 0 { "No stop matches '$term'" } else { grid.text("") }
+}
+
+fn services_text(calendar: gtfs.Calendar, day: clock.Day) -> str {
+    let grid = Grid {}
+    let running: Vec<str> = []
+    for service in calendar.services.values_view() {
+        if !service.runs_on(day) { continue }
+        running.push(service.id.clone())
+        grid.add([service.id.clone(), if service.exceptions.contains(day) { "added for this day" } else { "weekly" }])
+    }
+    if running.is_empty() { return "${long_date(day)}: no service" }
+    "${long_date(day)}: ${count(running.len(), "service")}\n${grid.text("  ")}"
+}
+
+fn routes_text(lines: gtfs.Lines, day: clock.Day) -> str {
+    let runs: Vec<u64> = Vec.filled(lines.routes.len(), 0)
+    for id in lines.trips.ids() {
+        if lines.runs_on(id, day) { runs[lines.trip(id).route.index] += lines.trip(id).runs() }
+    }
+    let grid = Grid {}
+    for id in lines.routes.ids() {
+        let route = lines.route(id)
+        grid.add([route.id.clone(), "${route.mode.name()} ${route.label}", count(runs[id.index], "run"), route.name.clone()])
+    }
+    "${long_date(day)}${if lines.timezone == "" { "" } else { " (${lines.timezone})" }}\n${grid.text("  ")}"
+}
+
+fn trip_text(feed: gtfs.Feed, id: gtfs.TripId) -> str {
+    let trip = feed.trip(id)
+    let route = feed.route(trip.route)
+    let service = feed.lines.calendar.services.at_view(trip.service)
+    let text = "${trip.id}: ${route.mode.name()} ${route.label}${if trip.headsign == "" { "" } else { " to ${trip.headsign}" }}, service ${service.id}"
+    for headway in trip.headways {
+        text.push("\n  every ${lasting(headway.step)} from ${short(headway.start)} until ${short(headway.end)}${mark(!headway.exact, "estimated")}")
+    }
+    let grid = Grid {}
+    for call in trip.calls {
+        let stop = feed.stop(call.stop)
+        let notes: Vec<str> = []
+        if call.is_estimated() { notes.push("estimated") }
+        if boarding_note(call.pickup, "boarding") is .Some(note) { notes.push(note) }
+        if boarding_note(call.dropoff, "leaving") is .Some(note) { notes.push(note) }
+        grid.add([
+            "#${call.sequence}", short(call.arrival), if call.departure == call.arrival { "" } else { short(call.departure) },
+            "${stop.name} (${stop.id})", std.text.join(notes, ", "),
+        ])
+    }
+    "$text\n${grid.text("  ")}"
+}
+
+priv fn boarding_note(boarding: gtfs.Boarding, verb: str) -> Option<str> {
+    match boarding {
+        .Regular => .None,
+        .Unavailable => .Some("no $verb"),
+        .ByPhone => .Some("$verb by phone request"),
+        .WithDriver => .Some("$verb by asking the driver"),
+    }
+}
+
+fn walk_text(places: gtfs.Places, from: str, to: str, seconds: u64, paths: Vec<gtfs.PathId>) -> str {
+    if paths.is_empty() { return "$from and $to are the same place" }
+    let grid = Grid {}
+    for id in paths {
+        let path = places.path(id)
+        grid.add([lasting(path.seconds), path.mode.name(), "${name_of(places, path.from)} to ${name_of(places, path.to)}", "[${path.id}]"])
+    }
+    "$from to $to on foot in ${lasting(seconds)}\n${grid.text("  ")}"
+}
+
+priv fn name_of(places: gtfs.Places, id: gtfs.StopId) -> str {
+    let stop = places.stop(id)
+    if stop.name == "" { stop.id.clone() } else { "${stop.name} (${stop.id})" }
+}
+
+fn changes_text(feed: gtfs.Feed, stop: str, stops: Vec<gtfs.StopId>, step_free: bool) -> str {
+    let grid = Grid {}
+    let planned = live.Timetable.of(feed)
+    for from in stops {
+        for crossing in plan.crossings(planned, from, .Forward, step_free) {
+            if !(feed.stop(crossing.stop).kind is .Platform) { continue }
+            let walk = if crossing.transfer_only { "no path" } else if crossing.walk == 0 { "" } else { "${lasting(crossing.walk)} on foot" }
+            let change = if crossing.change is .Some(seconds) { "allow ${lasting(seconds)}" } else { "not allowed" }
+            grid.add([
+                "${name_of(feed.places, from)} to ${if crossing.stop == from { "the same stop" } else { name_of(feed.places, crossing.stop) }}",
+                change, walk, if crossing.scoped { "other rules for some trips" } else { "" },
+            ])
+        }
+    }
+    "Changing at $stop\n${grid.text("  ")}"
+}
+
+fn rule_text(feed: gtfs.Feed, stops: Vec<gtfs.StopId>, before: gtfs.TripId, after: gtfs.TripId, step_free: bool) -> str {
+    let heading = "Changing from ${feed.trip(before).id} to ${feed.trip(after).id}"
+    if step_free {
+        for id in [before, after] {
+            if !(feed.trip(id).wheelchair is .Yes) { return "$heading\n  ${feed.trip(id).id} has no confirmed step-free access" }
+        }
+    }
+    let grid = Grid {}
+    let rules = plan.change_rules(feed, stops, before, after, step_free)
+    if rules.is_empty() { return "$heading\n  they never meet here" }
+    for found in rules {
+        let verdict = if found.passage is .Some(passage) { "allow ${lasting(passage.change)}, ${lasting(passage.walk)} on foot" }
+            else if found.rule is .Some(rule) && rule.change is .Forbidden { "not allowed" }
+            else { "no way across" }
+        grid.add(["${name_of(feed.places, found.from)} to ${name_of(feed.places, found.to)}", verdict, scope_text(feed, found.rule)])
+    }
+    "$heading\n${grid.text("  ")}"
+}
+
+priv fn scope_text(feed: gtfs.Feed, rule: Option<gtfs.Rule>) -> str {
+    let .Some(chosen) = rule else { return "no special rule" }
+    let timed = if chosen.change is .Timed { ", timed transfer" } else { "" }
+    "rule for ${selector_text(feed, chosen.before)} to ${selector_text(feed, chosen.after)}$timed"
+}
+
+priv fn selector_text(feed: gtfs.Feed, selector: gtfs.Selector) -> str {
+    match selector {
+        .Any => "any service",
+        .Route(id) => "route ${feed.route(id).id}",
+        .Trip { trip, .. } => "trip ${feed.trip(trip).id}",
+    }
+}
+
+fn updates_text(timetable: live.Timetable) -> str {
+    let grid = Grid {}
+    for revision in timetable.changes.revisions.values_view() {
+        let trip = timetable.feed.trip(revision.trip)
+        grid.add([
+            long_date(revision.day), short(revision.start), "[${trip.id}]", revision_note(trip, revision), "(${revision.entity})",
+        ])
+    }
+    "${news(timetable.conditions())}${grid.text("  ")}"
+}
+
+priv fn revision_note(trip: gtfs.Trip, revision: live.Revision) -> str {
+    if revision.is_canceled() { return "cancelled" }
+    let last = trip.calls.len() - 1
+    let shift = revision.start.seconds.to_i64() - trip.departure().seconds.to_i64()
+    let leaves = revision.calls[0].departure.seconds.to_i64() - trip.calls[0].departure.seconds.to_i64() - shift
+    let arrives = revision.calls[last].arrival.seconds.to_i64() - trip.calls[last].arrival.seconds.to_i64() - shift
+    let note = "leaves ${later(leaves, "late", "early")}, arrives ${later(arrives, "late", "early")}"
+    for call in revision.calls {
+        if call.skipped { note.push(", skips #${call.sequence}") }
+    }
+    note
+}

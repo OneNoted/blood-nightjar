@@ -1,0 +1,110 @@
+namespace nightjar
+
+@derive(cli.Command)
+struct FeedArguments {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+}
+
+fn FeedArguments.validate(args: FeedArguments) -> str needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.feed)?
+    summary_text(feed, library.shapes(args.feed, feed.lines)?)
+}
+
+@derive(cli.Command)
+struct Stops {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+    @cli.Command(positional: true, help: "Part of a name, ID or public code")
+    term: Option<str>
+}
+
+fn Stops.run(args: Stops) -> str needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    stops_text(gtfs.Places.parse(library.tables(args.feed, [.Stops])?)?, args.term ?? "")
+}
+
+fn DayArguments.services(args: DayArguments) -> str needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    services_text(gtfs.Calendar.parse(library.tables(args.feed, [.Calendar, .CalendarDates])?)?, args.date.day)
+}
+
+fn DayArguments.routes(args: DayArguments) -> str needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let tables = library.tables(args.feed, [.Routes, .Trips, .Calendar, .CalendarDates, .Agency, .Frequencies])?
+    routes_text(gtfs.Lines.parse(tables)?, args.date.day)
+}
+
+@derive(cli.Command)
+struct ShowTrip {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+    @cli.Command(positional: true, help: "ID in trips.txt")
+    trip: str
+}
+
+fn ShowTrip.run(args: ShowTrip) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.feed)?
+    trip_text(feed, feed.lines.find_trip(args.trip)?)
+}
+
+@derive(cli.Command)
+struct ShowWalk {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+    @cli.Command(positional: true, help: "Stop, station or entrance to start from")
+    from: str
+    @cli.Command(positional: true, help: "Stop, station or entrance to go to")
+    to: str
+    @cli.Command(help: "Use only walks with confirmed step-free access")
+    step_free: bool
+}
+
+fn ShowWalk.run(args: ShowWalk) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, std.sys.IoError } {
+    let library = load.Library.new()
+    let places = gtfs.Places.parse(library.tables(args.feed, [.Stops, .Pathways])?)?
+    let trip = plan.Trip.between(places, args.from, args.to)?
+    let walks = plan.Walks.from(places, live.Closures.none(), trip.from, .Forward, args.step_free)
+    for step in walks.order {
+        if trip.to.contains(step.stop) { return walk_text(places, args.from, args.to, step.seconds, walks.paths_to(places, step)) }
+    }
+    "No way on foot from ${args.from} to ${args.to}"
+}
+
+@derive(cli.Command)
+struct ShowChanges {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+    @cli.Command(positional: true, help: "Stop or station to change at")
+    stop: str
+    @cli.Command(arity: 2, value_name: "INCOMING OUTGOING", help: "Show only the rule for a change between two trips")
+    between: Option<(str, str)>
+    @cli.Command(help: "Use only walks with confirmed step-free access")
+    step_free: bool
+}
+
+fn ShowChanges.run(args: ShowChanges) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.feed)?
+    let stops = feed.places.boarding(feed.places.find(args.stop)?)?
+    let .Some((incoming, outgoing)) = args.between else { return changes_text(feed, args.stop, stops, args.step_free) }
+    let before = feed.lines.find_trip(incoming)?
+    let after = feed.lines.find_trip(outgoing)?
+    rule_text(feed, stops, before, after, args.step_free)
+}
+
+@derive(cli.Command)
+struct ShowUpdates {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+    @cli.Command(positional: true, help: "GTFS Realtime snapshot in JSON")
+    file: str
+}
+
+fn ShowUpdates.run(args: ShowUpdates) -> str needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.feed)?
+    updates_text(live.Timetable { feed, changes: library.inputs(feed, load.Service { updates: .Some(args.file.clone()) })? })
+}

@@ -1,0 +1,197 @@
+namespace nightjar
+
+const BRACKEN: str = "examples/bracken"
+const CHANNEL: str = "examples/updates/channel.json"
+const LIFT: str = "examples/updates/lift.csv"
+const PROTECT: str = "examples/operations/protect.csv"
+
+struct Outcome { code: u8, out: str, err: str }
+
+fn nightjar(line: str) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.Malformed } {
+    std.sys.Stdio.Capture.clear_stdout()
+    std.sys.Stdio.Capture.clear_stderr()
+    let words = [word.clone() for word in line.replace("FEED", BRACKEN).split(" ") if word != ""]
+    let code = run(words)
+    Outcome { code, out: std.sys.Stdio.Capture.stdout_text()?, err: std.sys.Stdio.Capture.stderr_text()? }
+}
+
+fn shown(line: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.Malformed } {
+    let outcome = nightjar(line)?
+    if outcome.code == 0 { outcome.out } else { "failed: ${outcome.err}" }
+}
+
+fn read<T: std.Json>(line: str) -> T needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.Malformed, std.json.Bad } {
+    std.json.decode<T>(shown("$line --json")?)?
+}
+
+fn departures(plan: report.Plan) -> Vec<str> { [short(journey.departure.time()) for journey in plan.journeys] }
+
+test "the first trip of the README takes the train, the ferry and the bus" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let text = shown("plan FEED RID PARK 20261221 07:56")?
+        assert text.starts_with("Mon 21 Dec 2026 08:00 to 08:58  58 min  3 rides  4 min on foot\n") && text.lines().len() == 5
+        for trip in ["[R0800]", "[F0833]", "[L0850]"] { assert text.contains(trip) }
+        assert shown("plan FEED RID PARK 20261225 23:40")?.contains("[F2420] service of Fri 25 Dec 2026")
+        assert shown("plan FEED RID ISL 20300101 06:00")?.starts_with("No journey from RID to ISL")
+    }
+}
+
+test "looking into a feed" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert shown("validate FEED")?.contains("26 trips with 74 calls") && shown("stops FEED 303")?.contains("Bracken Ferry, Pier 3")
+        assert shown("services FEED 20261225")?.contains("MARKET   added for this day") && shown("routes FEED 20261221")?.contains("rail R")
+        assert shown("trip FEED R0800")?.contains("08:06                Mill Lane (MIL)") && shown("trip FEED CPOOL")?.contains("every 20 min")
+        assert shown("walk FEED DR PIER")?.contains("4 min") && shown("walk FEED DR PIER --step-free")?.contains("[DL]")
+        assert shown("changes FEED PIER")?.contains("allow 4 min 30 s") && shown("when 20261225 24:20:00")? == "Sat 26 Dec 2026 00:20\n"
+        assert shown("changes FEED JCT --between R0800 C0825")?.contains("rule for trip R0800 to trip C0825")
+        assert shown("changes FEED JCT --step-free --between R0710 C0825")?.contains("allow 8 min")
+        assert shown("updates FEED $CHANNEL")?.contains("skips #20")
+    }
+}
+
+test "a signal fault costs 85 minutes" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let found: report.Impact = read("impact FEED RID PARK 20261221 07:56 --updates $CHANNEL")?
+        let change = found.change.get()?
+        assert change.arrival_seconds == 5100 && change.departure_seconds == 60 && change.rides == 0 && change.path_changed
+        assert found.revised.conditions.snapshot_timestamp == .Some(1797839700) && found.scheduled.conditions.snapshot_timestamp is .None
+        let late = found.revised.journeys[0].legs[0].run.clone().get()?.update.get()?
+        assert late.entity_id == "signal-delay" && late.departure_delay_seconds == 60 && late.arrival_delay_seconds == .Some(180) && !late.simulated
+        let short: report.Impact = read("impact FEED RID PARK 20261221 07:56 --hours 2 --updates $CHANNEL")?
+        assert short.outcome == .Lost && short.change is .None
+    }
+}
+
+test "preferences change the choice of journey" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let both = shown("plan FEED RID JB 20261221 07:56 --alternatives 4")?
+        assert both.split("\n\n").len() == 2 && (both.find("[R0800]") ?? 0) < (both.find("[B0810]") ?? 0)
+        assert shown("plan FEED RID JB 20261221 07:56 --prefer walk")?.contains("[B0810]")
+        assert !shown("plan FEED RID JB 20261221 07:56 --max-walk 119")?.contains("[R0800]")
+        assert shown("plan FEED RID PARK 20261221 07:56 --max-rides 2")?.starts_with("No journey")
+        let exact: report.Plan = read("plan FEED RID PARK 20261221 07:56 --step-free --buffer 30")?
+        assert [leg.connection_before.map({ move change => change.spare_seconds }) for leg in exact.journeys[0].legs] == [.None, .None, .Some(0), .Some(30)]
+        assert shown("plan FEED RID PARK 20261221 07:56 --step-free --buffer 31")?.contains("[F0900]")
+        assert shown("plan FEED RID PARK 20261221 07:56 --step-free --scenario $LIFT")?.contains("[B0810]")
+        assert !shown("board FEED RID 20261221 08:00 3 --step-free --bike")?.contains("[R0814]")
+    }
+}
+
+test "pages of a profile continue where the last one ends" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let whole: report.Profile = read("profile FEED RID PARK 20261221 07:00 240")?
+        let first: report.Profile = read("profile FEED RID PARK 20261221 07:00 240 --limit 1")?
+        let rest: report.Profile = read("profile FEED RID PARK 20261221 07:00 240 --offset ${first.next_offset_seconds.get()?}")?
+        assert departures(whole.plan) == ["08:00", "08:14", "09:00"] && departures(rest.plan) == ["08:14", "09:00"] && rest.next_offset_seconds is .None
+        let late: report.Profile = read("profile FEED RID PARK 20261221 07:00 240 --updates $CHANNEL")?
+        assert departures(late.plan) == ["07:10", "09:00"]
+    }
+}
+
+test "a missed ferry is followed by the next one" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let text = shown("recover FEED RID PARK 20261221 07:56")?
+        assert text.contains("Lose 1 min 1 s at Dock Rail and you miss the 08:33 ferry, arriving 28 min later")
+        let found: report.Recovery = read("recover FEED RID PARK 20261221 09:00 --arrive-by --overrun 30 --step-free")?
+        assert found.changes.len() == 2 && found.cutoff.time().text() == "09:30:00" && found.changes[0].remaining.len() == 1
+    }
+}
+
+test "blocks and fleets of the example town" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let moves = "--turnaround 300 --moves examples/operations/moves.csv"
+        let bare: fleet.Blocks = read("blocks FEED 20261221 --turnaround 300 --issues-only")?
+        assert bare.block_count == 10 && bare.issues == 1 && bare.assigned_runs == 20 && bare.unassigned_runs == 26 && bare.excluded_estimates == 12
+        let late: fleet.Blocks = read("blocks FEED 20261221 $moves --issues-only --updates $CHANNEL")?
+        assert late.blocks.len() == 1 && late.blocks[0].runs[1].turn_before.get()?.margin_seconds == .Some(-60)
+        let fleet: fleet.Fleet = read("fleet FEED 20261221 $moves")?
+        assert fleet.vehicles == 8 && fleet.runs == 46 && fleet.classes.fold(0u64) { sum, class => sum + class.vehicles } == 8
+        assert read<fleet.Fleet>("fleet FEED 20261221 --turnaround 300 --summary")?.vehicles == 36
+        assert read<fleet.Fleet>("fleet FEED 20261221 $moves --summary --updates $CHANNEL")?.vehicles == 9
+        let headways: report.Headways = read("headways FEED PIER 20261221 08:30 90 --updates $CHANNEL")?
+        assert headways.groups[0].longest_gap_seconds == 3720 && headways.groups[0].unserved_tail_seconds == 1500
+    }
+}
+
+test "holding the ferry reaches the park and moves four runs" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let held: fleet.Dispatch = read("dispatch FEED $PROTECT --updates $CHANNEL")?
+        assert [decision.status for decision in held.decisions] == [.Held, .Held, .Ready] && held.total_hold_seconds == 240
+        assert [(shift.trip_id.clone(), shift.delay_seconds) for shift in held.shifts] == [("F0833", 150), ("R0835", 60), ("L0850", 90), ("F0852", 150)]
+        let service = "--updates $CHANNEL --dispatch $PROTECT"
+        let plan: report.Plan = read("plan FEED RID PARK 20261221 07:56 --step-free $service")?
+        assert plan.journeys[0].arrival.iso() == "2026-12-21T08:59:30" && plan.conditions.dispatch.get()?.shifted_runs == 4
+        let checked: fleet.Connections = read("connections FEED 20261221 examples/operations/connections.csv $service")?
+        assert [review.margin_seconds for review in checked.connections] == [.Some(0), .Some(0), .Some(60)]
+        assert read<fleet.Blocks>("blocks FEED 20261221 $service")?.issues == 0
+        let broken: fleet.Dispatch = read("dispatch FEED $PROTECT --updates $CHANNEL --scenario $LIFT")?
+        assert broken.held_departures == 0 && broken.decisions[0].status == .NoPath
+    }
+}
+
+test "the study counts who gains and who loses" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let files = "FEED $PROTECT examples/operations/demand.csv"
+        let study: demand.Study = read("study $files --updates $CHANNEL --capacity examples/operations/capacity.csv")?
+        let change = study.change
+        assert change.earlier == 17 && change.later == 111 && change.same == 14 && change.gained == 8 && change.lost == 6 && change.net_saved_seconds == 50040
+        assert study.baseline.totals.served == 148 && study.proposed.totals.served == 150
+        assert study.proposed.loads.get()?.excess_passenger_seconds == 7320 && study.baseline.loads.get()?.overloaded_runs == 0
+        let stress: demand.Stress = read("stress $files examples/operations/delays.csv --updates $CHANNEL")?
+        assert stress.samples.len() == 13 && stress.proposed.served_weight == 14920 && stress.groups[0].proposed_weight == 60
+        assert shown("demand FEED 20261221 examples/operations/demand.csv --loads")?.contains("156 passengers")
+    }
+}
+
+test "reach and coverage as lists, JSON and maps" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let reach: report.Reach = read("reach FEED RID 20261221 07:56 62")?
+        assert reach.stops.len() == 12 && reach.stops[11].stop.stop_id == "PARK" && reach.stops[11].elapsed_seconds == 3720
+        assert !shown("reach FEED RID 20261221 07:56 62 --step-free --scenario $LIFT")?.contains("(PARK)")
+        let map = std.json.decode<report.CoverageMap>(shown("coverage FEED PARK 20261221 09:00 60 --arrive-by --step-free --scenario $LIFT --geojson")?)?
+        assert map.totals.lost == 5 && map.totals.unchanged == 4
+        let ride = std.json.decode<report.PlanMap>(shown("plan FEED MIL JR 20261221 08:02 --geojson")?)?.features[0].clone()
+        assert ride.properties.geometry_source == .Shape && ride.properties.shape_id == "RIDGE_OUT"
+    }
+}
+
+test "wrong words, files and combinations end with status 2 and say why" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        for (line, reason) in [
+            ("plan FEED RID PARK 20260229 08:00", "a date as YYYYMMDD"), ("plan FEED RID PARK 20261221 8am", "a time as HH:MM"),
+            ("plan FEED nowhere PARK 20261221 08:00", "unknown stop_id 'nowhere'"), ("plan FEED", "required"),
+            ("plan FEED RID PARK 20261221 08:00 --hours 169", "from 1 to 168"), ("plan FEED RID PARK 20261221 08:00 --json --geojson", "cannot be used with"),
+            ("plan FEED RID PARK 20261221 08:00 --arrive-by --arrive-by", "multiple times"), ("plan FEED RID PARK 20261221 08:00 --late 9", "--late"),
+            ("plan nowhere RID PARK 20261221 08:00", "nowhere"), ("plan FEED RID PARK 20261221 08:00 --updates missing.json", "missing.json: no such file"),
+            ("impact FEED RID PARK 20261221 08:00", "--updates, --scenario or --dispatch"), ("recover FEED RID PARK 20261221 08:00 --overrun 5", "--arrive-by"),
+            ("board FEED PIER 20261221 08:00 0", "from 1 to 200"), ("reach FEED RID 20261221 07:56 0", "from 1 to 10080"),
+            ("reach FEED RID 20261221 07:56 30 --hours 3", "--hours"), ("profile FEED RID PARK 20261221 07:00 30 --offset 1801", "past the end"),
+            ("headways FEED PIER 20261221 08:30 90 --calls", "--calls"), ("blocks FEED 20261221 --summary", "--summary"),
+            ("blocks FEED 20261222 --dispatch $PROTECT", "for service on 20261221"), ("dispatch FEED $PROTECT --dispatch x", "--dispatch"),
+            ("study FEED $PROTECT examples/operations/demand.csv --loads", "--loads"), ("demand FEED 20261221 groups --against x", "--against"),
+            ("changes FEED JCT --between R0800", "--between"), ("trip FEED nope", "unknown trip_id 'nope'"), ("fly FEED", "fly"),
+        ] {
+            let outcome = nightjar(line)?
+            assert outcome.code == 2 && outcome.out == "" && outcome.err.contains(reason)
+        }
+    }
+}
+
+test "an atlas is written once and only replaced on request" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture } {
+        let folder = std.r#test.TempDir.with_prefix("nightjar")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let path = std.path.join(folder.path(), "deep/day.json")
+        let line = "atlas FEED 20261221 07:00 120 $path --variants examples/guide.csv --with-recovery"
+        assert shown(line)?.contains("13 stops, 5 variants") && nightjar(line)?.err.contains("already exists") && nightjar("$line --replace")?.code == 0
+        let atlas = std.json.decode<atlas.Atlas>(std.sys.Fs.read_text(path)?)?
+        assert atlas.layers.len() == 5 && atlas.layers[4].reference_layer == .Some(1) && atlas.duration == 7200
+        for (options, reason) in [
+            ("--delays d", "--demand"), ("--capacity c", "--demand"), ("--demand d", "--variants"), ("--engine e", "--guide"),
+            ("--variants examples/guide.csv --demand examples/operations/demand.csv", "outside the window"),
+        ] {
+            assert nightjar("atlas FEED 20261221 07:00 60 $path --replace $options")?.err.contains(reason)
+        }
+        assert nightjar("atlas FEED 99991231 23:59 2 $path --replace")?.err.contains("9999")
+    }
+}

@@ -1,0 +1,147 @@
+namespace nightjar
+
+@derive(Copy)
+struct Date { day: clock.Day }
+
+impl cli.Value for Date {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
+        try { Date { day: clock.Day.parse(texts[0])? } } catch { clock.Invalid { text, expected } => fail cli.ValueError { text, expected } }
+    }
+}
+
+@derive(Copy)
+struct Time { time: clock.Time }
+
+impl cli.Value for Time {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
+        try { Time { time: clock.Time.parse_short(texts[0])? } } catch { clock.Invalid { text, expected } => fail cli.ValueError { text, expected } }
+    }
+}
+
+@derive(Copy)
+struct Seconds { count: u64 }
+
+impl cli.Value for Seconds {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } { Seconds { count: number(texts[0], 0, clock.DAY)? } }
+}
+
+@derive(Copy)
+struct Minutes { count: u64 }
+
+impl cli.Value for Minutes {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } { Minutes { count: number(texts[0], 1, 10_080)? } }
+}
+
+fn Minutes.seconds(minutes: Minutes) -> u64 { minutes.count * clock.MINUTE }
+
+@derive(Copy)
+struct Hours { count: u64 }
+
+impl cli.Value for Hours {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } { Hours { count: number(texts[0], 1, 168)? } }
+}
+
+@derive(Copy)
+struct Count { count: u64 }
+
+impl cli.Value for Count {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } { Count { count: number(texts[0], 1, 200)? } }
+}
+
+priv fn number(text: str, least: u64, most: u64) -> u64 fails { cli.ValueError } {
+    let value = std.num.parse_u64(text) ?? fail outside(text, least, most)
+    if value < least || value > most { fail outside(text, least, most) }
+    value
+}
+
+priv fn outside(text: str, least: u64, most: u64) -> cli.ValueError {
+    cli.ValueError { text: text.clone(), expected: "a whole number from $least to $most" }
+}
+
+@derive(cli.Value, Copy)
+enum Prefer {
+    Time
+    Rides
+    Walk
+}
+
+@derive(cli.Command, Copy)
+struct RiderOptions {
+    @cli.Command(section: "Rider", help: "Use only vehicles, stops and walks with confirmed step-free access")
+    step_free: bool
+    @cli.Command(section: "Rider", help: "Use only vehicles that take bicycles")
+    bike: bool
+    @cli.Command(section: "Rider", help: "Avoid boarding or alighting at estimated times")
+    scheduled_only: bool
+}
+
+fn RiderOptions.rider(options: RiderOptions) -> plan.Rider {
+    plan.Rider { step_free: options.step_free, bike: options.bike, scheduled_only: options.scheduled_only }
+}
+
+@derive(cli.Command, Copy)
+struct LimitOptions {
+    @cli.Command(section: "Rider", value_name: "N", help: "Board at most N vehicles, 0 for walking only")
+    max_rides: Option<u64>
+    @cli.Command(section: "Rider", value_name: "SECONDS", help: "Walk at most this long in the whole journey")
+    max_walk: Option<u64>
+    @cli.Command(section: "Rider", value_name: "SECONDS", default: "0", help: "Allow at least this long for every change of vehicle")
+    min_change: Seconds
+    @cli.Command(section: "Rider", value_name: "SECONDS", default: "0", help: "Keep this much spare at every change of vehicle")
+    buffer: Seconds
+}
+
+fn LimitOptions.limits(options: LimitOptions) -> plan.Limits {
+    let usual = plan.Limits {}
+    plan.Limits {
+        rides: std.num.min(options.max_rides ?? usual.rides, usual.rides),
+        walk: std.num.min(options.max_walk ?? usual.walk, usual.walk),
+        change: options.min_change.count, buffer: options.buffer.count,
+    }
+}
+
+fn Prefer.preference(prefer: Prefer) -> plan.Preference {
+    match prefer { .Time => .Time, .Rides => .Rides, .Walk => .Walk }
+}
+
+@derive(cli.Command)
+struct InputOptions {
+    @cli.Command(section: "Service", value_name: "FILE", help: "Apply delays and cancellations from a GTFS Realtime snapshot in JSON")
+    updates: Option<str>
+    @cli.Command(section: "Service", value_name: "FILE", help: "Close the stops, pathways, routes or trips listed in a CSV file")
+    scenario: Option<str>
+}
+
+@derive(cli.Command)
+struct ServiceOptions {
+    @cli.Command(section: "Service", value_name: "FILE", help: "Apply delays and cancellations from a GTFS Realtime snapshot in JSON")
+    updates: Option<str>
+    @cli.Command(section: "Service", value_name: "FILE", help: "Close the stops, pathways, routes or trips listed in a CSV file")
+    scenario: Option<str>
+    @cli.Command(section: "Service", value_name: "FILE", help: "Hold connections and turn vehicles around by this dispatch policy")
+    dispatch: Option<str>
+}
+
+fn InputOptions.files(options: InputOptions) -> load.Service {
+    load.Service { updates: options.updates.clone(), scenario: options.scenario.clone() }
+}
+
+fn ServiceOptions.files(options: ServiceOptions) -> load.Service {
+    load.Service { updates: options.updates.clone(), scenario: options.scenario.clone(), dispatch: options.dispatch.clone() }
+}
+
+fn ServiceOptions.require(options: ServiceOptions, command: str) fails { Misuse } {
+    if options.files().is_planned() { fail Misuse { why: "$command compares the timetable with changes: give --updates, --scenario or --dispatch" } }
+}

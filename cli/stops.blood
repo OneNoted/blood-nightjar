@@ -1,0 +1,98 @@
+namespace nightjar
+
+@derive(cli.Command)
+struct WindowArguments {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+    @cli.Command(positional: true, help: "Stop, station or platform")
+    stop: str
+    @cli.Command(positional: true, help: "Day as YYYYMMDD")
+    date: Date
+    @cli.Command(positional: true, help: "Local time as HH:MM or HH:MM:SS")
+    time: Time
+}
+
+@derive(cli.Command)
+struct Reach {
+    place: WindowArguments
+    @cli.Command(positional: true, help: "Time budget, waiting included")
+    minutes: Minutes
+    @cli.Command(help: "Find where you can still leave to arrive by the time")
+    arrive_by: bool
+    @cli.Command(value_name: "WHAT", default: "time", help: "What matters first")
+    prefer: Prefer
+    rider: RiderOptions
+    limits: LimitOptions
+    service: ServiceOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+    @cli.Command(conflicts: "json", help: "Print the stops as GeoJSON points")
+    geojson: bool
+}
+
+fn Reach.query(args: Reach) -> plan.Query {
+    plan.Query {
+        window: window_at(args.place.date, args.place.time, args.arrive_by, args.minutes.seconds()),
+        direction: if args.arrive_by { .Backward } else { .Forward }, prefer: args.prefer.preference(),
+        rider: args.rider.rider(), limits: args.limits.limits(),
+    }
+}
+
+fn Reach.run(args: Reach) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.place.feed)?
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let found = report.reach(timetable, args.place.stop, args.query())?
+    if args.geojson { std.json.encode(found.map()) } else if args.json { std.json.encode(found) } else { reach_text(found) }
+}
+
+fn Reach.compare(args: Reach) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError, Misuse } {
+    args.service.require("coverage")?
+    let library = load.Library.new()
+    let feed = library.feed(args.place.feed)?
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let found = report.coverage(timetable, args.place.stop, args.query())?
+    if args.geojson { std.json.encode(found.map(feed.places)) } else if args.json { std.json.encode(found) } else { coverage_text(found) }
+}
+
+@derive(cli.Command)
+struct Board {
+    place: WindowArguments
+    @cli.Command(positional: true, default: "10", help: "Number of departures")
+    limit: Count
+    @cli.Command(help: "List the stops after each departure")
+    calls: bool
+    rider: RiderOptions
+    service: ServiceOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Board.run(args: Board) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.place.feed)?
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let window = window_at(args.place.date, args.place.time, false, clock.DAY)
+    let found = report.board(timetable, args.place.stop, window, args.rider.rider(), args.limit.count, args.calls)?
+    if args.json { std.json.encode(found) } else { board_text(found) }
+}
+
+@derive(cli.Command)
+struct Headways {
+    place: WindowArguments
+    @cli.Command(positional: true, help: "Length of the window")
+    minutes: Minutes
+    rider: RiderOptions
+    service: ServiceOptions
+    @cli.Command(help: "Print JSON")
+    json: bool
+}
+
+fn Headways.run(args: Headways) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError } {
+    let library = load.Library.new()
+    let feed = library.feed(args.place.feed)?
+    let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
+    let window = window_at(args.place.date, args.place.time, false, args.minutes.seconds())
+    let found = report.headways(timetable, args.place.stop, window, args.rider.rider())?
+    if args.json { std.json.encode(found) } else { headways_text(found) }
+}

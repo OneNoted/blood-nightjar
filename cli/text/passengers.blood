@@ -1,0 +1,128 @@
+namespace nightjar
+
+fn demand_text(found: demand.DemandReport) -> str {
+    let totals = found.totals
+    let text = "${news(found.conditions)}${long_date(found.service_date)}: ${totals.served} of ${count(totals.passengers, "passenger")} arrive in time"
+    if totals.step_free_passengers > 0 { text.push(", ${totals.step_free_served} of ${totals.step_free_passengers} step-free") }
+    if totals.estimated_passengers > 0 { text.push("\n${totals.estimated_passengers} depend on estimated times") }
+    text.push("\n${count(totals.boardings, "boarding")}, ${hours(totals.ride_seconds)} riding, ${hours(totals.walk_seconds)} walking, ${hours(totals.wait_seconds)} waiting in total")
+    let grid = Grid {}
+    for group in found.groups { grid.add(group_cells(group)) }
+    text.push("\n${grid.text("  ")}")
+    if found.loads is .Some(loads) { text.push("\n\n${loads_text(loads)}") }
+    text
+}
+
+priv fn hours(seconds: u64) -> str { lasting(seconds - seconds % clock.MINUTE) }
+
+priv fn group_cells(group: demand.GroupJourney) -> Vec<str> {
+    let name = if group.step_free { "${group.group_id}, step-free" } else { group.group_id.clone() }
+    let trip = "${group.from_stop_id} to ${group.to_stop_id}"
+    let .Some(journey) = group.journey else {
+        return ["${group.passengers}", name, trip, "not by ${time_of(group.latest)}", ""]
+    }
+    let runs = ["[${run_name(leg)}]" for leg in journey.legs if leg.run is .Some(_)]
+    ["${group.passengers}", name, trip, "${time_of(journey.departure)} to ${time_of(journey.arrival)}", std.text.join(runs, " ")]
+}
+
+priv fn loads_text(loads: demand.Loads) -> str {
+    let text = "${count(loads.runs.len(), "run")} used, ${loads.checked_runs} with a known capacity, ${loads.overloaded_runs} over it"
+    if loads.overloaded_runs > 0 { text.push("\nUp to ${loads.peak_excess} people too many") }
+    for run in loads.runs {
+        text.push("\n\n${run.trip_id} ${short(run.start_time)}, at most ${run.peak} on board")
+        if run.capacity is .Some(limit) { text.push(" of $limit${if run.excess() > 0 { ", ${run.excess()} too many" } else { "" }}") }
+        text.push(mark(run.estimated, "estimated"))
+        let grid = Grid {}
+        for call in run.calls {
+            grid.add([
+                short(call.departure), call.stop_id.clone(), changed(call.boardings, "+"), changed(call.alightings, "-"),
+                if call.skipped { "skipped" } else { "${call.onward} on board" },
+            ])
+        }
+        text.push("\n${grid.text("  ")}")
+    }
+    text
+}
+
+priv fn changed(amount: u64, sign: str) -> str { if amount == 0 { "" } else { "$sign$amount" } }
+
+fn study_text(study: demand.Study) -> str {
+    let before = study.baseline.totals
+    let after = study.proposed.totals
+    let text = "${news(study.conditions)}Policy study for ${long_date(study.service_date)}"
+    text.push("\n${before.served} of ${count(before.passengers, "passenger")} arrive in time without the policy, ${after.served} with it")
+    text.push("\n${change_line(study.change)}")
+    if before.step_free_passengers > 0 { text.push("\nStep-free: ${change_line(study.step_free)}") }
+    let net = study.change.net_saved_seconds
+    text.push("\nFor the ${study.change.comparable} who arrive in both cases, ${hours(study.change.saved_seconds)} saved and ${hours(study.change.added_seconds)} added")
+    text.push(", ${hours(net.abs().to_u64())} ${if net < 0 { "lost" } else { "gained" }} in total")
+    if study.baseline.loads is .Some(loads) { text.push("\n${peaks_text("Without the policy", loads)}") }
+    if study.proposed.loads is .Some(loads) { text.push("\n${peaks_text("With the policy", loads)}") }
+    let grid = Grid {}
+    for row in study.groups {
+        let change = if row.arrival_change_seconds is .Some(seconds) { signed(seconds) } else { row.outcome.name() }
+        grid.add(["${row.passengers}", row.group_id.clone(), arrival_cell(row.before), arrival_cell(row.after), change])
+    }
+    "$text\n${grid.text("  ")}"
+}
+
+priv fn change_line(change: demand.Change) -> str {
+    let parts: Vec<str> = []
+    for (amount, word) in [
+        (change.earlier, "earlier"), (change.later, "later"), (change.same, "at the same time"), (change.gained, "now in time"),
+        (change.lost, "no longer in time"), (change.unavailable, "in neither case"),
+    ] {
+        if amount > 0 { parts.push("$amount $word") }
+    }
+    std.text.join(parts, ", ")
+}
+
+priv fn arrival_cell(at: Option<clock.Instant>) -> str { if at is .Some(instant) { time_of(instant) } else { "-" } }
+
+priv fn peaks_text(title: str, loads: demand.PeakLoads) -> str {
+    let text = "$title ${count(loads.overloaded_runs, "run")} of ${loads.checked_runs} checked over capacity"
+    for peak in loads.peaks {
+        let limit = peak.capacity ?? continue
+        if peak.peak > limit { text.push("\n  ${peak.trip_id} leaves ${peak.stop_id} with ${peak.peak} on board, room for $limit") }
+    }
+    text
+}
+
+fn stress_text(stress: demand.Stress) -> str {
+    let total = stress.total_weight
+    let before = stress.baseline
+    let after = stress.proposed
+    let text = "${news(stress.conditions)}${stress.trip_id} arriving later and later at ${stress.stop_id} on ${long_date(stress.service_date)}"
+    text.push("\n${count(stress.samples.len(), "sample")}, ${count(stress.passengers, "passenger")}, ${stress.searches} searches")
+    text.push("\nIn time on average: ${mean(before.served_weight, total)} without the policy, ${mean(after.served_weight, total)} with it")
+    if stress.step_free_passengers > 0 {
+        text.push("\nStep-free: ${mean(before.step_free_served_weight, total)} without, ${mean(after.step_free_served_weight, total)} with")
+    }
+    text.push("\nAt worst: ${worst_text(before)} without, ${worst_text(after)} with")
+    if stress.with_capacity {
+        text.push("\nOver capacity: ${share(before.overload_weight, total)} of the time without, ${share(after.overload_weight, total)} with")
+        if before.unchecked_weight + after.unchecked_weight > 0 { text.push("\nSome runs have no known capacity") }
+    }
+    let samples = Grid {}
+    for sample in stress.samples {
+        let dispatch = sample.proposed.dispatch ?? continue
+        samples.add([
+            "+${lasting(sample.extra_seconds)}", short(sample.input_arrival), share(sample.weight, total),
+            "${sample.baseline.served} without", "${sample.proposed.served} with",
+            if dispatch.held_departures > 0 { "${count(dispatch.held_departures, "departure")} held ${lasting(dispatch.total_hold_seconds)}" } else { "no holds" },
+        ])
+    }
+    let groups = Grid {}
+    for group in stress.groups {
+        groups.add(["${group.passengers}", group.group_id.clone(), share(group.baseline_weight, total), share(group.proposed_weight, total)])
+    }
+    "$text\n${samples.text("  ")}\n\nHow often each group is in time, without and with the policy\n${groups.text("  ")}"
+}
+
+priv fn worst_text(case: demand.Reliability) -> str { "${case.worst_served} at +${lasting(case.worst_extra_seconds)}" }
+
+priv fn mean(weight: u64, total: u64) -> str { decimal(weight * 10 / total) }
+
+priv fn share(weight: u64, total: u64) -> str { "${decimal(weight * 1000 / total)} %" }
+
+priv fn decimal(tenths: u64) -> str { if tenths % 10 == 0 { "${tenths / 10}" } else { "${tenths / 10}.${tenths % 10}" } }

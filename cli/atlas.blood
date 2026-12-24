@@ -1,0 +1,77 @@
+namespace nightjar
+
+@derive(cli.Command)
+struct ExportAtlas {
+    @cli.Command(positional: true, help: "Folder with the GTFS tables")
+    feed: str
+    @cli.Command(positional: true, help: "Day as YYYYMMDD")
+    date: Date
+    @cli.Command(positional: true, help: "Start as HH:MM or HH:MM:SS")
+    time: Time
+    @cli.Command(positional: true, help: "Length of the window")
+    minutes: Minutes
+    @cli.Command(positional: true, help: "File to write")
+    output: str
+    @cli.Command(section: "Contents", value_name: "FILE", help: "Offer only the stops in a CSV file (default: every platform and entrance)")
+    sites: Option<str>
+    @cli.Command(section: "Contents", value_name: "FILE", help: "Add the variants of the service listed in a CSV file")
+    variants: Option<str>
+    @cli.Command(section: "Contents", help: "Add a second index for step-free travel")
+    include_step_free: bool
+    @cli.Command(section: "Contents", help: "Add the way on after every missed connection")
+    with_recovery: bool
+    @cli.Command(section: "Contents", value_name: "FILE", require: "variants", help: "Study what each dispatch policy does to these passenger groups")
+    demand: Option<str>
+    @cli.Command(section: "Contents", value_name: "FILE", require: "demand", help: "Compare loads with the capacity of each route")
+    capacity: Option<str>
+    @cli.Command(section: "Contents", value_name: "FILE", require: "demand", help: "Repeat the study for these delay samples")
+    delays: Option<str>
+    @cli.Command(section: "Guide", value_name: "FOLDER", help: "Write a page from index.html, guide.css and guide.js instead of JSON")
+    guide: Option<str>
+    @cli.Command(section: "Guide", value_name: "FILE", require: "guide", help: "WebAssembly library for the page, so that it can answer for other days")
+    engine: Option<str>
+    @cli.Command(help: "Overwrite the file if it exists")
+    replace: bool
+}
+
+fn ExportAtlas.run(args: ExportAtlas) -> str needs { std.sys.Fs }
+    fails { input.Error, atlas.Error, atlas.PageError, std.sys.IoError, Misuse } {
+    if !args.replace && std.sys.Fs.exists(args.output)? { fail Misuse { why: "${args.output} already exists, use --replace to overwrite it" } }
+    let library = load.Library.new()
+    let request = load.AtlasRequest {
+        feed: args.feed.clone(), date: args.date.day, time: args.time.time, minutes: args.minutes.count, sites: args.sites.clone(),
+        variants: args.variants.clone(), demand: args.demand.clone(), capacity: args.capacity.clone(), delays: args.delays.clone(),
+        step_free: args.include_step_free, recovery: args.with_recovery,
+    }
+    if request.date.at(request.time).plus(args.minutes.seconds()) > clock.LAST { fail Misuse { why: "the window ends after the year 9999" } }
+    let feed = library.feed(args.feed)?
+    let atlas = library.atlas(feed, request)?
+    if args.demand is .Some(_) && !atlas.layers.any({ layer => layer.study is .Some(_) }) {
+        fail Misuse { why: "--demand needs a dispatch policy among the variants" }
+    }
+    let document = if args.guide is .Some(folder) { fill_guide(folder, args.engine, library, request, atlas)? } else { std.json.encode(atlas) }
+    let folder = std.path.parent(args.output) ?? ""
+    if folder != "" { std.sys.Fs.make_dir_all(folder)? }
+    std.sys.Fs.write_atomic(args.output, document)?
+    "${args.output}: ${count(atlas.sites.len(), "stop")}, ${count(atlas.layers.len(), "variant")}, ${atlas.journeys()} journeys from ${atlas.searches()} searches"
+}
+
+@derive(std.Json)
+struct Inputs { files: Map<str, str>, request: load.AtlasRequest }
+
+priv fn fill_guide(folder: str, engine: Option<str>, library: load.Library, request: load.AtlasRequest, data: atlas.Atlas) -> str
+    needs { std.sys.Fs } fails { input.Error, atlas.PageError, std.sys.IoError } {
+    let web = load.Library.new()
+    let page = web.read(std.path.join(folder, "index.html"))?
+    let parts: Map<str, str> = Map.new()
+    for marker in atlas.markers(page) {
+        let content = match marker.name {
+            "atlas.json" => std.json.encode(data),
+            "inputs.json" => std.json.encode(Inputs { files: library.texts.clone(), request: request.clone() }),
+            "nightjar.wasm" => if engine is .Some(path) { std.enc.base64_str(std.sys.Fs.read(path)?, .Standard) } else { "" },
+            name => web.read(std.path.join(folder, name))?,
+        }
+        parts.insert(marker.name.clone(), content)
+    }
+    atlas.fill_page(page, parts)?
+}

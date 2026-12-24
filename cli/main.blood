@@ -1,0 +1,133 @@
+namespace nightjar
+
+const VERSION: str = "0.12.0"
+
+struct Misuse { why: str }
+
+@derive(cli.Command)
+@cli.Command(about: "Plan public transport journeys from GTFS timetables")
+enum Command {
+    @cli.Command(help: "Find the best journeys between two stops")
+    Plan { args: Plan }
+    @cli.Command(help: "List every useful departure between two stops in a window")
+    Profile { args: Profile }
+    @cli.Command(help: "Show the way on after every missed connection")
+    Recover { args: Recover }
+    @cli.Command(help: "Compare a journey with and without changes to the service")
+    Impact { args: Impact }
+    @cli.Command(help: "Show the next departures from a stop")
+    Board { args: Board }
+    @cli.Command(help: "Measure how often a stop is served")
+    Headways { args: Headways }
+    @cli.Command(help: "List the stops in reach within a time budget")
+    Reach { args: Reach }
+    @cli.Command(help: "Compare the stops in reach with and without changes to the service")
+    Coverage { args: Reach }
+    @cli.Command(help: "Check whether vehicles can work their published blocks")
+    Blocks { args: Blocks }
+    @cli.Command(help: "Find the smallest fleet that runs a day")
+    Fleet { args: Fleet }
+    @cli.Command(help: "Check timed connections against the hold each may ask for")
+    Connections { args: Connections }
+    @cli.Command(help: "Simulate held connections and late vehicles")
+    Dispatch { args: Dispatch }
+    @cli.Command(help: "Send passenger groups through the timetable and count loads")
+    Demand { args: Demand }
+    @cli.Command(help: "Judge a dispatch policy by what it does to passengers")
+    Study { args: Study }
+    @cli.Command(help: "Repeat a study with one arrival later and later")
+    Stress { args: Stress }
+    @cli.Command(help: "Export every journey in a window as JSON or an offline page")
+    Atlas { args: ExportAtlas }
+    @cli.Command(help: "Check a feed and count what is in it")
+    Validate { args: FeedArguments }
+    @cli.Command(help: "Search stops by name, ID or public code")
+    Stops { args: Stops }
+    @cli.Command(help: "Count the runs of every route on a day")
+    Routes { args: DayArguments }
+    @cli.Command(help: "List the services that run on a day")
+    Services { args: DayArguments }
+    @cli.Command(help: "Show the calls of a trip")
+    Trip { args: ShowTrip }
+    @cli.Command(help: "Show the way on foot between two places in a station")
+    Walk { args: ShowWalk }
+    @cli.Command(help: "Explain the transfer rules at a stop")
+    Changes { args: ShowChanges }
+    @cli.Command(help: "Show what a GTFS Realtime snapshot changes")
+    Updates { args: ShowUpdates }
+    @cli.Command(help: "Say when a service time such as 24:20 is on the calendar")
+    When {
+        @cli.Command(positional: true, help: "Service day as YYYYMMDD")
+        date: Date
+        @cli.Command(positional: true, help: "Service time as HH:MM or HH:MM:SS, up to 47:59:59")
+        time: Time
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { run(std.os.args()) }
+
+fn run(words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let command = try { cli.parse_versioned<Command>("nightjar", "nightjar $VERSION", words)? } catch { usage => return cli.report(usage) }
+    let output = try { command.output()? } catch {
+        input.Error { file, line, problem } => return complain(input.explain(file, line, problem)),
+        gtfs.Unknown { id, missing } => return complain(gtfs.Unknown { id, missing }.message()),
+        fleet.Error { problem } => return complain(problem.text()),
+        demand.Error { problem } => return complain(problem.text()),
+        atlas.Error { problem } => return complain(problem.text()),
+        Misuse { why } => return complain(why),
+        std.sys.IoError { kind, path } => return complain("$path: ${describe(kind)}"),
+        fault => return complain(fault.message()),
+    }
+    output.push("\n")
+    try { let _ = std.sys.Stdio.write_out_or_broken_pipe(output)? } catch {
+        std.sys.IoError { kind, .. } => return complain("cannot write the output: ${describe(kind)}")
+    }
+    0
+}
+
+priv fn complain(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("nightjar: $text")
+    2
+}
+
+priv fn describe(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "no such file or folder",
+        .Denied => "permission denied",
+        .IsDir => "this is a folder",
+        .NotDir => "part of this path is not a folder",
+        .Exists => "the file already exists",
+        _ => "$kind",
+    }
+}
+
+priv fn Command.output(command: Command) -> str needs { std.sys.Fs }
+    fails { input.Error, gtfs.Unknown, fleet.Error, demand.Error, atlas.Error, atlas.PageError, std.sys.IoError, Misuse } {
+    match command {
+        .Plan(args) => args.run()?,
+        .Profile(args) => args.run()?,
+        .Recover(args) => args.run()?,
+        .Impact(args) => args.run()?,
+        .Board(args) => args.run()?,
+        .Headways(args) => args.run()?,
+        .Reach(args) => args.run()?,
+        .Coverage(args) => args.compare()?,
+        .Blocks(args) => args.run()?,
+        .Fleet(args) => args.run()?,
+        .Connections(args) => args.run()?,
+        .Dispatch(args) => args.run()?,
+        .Demand(args) => args.run()?,
+        .Study(args) => args.run()?,
+        .Stress(args) => args.run()?,
+        .Atlas(args) => args.run()?,
+        .Validate(args) => args.validate()?,
+        .Stops(args) => args.run()?,
+        .Routes(args) => args.routes()?,
+        .Services(args) => args.services()?,
+        .Trip(args) => args.run()?,
+        .Walk(args) => args.run()?,
+        .Changes(args) => args.run()?,
+        .Updates(args) => args.run()?,
+        .When { date, time } => moment(date.day.at(time.time)),
+    }
+}
