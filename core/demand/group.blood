@@ -53,7 +53,7 @@ priv fn read_group(rows: input.Rows, places: gtfs.Places, day: clock.Day) -> Gro
         clock.Invalid { expected, .. } => fail rows.malformed("ready", text, expected)
     }
     let at = day.at(ready)
-    let window = clock.Window.after(at, rows.positive("minutes", 10_080)? * clock.MINUTE)
+    let window = clock.Window.after(at, rows.positive("minutes", clock.WEEK_MINUTES)? * clock.MINUTE)
     let passengers = rows.positive("passengers", 1_000_000)?
     Group { id, from, to, ready: at, latest: window.to, passengers, step_free: rows.code("step_free", 1)? == .Some(1) }
 }

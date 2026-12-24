@@ -128,6 +128,6 @@ priv fn Command.output(command: Command) -> str needs { std.sys.Fs }
         .Walk(args) => args.run()?,
         .Changes(args) => args.run()?,
         .Updates(args) => args.run()?,
-        .When { date, time } => moment(date.day.at(time.time)),
+        .When { date, time } => moment(moment_at(date, time)?),
     }
 }

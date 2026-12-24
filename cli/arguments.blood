@@ -39,7 +39,7 @@ struct Minutes { count: u64 }
 impl cli.Value for Minutes {
     fn kind() -> cli.Kind { .One }
     fn choices() -> Vec<str> { [] }
-    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } { Minutes { count: number(texts[0], 1, 10_080)? } }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } { Minutes { count: number(texts[0], 1, clock.WEEK_MINUTES)? } }
 }
 
 fn Minutes.seconds(minutes: Minutes) -> u64 { minutes.count * clock.MINUTE }

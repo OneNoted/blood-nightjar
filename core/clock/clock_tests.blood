@@ -40,7 +40,10 @@ test "service time spills over months, years and weekdays" {
 }
 
 test "windows stop at both ends of the calendar" {
-    assert Window.after(LAST, DAY).to == LAST
+    let late = Day.parse("99991231")?.at(Time.parse("47:59:59")?)
+    for window in [Window.after(LAST, DAY), Window.after(late, DAY), Window.before(late, 0)] {
+        assert window.from == LAST && window.to == LAST
+    }
     let first = Window.before(Day.parse("00010101")?.at(Time.parse_short("00:20")?), 168 * HOUR)
     assert first.from.second == 0 && first.seconds() == 1200
 }

@@ -31,6 +31,21 @@ test "a session draws an atlas of its files" {
     assert atlas.layers.len() == 1 && atlas.layers[0].standard.journeys.len() == 2
 }
 
+test "numbers without a limit and the last day of the calendar are no trouble" {
+    let session = Session.open(FEED)?
+    let huge = std.u64.MAX
+    for ask in [
+        "{\"about\":\"trip\",\"from\":\"A\",\"to\":\"B\"}", "{\"about\":\"recovery\",\"from\":\"A\",\"to\":\"B\",\"late\":$huge}",
+        "{\"about\":\"board\",\"stop\":\"A\",\"limit\":$huge}", "{\"about\":\"reach\",\"stop\":\"A\"}",
+    ] {
+        for more in [",\"min_change\":$huge,\"buffer\":$huge", ",\"minutes\":$huge,\"max_rides\":$huge,\"max_walk\":$huge,\"alternatives\":$huge", ",\"arrive_by\":true"] {
+            assert !session.ask(question(ask, more)).contains("error")
+            assert !session.ask(question(ask, more).replace("20261225", "99991231").replace("07:30", "47:59:59")).contains("error")
+        }
+    }
+    assert !session.atlas("{\"feed\":\"town\",\"date\":\"20261225\",\"time\":\"08:00\",\"minutes\":$huge}").contains("error")
+}
+
 test "a session answers mistakes with a reason" {
     let session = Session.open(FEED)?
     for (text, reason) in [

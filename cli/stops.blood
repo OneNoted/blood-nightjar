@@ -30,19 +30,19 @@ struct Reach {
     geojson: bool
 }
 
-fn Reach.query(args: Reach) -> plan.Query {
+fn Reach.query(args: Reach) -> plan.Query fails { Misuse } {
     plan.Query {
-        window: window_at(args.place.date, args.place.time, args.arrive_by, args.minutes.seconds()),
+        window: window_at(args.place.date, args.place.time, args.arrive_by, args.minutes.seconds())?,
         direction: if args.arrive_by { .Backward } else { .Forward }, prefer: args.prefer.preference(),
         rider: args.rider.rider(), limits: args.limits.limits(),
     }
 }
 
-fn Reach.run(args: Reach) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError } {
+fn Reach.run(args: Reach) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError, Misuse } {
     let library = load.Library.new()
     let feed = library.feed(args.place.feed)?
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
-    let found = report.reach(timetable, args.place.stop, args.query())?
+    let found = report.reach(timetable, args.place.stop, args.query()?)?
     if args.geojson { std.json.encode(found.map()) } else if args.json { std.json.encode(found) } else { reach_text(found, feed.places) }
 }
 
@@ -51,7 +51,7 @@ fn Reach.compare(args: Reach) -> str needs { std.sys.Fs } fails { input.Error, g
     let library = load.Library.new()
     let feed = library.feed(args.place.feed)?
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
-    let found = report.coverage(timetable, args.place.stop, args.query())?
+    let found = report.coverage(timetable, args.place.stop, args.query()?)?
     if args.geojson { std.json.encode(found.map(feed.places)) } else if args.json { std.json.encode(found) } else { coverage_text(found, feed.places) }
 }
 
@@ -68,11 +68,11 @@ struct Board {
     json: bool
 }
 
-fn Board.run(args: Board) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError } {
+fn Board.run(args: Board) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError, Misuse } {
     let library = load.Library.new()
     let feed = library.feed(args.place.feed)?
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
-    let window = window_at(args.place.date, args.place.time, false, clock.DAY)
+    let window = window_at(args.place.date, args.place.time, false, clock.DAY)?
     let found = report.board(timetable, args.place.stop, window, args.rider.rider(), args.limit.count, args.calls)?
     if args.json { std.json.encode(found) } else { board_text(found, feed.places) }
 }
@@ -88,11 +88,11 @@ struct Headways {
     json: bool
 }
 
-fn Headways.run(args: Headways) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError } {
+fn Headways.run(args: Headways) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError, Misuse } {
     let library = load.Library.new()
     let feed = library.feed(args.place.feed)?
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
-    let window = window_at(args.place.date, args.place.time, false, args.minutes.seconds())
+    let window = window_at(args.place.date, args.place.time, false, args.minutes.seconds())?
     let found = report.headways(timetable, args.place.stop, window, args.rider.rider())?
     if args.json { std.json.encode(found) } else { headways_text(found, feed.places) }
 }

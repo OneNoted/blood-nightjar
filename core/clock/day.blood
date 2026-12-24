@@ -3,6 +3,8 @@ namespace clock
 pub const MINUTE: u64 = 60
 pub const HOUR: u64 = 3600
 pub const DAY: u64 = 86400
+pub const WEEK: u64 = 604800
+pub const WEEK_MINUTES: u64 = WEEK / MINUTE
 
 priv const UNIX_EPOCH: i64 = 719162
 priv const LAST_DAY: u64 = 3652058

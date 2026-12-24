@@ -35,7 +35,7 @@ pub fn Rider.uses_call(rider: Rider, call: gtfs.Call, timetable: live.Timetable)
 @derive(Copy)
 pub struct Limits {
     pub rides: u64 = 4_294_967_295
-    pub walk: u64 = 604_800
+    pub walk: u64 = clock.WEEK
     pub change: u64 = 0
     pub buffer: u64 = 0
 }

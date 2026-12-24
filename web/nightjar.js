@@ -37,6 +37,7 @@ globalThis.Nightjar = class Nightjar {
 
   #receive(length) {
     const size = length >>> 0;
+    if (!size) throw new Error("This Nightjar is closed, open it again");
     const answer = this.#borrow(size, at => {
       this.#library.nightjar_reply(this.#handle, at, size);
       return JSON.parse(new TextDecoder().decode(new Uint8Array(this.#library.memory.buffer, at, size)));

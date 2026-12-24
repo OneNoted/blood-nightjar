@@ -27,11 +27,13 @@ pub fn Instant.iso(at: Instant) -> str { "${at.day().iso()}T${at.time().text()}"
 pub struct Window { pub from: Instant, pub to: Instant }
 
 pub fn Window.after(at: Instant, seconds: u64) -> Window {
-    Window { from: at, to: at.plus(std.num.min(seconds, LAST.since(at))) }
+    let from = std.num.min(at, LAST)
+    Window { from, to: from.plus(std.num.min(seconds, LAST.since(from))) }
 }
 
 pub fn Window.before(at: Instant, seconds: u64) -> Window {
-    Window { from: at.minus(std.num.min(seconds, at.second)), to: at }
+    let to = std.num.min(at, LAST)
+    Window { from: to.minus(std.num.min(seconds, to.second)), to }
 }
 
 pub fn Window.contains(window: Window, at: Instant) -> bool { at >= window.from && at <= window.to }

@@ -48,7 +48,10 @@ priv fn Session.answer(mut session: Session, text: [u8]) -> str needs { std.sys.
     let query = question.query()
     match question.ask {
         .Trip { from, to } => std.json.encode(report.plan_trip(timetable, from, to, query)?),
-        .Recovery { from, to, late } => std.json.encode(report.recover(timetable, from, to, query, late, 0)?),
+        .Recovery { from, to, late } => {
+            let lost = late.map { move seconds => std.num.min(seconds, clock.DAY) }
+            std.json.encode(report.recover(timetable, from, to, query, lost, 0)?)
+        }
         .Board { stop, limit, calls } => std.json.encode(report.board(timetable, stop, query.window, query.rider, std.num.min(limit, 200), calls)?),
         .Reach { stop } => std.json.encode(report.reach(timetable, stop, query)?),
     }

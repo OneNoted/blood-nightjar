@@ -26,16 +26,22 @@ struct SearchOptions {
     prefer: Prefer
 }
 
-fn query_at(trip: TripArguments, search: SearchOptions, rider: RiderOptions, limits: LimitOptions) -> plan.Query {
+fn query_at(trip: TripArguments, search: SearchOptions, rider: RiderOptions, limits: LimitOptions) -> plan.Query fails { Misuse } {
     plan.Query {
-        window: window_at(trip.date, trip.time, search.arrive_by, search.hours.count * clock.HOUR),
+        window: window_at(trip.date, trip.time, search.arrive_by, search.hours.count * clock.HOUR)?,
         direction: if search.arrive_by { .Backward } else { .Forward }, prefer: search.prefer.preference(),
         alternatives: search.alternatives.count, rider: rider.rider(), limits: limits.limits(),
     }
 }
 
-fn window_at(date: Date, time: Time, arrive_by: bool, seconds: u64) -> clock.Window {
+fn moment_at(date: Date, time: Time) -> clock.Instant fails { Misuse } {
     let at = date.day.at(time.time)
+    if at > clock.LAST { fail Misuse { why: "${time.time.text()} on this day is after the year 9999" } }
+    at
+}
+
+fn window_at(date: Date, time: Time, arrive_by: bool, seconds: u64) -> clock.Window fails { Misuse } {
+    let at = moment_at(date, time)?
     if arrive_by { clock.Window.before(at, seconds) } else { clock.Window.after(at, seconds) }
 }
 
@@ -52,12 +58,12 @@ struct Plan {
     geojson: bool
 }
 
-fn Plan.run(args: Plan) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError } {
+fn Plan.run(args: Plan) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError, Misuse } {
     let Plan { trip, .. } = args
     let library = load.Library.new()
     let feed = library.feed(trip.feed)?
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
-    let query = query_at(trip, args.search, args.rider, args.limits)
+    let query = query_at(trip, args.search, args.rider, args.limits)?
     if args.geojson { return std.json.encode(report.plan_map(timetable, library.shapes(trip.feed, feed.lines)?, trip.from, trip.to, query)?) }
     let found = report.plan_trip(timetable, trip.from, trip.to, query)?
     if args.json { std.json.encode(found) } else { plan_text(found, feed.places) }
@@ -84,7 +90,7 @@ fn Profile.run(args: Profile) -> str needs { std.sys.Fs } fails { input.Error, g
     let library = load.Library.new()
     let feed = library.feed(trip.feed)?
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
-    let window = window_at(trip.date, trip.time, false, args.minutes.seconds())
+    let window = window_at(trip.date, trip.time, false, args.minutes.seconds())?
     if args.offset > window.seconds() { fail Misuse { why: "--offset is past the end of the window" } }
     let query = plan.Query { window, rider: args.rider.rider(), limits: args.limits.limits() }
     let found = report.profile(timetable, trip.from, trip.to, query, args.offset, args.limit.count)?
@@ -106,12 +112,12 @@ struct Recover {
     json: bool
 }
 
-fn Recover.run(args: Recover) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError } {
+fn Recover.run(args: Recover) -> str needs { std.sys.Fs } fails { input.Error, gtfs.Unknown, fleet.Error, std.sys.IoError, Misuse } {
     let trip = args.trip
     let library = load.Library.new()
     let feed = library.feed(trip.feed)?
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
-    let query = query_at(trip, args.search, args.rider, args.limits)
+    let query = query_at(trip, args.search, args.rider, args.limits)?
     let late = args.late.map { move seconds => seconds.count }
     let overrun = args.overrun.map_or(0) { move minutes => minutes.seconds() }
     let found = report.recover(timetable, trip.from, trip.to, query, late, overrun)?
@@ -135,6 +141,6 @@ fn Impact.run(args: Impact) -> str needs { std.sys.Fs } fails { input.Error, gtf
     let library = load.Library.new()
     let feed = library.feed(trip.feed)?
     let timetable = live.Timetable { feed, changes: library.changes(feed, args.service.files())? }
-    let found = report.impact(timetable, trip.from, trip.to, query_at(trip, args.search, args.rider, args.limits))?
+    let found = report.impact(timetable, trip.from, trip.to, query_at(trip, args.search, args.rider, args.limits)?)?
     if args.json { std.json.encode(found) } else { impact_text(found, feed.places) }
 }

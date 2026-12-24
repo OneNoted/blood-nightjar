@@ -23,7 +23,7 @@ pub struct Question {
     pub bike: bool = false
     pub scheduled_only: bool = false
     pub max_rides: u64 = 100
-    pub max_walk: u64 = 604_800
+    pub max_walk: u64 = clock.WEEK
     pub min_change: u64 = 0
     pub buffer: u64 = 0
     pub updates: Option<str>
@@ -33,12 +33,15 @@ pub struct Question {
 
 pub fn Question.query(question: Question) -> plan.Query {
     let at = question.date.at(question.time)
-    let seconds = std.num.min(question.minutes, 10_080) * clock.MINUTE
+    let seconds = std.num.min(question.minutes, clock.WEEK_MINUTES) * clock.MINUTE
     plan.Query {
         window: if question.arrive_by { clock.Window.before(at, seconds) } else { clock.Window.after(at, seconds) },
         direction: if question.arrive_by { .Backward } else { .Forward }, prefer: question.prefer,
         alternatives: std.num.clamp(question.alternatives, 1, 200),
         rider: plan.Rider { step_free: question.step_free, bike: question.bike, scheduled_only: question.scheduled_only },
-        limits: plan.Limits { rides: question.max_rides, walk: question.max_walk, change: question.min_change, buffer: question.buffer },
+        limits: plan.Limits {
+            rides: question.max_rides, walk: question.max_walk,
+            change: std.num.min(question.min_change, clock.DAY), buffer: std.num.min(question.buffer, clock.DAY),
+        },
     }
 }

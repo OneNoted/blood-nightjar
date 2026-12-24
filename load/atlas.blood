@@ -18,7 +18,7 @@ pub struct AtlasRequest {
 pub fn Library.atlas(mut library: Library, feed: gtfs.Feed, request: AtlasRequest) -> atlas.Atlas needs { std.sys.Fs }
     fails { input.Error, atlas.Error, std.sys.IoError } {
     let options = atlas.Options {
-        window: clock.Window.after(request.date.at(request.time), request.minutes * clock.MINUTE),
+        window: clock.Window.after(request.date.at(request.time), std.num.min(request.minutes, clock.WEEK_MINUTES) * clock.MINUTE),
         sites: if request.sites is .Some(path) { atlas.parse_sites(path, library.read(path)?, feed.places)? } else { atlas.every_site(feed.places) },
         step_free: request.step_free, recovery: request.recovery, capacities: library.capacities(request.capacity, feed.lines)?,
     }
