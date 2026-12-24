@@ -73,8 +73,8 @@ cp site/*.js site/style.css site/sofia.woff2 site/mark.svg site/*.png site/*.web
 cp site/open/*.js "$out/open"
 chmod 644 "$out/nightjar.wasm"
 
-awk '
+awk -v own="img-src 'self' data:" '
     FNR == NR { head = head $0 "\n"; next }
     /^<title>/ { printf "%s", head; next }
-    /Content-Security-Policy/ { sub(/img-src data:/, "img-src \x27self\x27 data:") }
+    /Content-Security-Policy/ { sub(/img-src data:/, own) }
     { print }' site/guide.html build/bracken.html > "$out/guide/index.html"
