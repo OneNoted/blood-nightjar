@@ -1,0 +1,113 @@
+namespace plan
+
+@derive(Copy)
+pub struct Departure {
+    pub at: clock.Instant
+    pub run: live.Run
+    pub call: u64
+    pub stop: gtfs.StopId
+    pub estimated: bool
+}
+
+@derive(Copy)
+pub struct Offering {
+    pub series: live.Series
+    pub call: u64
+    pub stop: gtfs.StopId
+    pub offset: u64
+    pub first: clock.Instant
+    pub last: clock.Instant
+    pub estimated: bool
+}
+
+pub fn Offering.runs(offering: Offering) -> u64 { live.runs_between(offering.first, offering.last, offering.series.step) }
+
+pub fn Offering.departure(offering: Offering, timetable: live.Timetable, at: clock.Instant) -> Departure {
+    Departure {
+        at, run: timetable.run(offering.series, at.minus(offering.offset)), call: offering.call, stop: offering.stop,
+        estimated: offering.estimated,
+    }
+}
+
+pub fn Offering.next(offering: Offering, at: clock.Instant) -> Option<clock.Instant> {
+    if at >= offering.last { .None } else { .Some(at.plus(offering.series.step)) }
+}
+
+pub fn offerings(timetable: live.Timetable, stops: Set<gtfs.StopId>, window: clock.Window, rider: Rider) -> Vec<Offering> {
+    let found: Vec<Offering> = []
+    for series in timetable.series(window) {
+        if !rider.takes_trip(timetable.feed.trip(series.trip), series) { continue }
+        let calls = timetable.calls(series.trip, series.revision)
+        for index in 0..calls.len() {
+            let call = calls[index]
+            if !stops.contains(call.stop) || !Direction.Forward.starts_at(calls, index) || !rider.uses_call(call, timetable) { continue }
+            let offset = call.departure.since(calls[0].departure)
+            let first = series.first_by(offset, window.from) ?? continue
+            let last = series.last_by(offset, window.to) ?? continue
+            if first > last { continue }
+            found.push(Offering {
+                series, call: index, stop: call.stop, offset, first: first.plus(offset), last: last.plus(offset),
+                estimated: series.estimated || call.is_estimated(),
+            })
+        }
+    }
+    found
+}
+
+pub fn departures(timetable: live.Timetable, stops: Vec<gtfs.StopId>, window: clock.Window, rider: Rider, limit: u64) -> Vec<Departure> {
+    let board: Vec<Departure> = []
+    for offering in offerings(timetable, set_of(stops), window, rider) {
+        let at = offering.first
+        for _ in 0..limit {
+            board.push(offering.departure(timetable, at))
+            at = offering.next(at) ?? break
+        }
+    }
+    board.sort_by_key { departure => departure.at }
+    board.truncate(limit)
+    board
+}
+
+pub fn set_of(stops: Vec<gtfs.StopId>) -> Set<gtfs.StopId> {
+    let set: Set<gtfs.StopId> = Set.new()
+    for stop in stops { let _ = set.insert(stop) }
+    set
+}
+
+@derive(Copy, Eq, std.Name, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Dropoff { Open, Skipped, Closed, Restricted, Inaccessible, AccessUnknown, EstimateExcluded, OutsideCalendar }
+
+@derive(Copy)
+pub struct Arrival {
+    pub stop: gtfs.StopId
+    pub sequence: u64
+    pub arrival: u64
+    pub departure: u64
+    pub estimated: bool
+    pub dropoff: Dropoff
+}
+
+pub fn pattern(timetable: live.Timetable, run: live.Run, rider: Rider) -> Vec<Arrival> {
+    let calls = timetable.calls(run.trip, run.revision)
+    let rough = timetable.is_estimated(run)
+    [Arrival {
+        stop: call.stop, sequence: call.sequence, arrival: call.arrival.since(calls[0].arrival),
+        departure: call.departure.since(calls[0].arrival), estimated: rough || call.is_estimated(),
+        dropoff: dropoff(timetable, rider, call, rough),
+    } for call in calls]
+}
+
+priv fn dropoff(timetable: live.Timetable, rider: Rider, call: gtfs.Call, rough: bool) -> Dropoff {
+    if call.skipped { return .Skipped }
+    if timetable.closes(call.stop) { return .Closed }
+    if !(call.dropoff is .Regular) { return .Restricted }
+    if rider.step_free {
+        match timetable.feed.places.access(call.stop) {
+            .Unknown => return .AccessUnknown,
+            .No => return .Inaccessible,
+            .Yes => {}
+        }
+    }
+    if rider.scheduled_only && (rough || call.is_estimated()) { .EstimateExcluded } else { .Open }
+}

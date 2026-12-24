@@ -1,0 +1,192 @@
+namespace plan
+
+fn times(profile: Profile) -> Vec<(str, str)> {
+    [(journey.start.time().text(), journey.end.time().text()) for journey in profile.journeys]
+}
+
+fn profiled(feed: gtfs.Feed, from: str, to: str, limits: Limits = Limits {}, offset: u64 = 0, limit: u64 = 25) -> Profile
+    fails { gtfs.Unknown, clock.Invalid } {
+    let query = Query { window: kit.morning()?, limits }
+    profile(live.Timetable.of(feed), Trip.between(feed.places, from, to)?, query, query.window.from.plus(offset), limit)
+}
+
+test "a profile keeps the last useful start for every arrival" {
+    let feed = kit.Town {
+        trips: "ONE,R,D\nTWO,R,D\nTHREE,R,D\nFOUR,R,D",
+        calls: """
+        ONE,A,1,8:00:00,8:00:00
+        ONE,D,2,8:25:00,8:25:00
+        TWO,A,1,8:02:00,8:02:00
+        TWO,D,2,8:20:00,8:20:00
+        THREE,A,1,8:07:00,8:07:00
+        THREE,D,2,8:20:00,8:20:00
+        FOUR,A,1,8:10:00,8:10:00
+        FOUR,D,2,8:30:00,8:30:00
+        """,
+    }.feed()?
+    let found = profiled(feed, "A", "D")?
+    assert times(found) == [("08:07:00", "08:20:00"), ("08:10:00", "08:30:00")] && found.walk is .None && found.next is .None
+}
+
+test "walking all the way stands beside the rides" {
+    let feed = kit.Town {
+        trips: "T,R,D", calls: "T,B,1,8:05:00,8:05:00\nT,C,2,8:07:00,8:07:00",
+        paths: "DIRECT,A,D,1,0,30\nIN,A,B,1,0,60\nOUT,C,D,1,0,120",
+    }.feed()?
+    let found = profiled(feed, "A", "D")?
+    assert found.walk == .Some(30) && times(found) == [("08:04:00", "08:09:00")] && found.journeys[0].walk == 180
+    assert profiled(feed, "A", "D", Limits { walk: 179 })?.journeys.is_empty() && profiled(feed, "A", "D", Limits { walk: 29 })?.walk is .None
+}
+
+test "pages of a profile fit together" {
+    let feed = kit.frequent("T,08:00:00,09:00:00,600,1")?
+    let first = profiled(feed, "A", "C", Limits {}, 0, 2)?
+    assert first.journeys.len() == 2 && first.next == .Some(kit.at("08:10:01")?)
+    let rest = profiled(feed, "A", "C", Limits {}, 601, 3)?
+    assert times(rest) == [("08:20:00", "08:33:00"), ("08:30:00", "08:43:00"), ("08:40:00", "08:53:00")] && rest.next is .None
+    let none = profiled(feed, "A", "C", Limits {}, 2401)?
+    assert none.journeys.is_empty() && none.next is .None
+}
+
+test "a profile respects change times at the end of its window" {
+    let feed = kit.interchange("B,C,2,120")?
+    assert [journey.rides for journey in profiled(feed, "A", "D")?.journeys] == [2]
+    assert times(profiled(feed, "A", "D", Limits { change: 121 })?) == [("08:00:00", "09:00:00")]
+    assert profiled(feed, "A", "D", Limits { rides: 0 })?.journeys.is_empty()
+}
+
+fn stops(timetable: live.Timetable, root: str, query: Query) -> Vec<(str, u64)> fails { gtfs.Unknown } {
+    let places = timetable.feed.places
+    [(places.stop(row.stop).id.clone(), row.elapsed) for row in reachable(timetable, places.endpoint(kit.stop(timetable.feed, root)?)?, query)]
+}
+
+test "a time budget counts the first wait and includes its last second" {
+    let feed = kit.interchange("B,C,2,120")?
+    let timetable = live.Timetable.of(feed)
+    let query = Query { window: kit.from("08:00", 1140)? }
+    assert stops(timetable, "A", query)? == [("A", 0), ("B", 600), ("C", 660), ("D", 1140)]
+    assert stops(timetable, "A", Query { window: kit.from("08:00", 1139)? })?.len() == 3
+    assert stops(timetable, "A", Query { limits: Limits { walk: 59 }, ..query })? == [("A", 0), ("B", 600)]
+}
+
+test "reach backwards gives the latest departures" {
+    let feed = kit.interchange("")?
+    let timetable = live.Timetable.of(feed)
+    let query = Query { window: clock.Window.before(kit.at("08:20")?, 1200), direction: .Backward }
+    assert stops(timetable, "D", query)? == [("D", 0), ("C", 480), ("B", 540), ("A", 1080)]
+}
+
+test "reach starts at every platform of a station and stops at closures" {
+    let feed = kit.interchange("")?
+    let query = Query { window: kit.morning()?, limits: Limits { rides: 0 } }
+    assert stops(live.Timetable.of(feed), "S", query)? == [("B", 0), ("C", 0)]
+    assert stops(live.Timetable.of(feed), "G", query)? == [("B", 45), ("C", 105)]
+    assert stops(live.Timetable { feed, changes: kit.closing(feed, "stop,S,Inspection")? }, "G", query)?.is_empty()
+}
+
+test "reach follows the preference and marks estimates" {
+    let query = Query { window: kit.morning()?, prefer: .Rides }
+    let town = kit.interchange("")?
+    assert stops(live.Timetable.of(town), "A", query)?[3] == ("D", 3600)
+    let feed = kit.frequent("T,08:00:00,09:00:00,600,0")?
+    let rows = reachable(live.Timetable.of(feed), [kit.stop(feed, "A")?], query)
+    assert [row.estimated for row in rows] == [false, true, true]
+    assert stops(live.Timetable.of(feed), "A", Query { rider: Rider { scheduled_only: true }, ..query })?.len() == 1
+}
+
+fn relief() -> gtfs.Feed fails { input.Error } {
+    kit.Town {
+        trips: "T,R,D\nU,B,D\nV,B,D", paths: "P,B,C,1,1,60", transfers: "B,C,2,90",
+        calls: """
+        T,A,1,8:00:00,8:00:00
+        T,B,2,8:10:00,8:10:00
+        U,C,1,8:12:00,8:12:00
+        U,D,2,8:20:00,8:20:00
+        V,C,1,8:22:00,8:22:00
+        V,D,2,8:30:00,8:30:00
+        """,
+    }.feed()?
+}
+
+fn rescue(query: Query, late: Option<u64>, overrun: u64 = 0) -> Vec<Recovery> fails { input.Error, gtfs.Unknown, kit.Lost } {
+    let feed = relief()?
+    let timetable = live.Timetable.of(feed)
+    let journey = kit.journey(timetable, "A", "D", query)?
+    recoveries(timetable, journey, [kit.stop(timetable.feed, "D")?], query, query.window.to.plus(overrun), late)
+}
+
+test "missing a change by one second finds the next way on" {
+    let found = rescue(Query { window: kit.morning()?, limits: Limits { buffer: 15 } }, .None)?
+    let setback = found[0].setback
+    assert found.len() == 1 && setback.inbound == 0 && setback.onward == 2 && setback.spare == 15 && setback.extra == 16
+    assert setback.handoff.at == kit.at("08:10:16")? && setback.handoff.rides == 1 && !setback.is_harmless()
+    assert found[0].options[0].end == kit.at("08:30")? && found[0].options[0].walk == 60 && found[0].options[0].rides == 1
+}
+
+test "losing exactly the spare time is harmless and an overrun opens later ways" {
+    let query = Query { window: kit.from("08:00", 1200)?, direction: .Backward }
+    let exact = rescue(query, .Some(30))?
+    assert exact[0].setback.is_harmless() && exact[0].options[0].end == query.window.to
+    assert rescue(query, .Some(31))?[0].options.is_empty()
+    assert rescue(query, .Some(31), 600)?[0].options[0].end == kit.at("08:30")?
+    assert rescue(Query { window: kit.morning()? }, .Some(3600))?[0].options.is_empty()
+}
+
+fn stats(feed: gtfs.Feed, window: clock.Window) -> Headways {
+    headways(offerings(live.Timetable.of(feed), set_of([gtfs.StopId { index: 0 }]), window, Rider {}), window)
+}
+
+test "vehicles that leave together are one chance to travel" {
+    let feed = kit.Town {
+        trips: "A1,R,D\nB2,R,D\nC3,R,D", headways: "A1,08:10:00,08:51:00,600,1\nB2,08:20:00,08:51:00,900,0",
+        calls: "A1,A,1,0:00:00,0:00:00\nA1,B,2,0:01:00,0:01:00\nB2,A,1,0:00:00,0:00:00\nB2,B,2,0:01:00,0:01:00\nC3,A,1,8:25:00,8:25:00\nC3,B,2,8:26:00,8:26:00",
+    }.feed()?
+    let found = stats(feed, kit.from("08:00", 4200)?)
+    assert found.departures == 9 && found.distinct == 7 && found.estimated == 3
+    assert found.first == .Some(kit.at("08:10")?) && found.last == .Some(kit.at("08:50")?)
+    assert found.gap == clock.Window { from: kit.at("08:50")?, to: kit.at("09:10")? }
+    assert found.mean_headway() == .Some(400.0) && found.mean_wait(kit.from("08:00", 4200)?) == .Some(240.0)
+}
+
+test "the wait after the last departure is not part of the average" {
+    let feed = kit.frequent("T,08:00:00,09:00:00,600,1")?
+    let found = stats(feed, kit.morning()?)
+    assert found.departures == 6 && found.mean_headway() == .Some(600.0) && found.mean_wait(kit.morning()?) == .Some(300.0)
+    assert found.gap == kit.from("08:00", 600)? && stats(feed, kit.from("08:00", 1200)?).departures == 3
+    let empty = stats(feed, kit.from("08:00:01", 598)?)
+    assert empty.departures == 0 && empty.gap.seconds() == 598 && empty.mean_wait(kit.morning()?) is .None
+    let one = stats(kit.line()?, kit.morning()?)
+    assert one.departures == 1 && one.mean_wait(kit.morning()?) is .None && one.mean_headway() is .None
+}
+
+test "a board follows headways downstream and forgets the template" {
+    let feed = kit.frequent("T,09:00:00,09:36:00,1200,0\nT,08:00:00,09:00:00,900,1")?
+    let timetable = live.Timetable.of(feed)
+    let board = kit.board(timetable, "B", kit.from("08:23", 7200)?)?
+    assert [row.at.time().text() for row in board] == ["08:23:00", "08:38:00", "08:53:00", "09:08:00", "09:28:00"]
+    assert [row.estimated for row in board] == [false, false, false, true, true]
+    assert kit.board(timetable, "C", kit.from("08:23", 7200)?)?.is_empty() && kit.board(timetable, "A", kit.from("00:00", 3600)?)?.is_empty()
+}
+
+test "a board shows last night's service, with the closest first" {
+    let feed = kit.Town { trips: "T,R,D,1", calls: "T,A,1,23:58:00,23:58:00,,1\nT,B,2,24:03:00,24:04:00,,,0\nT,C,3,24:08:00,24:08:00" }.feed()?
+    let timetable = live.Timetable.of(feed)
+    let row = kit.board(timetable, "B", kit.from("24:04", 60)?)?[0]
+    assert row.run.day == kit.christmas() && row.estimated && kit.board(timetable, "B", kit.from("24:04:01", 60)?)?.is_empty()
+    let town = kit.interchange("")?
+    let limited = departures(live.Timetable.of(town), [gtfs.StopId { index: 0 }], kit.morning()?, Rider {}, 1)
+    assert limited.len() == 1 && limited[0].at == kit.at("08:00")?
+}
+
+test "a call says why passengers cannot leave there" {
+    let feed = kit.Town {
+        trips: "T,R,D,1", calls: "T,A,1,8:00:00,8:00:00\nT,B,2,8:02:00,8:03:00,,1\nT,E,3,8:08:00,8:08:00\nT,D,4,8:12:00,8:12:00\nT,C,5,8:13:00,8:14:00",
+    }.feed()?
+    let changes = kit.updating(feed, kit.stop_update("{\"stopSequence\":5,\"scheduleRelationship\":\"SKIPPED\"}"))?
+    changes.closures = kit.closing(feed, "stop,D,Repairs")?.closures
+    let timetable = live.Timetable { feed, changes }
+    let run = kit.board(timetable, "A", kit.morning()?)?[0].run
+    let calls = pattern(timetable, run, Rider { step_free: true })
+    assert [call.dropoff for call in calls] == [.Open, .Restricted, .Inaccessible, .Closed, .Skipped]
+    assert calls[1].arrival == 120 && calls[1].departure == 180 && pattern(timetable, run, Rider {})[2].dropoff == .Open
+}

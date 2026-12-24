@@ -1,0 +1,149 @@
+namespace live
+
+pub struct Timetable { pub feed: view gtfs.Feed, pub changes: Changes }
+
+pub fn Timetable.of(feed: gtfs.Feed) -> Timetable { Timetable { feed, changes: Changes {} } }
+
+@derive(Copy, Eq, Hash)
+pub struct Run { pub trip: gtfs.TripId, pub day: clock.Day, pub start: clock.Time, pub revision: Option<RevisionId> = .None }
+
+@derive(Copy)
+pub struct Series {
+    pub trip: gtfs.TripId
+    pub day: clock.Day
+    pub first: clock.Instant
+    pub last: clock.Instant
+    pub step: u64 = 0
+    pub revision: Option<RevisionId> = .None
+    pub estimated: bool = false
+}
+
+pub fn Series.runs(series: Series) -> u64 { runs_between(series.first, series.last, series.step) }
+
+pub fn runs_between(first: clock.Instant, last: clock.Instant, step: u64) -> u64 {
+    if step == 0 { 1 } else { 1 + last.since(first) / step }
+}
+
+pub fn Series.next(series: Series, start: clock.Instant) -> Option<clock.Instant> {
+    if start >= series.last { .None } else { .Some(start.plus(series.step)) }
+}
+
+pub fn Series.first_by(series: Series, offset: u64, ready: clock.Instant) -> Option<clock.Instant> {
+    let earliest = series.first.plus(offset)
+    if ready <= earliest { return .Some(series.first) }
+    if ready > series.last.plus(offset) || series.step == 0 { return .None }
+    .Some(series.first.plus((ready.since(earliest) + series.step - 1) / series.step * series.step))
+}
+
+pub fn Series.last_by(series: Series, offset: u64, due: clock.Instant) -> Option<clock.Instant> {
+    let earliest = series.first.plus(offset)
+    if due >= series.last.plus(offset) { return .Some(series.last) }
+    if due < earliest || series.step == 0 { return .None }
+    .Some(series.first.plus(due.since(earliest) / series.step * series.step))
+}
+
+priv fn Series.touches(series: Series, duration: u64, window: clock.Window) -> bool {
+    series.first <= window.to && series.last.plus(duration) >= window.from
+}
+
+pub fn Timetable.series(timetable: Timetable, window: clock.Window) -> Vec<Series> {
+    let found: Vec<Series> = []
+    let first = window.from.day().number
+    for number in std.num.max(first, 1) - 1..=window.to.day().number {
+        timetable.add_day(clock.Day { number }, window, mut found)
+    }
+    found
+}
+
+pub fn Timetable.series_of_day(timetable: Timetable, day: clock.Day) -> Vec<Series> {
+    let found: Vec<Series> = []
+    let from = day.midnight()
+    timetable.add_day(day, clock.Window { from, to: from.plus(clock.SERVICE_DAY - 1) }, mut found)
+    found
+}
+
+priv fn Timetable.add_day(timetable: Timetable, day: clock.Day, window: clock.Window, mut found: Vec<Series>) {
+    let lines = timetable.feed.lines
+    let running = [service.runs_on(day) for service in lines.calendar.services.values_view()]
+    for id in lines.trips.ids() {
+        let trip = lines.trip(id)
+        if !running[trip.service.index] || timetable.withdraws(id) { continue }
+        let duration = trip.calls[trip.calls.len() - 1].arrival.since(trip.departure())
+        if trip.headways.is_empty() {
+            let first = day.at(trip.departure())
+            timetable.revise(Series { trip: id, day, first, last: first }, duration, window, mut found)
+        }
+        for headway in trip.headways {
+            timetable.revise(Series {
+                trip: id, day, first: day.at(headway.start), last: day.at(headway.last_start()),
+                step: headway.step, estimated: !headway.exact,
+            }, duration, window, mut found)
+        }
+    }
+}
+
+pub fn Timetable.withdraws(timetable: Timetable, trip: gtfs.TripId) -> bool {
+    let closures = timetable.changes.closures
+    closures.trips.contains(trip) || closures.routes.contains(timetable.feed.trip(trip).route)
+}
+
+priv fn Timetable.revise(timetable: Timetable, planned: Series, duration: u64, window: clock.Window, mut found: Vec<Series>) {
+    let rest = planned
+    for id in timetable.changes.for_trip(planned.trip) {
+        let revision = timetable.changes.revision(id)
+        let start = revision.day.at(revision.start)
+        if revision.day != planned.day || start < rest.first || start > rest.last { continue }
+        if start > rest.first {
+            let before = Series { last: start.minus(rest.step), ..rest }
+            if before.touches(duration, window) { found.push(before) }
+        }
+        if !revision.is_canceled() {
+            let first = revision.day.at(revision.calls[0].departure)
+            let length = revision.calls[revision.calls.len() - 1].arrival.since(revision.calls[0].departure)
+            let changed = Series { trip: planned.trip, day: planned.day, first, last: first, revision: .Some(id) }
+            if changed.touches(length, window) { found.push(changed) }
+        }
+        if start == rest.last { return }
+        rest.first = start.plus(rest.step)
+    }
+    if rest.touches(duration, window) { found.push(rest) }
+}
+
+pub fn Timetable.calls(timetable: Timetable, trip: gtfs.TripId, revision: Option<RevisionId>) -> [gtfs.Call] {
+    if revision is .Some(id) { timetable.changes.revision(id).calls.view_of() } else { timetable.feed.trip(trip).calls.view_of() }
+}
+
+pub fn Timetable.run(timetable: Timetable, series: Series, departure: clock.Instant) -> Run {
+    let start = if series.revision is .Some(id) { timetable.changes.revision(id).start } else { departure.on(series.day) }
+    Run { trip: series.trip, day: series.day, start, revision: series.revision }
+}
+
+pub fn Timetable.is_estimated(timetable: Timetable, run: Run) -> bool {
+    run.revision is .None && timetable.feed.trip(run.trip).headways.any { headway => headway.contains(run.start) && !headway.exact }
+}
+
+pub fn Timetable.closes(timetable: Timetable, stop: gtfs.StopId) -> bool {
+    timetable.changes.closures.closes_stop(timetable.feed.places, stop)
+}
+
+@derive(std.Json)
+pub struct Prediction {
+    pub simulated: bool = false
+    pub entity_id: str
+    pub departure_delay_seconds: i64
+    pub arrival_delay_seconds: Option<i64> = .None
+}
+
+pub fn Timetable.prediction(timetable: Timetable, run: Run, board: u64, alight: Option<u64>) -> Option<Prediction> {
+    let revision = timetable.changes.revision(run.revision?)
+    let planned = timetable.feed.trip(run.trip)
+    let shift = revision.start.seconds.to_i64() - planned.departure().seconds.to_i64()
+    let departure = revision.calls[board].departure.seconds.to_i64() - planned.calls[board].departure.seconds.to_i64() - shift
+    let arrival: Option<i64> = if alight is .Some(end) {
+        .Some(revision.calls[end].arrival.seconds.to_i64() - planned.calls[end].arrival.seconds.to_i64() - shift)
+    } else { .None }
+    .Some(Prediction {
+        simulated: revision.simulated, entity_id: revision.entity.clone(),
+        departure_delay_seconds: departure, arrival_delay_seconds: arrival,
+    })
+}

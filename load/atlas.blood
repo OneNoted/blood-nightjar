@@ -1,0 +1,49 @@
+namespace load
+
+@derive(std.Json)
+pub struct AtlasRequest {
+    pub feed: str
+    pub date: clock.Day
+    pub time: clock.Time
+    pub minutes: u64
+    pub sites: Option<str>
+    pub variants: Option<str>
+    pub demand: Option<str>
+    pub capacity: Option<str>
+    pub delays: Option<str>
+    pub step_free: bool = false
+    pub recovery: bool = false
+}
+
+pub fn Library.atlas(mut library: Library, feed: gtfs.Feed, request: AtlasRequest) -> atlas.Atlas needs { std.sys.Fs }
+    fails { input.Error, atlas.Error, std.sys.IoError } {
+    let options = atlas.Options {
+        window: clock.Window.after(request.date.at(request.time), request.minutes * clock.MINUTE),
+        sites: if request.sites is .Some(path) { atlas.parse_sites(path, library.read(path)?, feed.places)? } else { atlas.every_site(feed.places) },
+        step_free: request.step_free, recovery: request.recovery, capacities: library.capacities(request.capacity, feed.lines)?,
+    }
+    let files: Vec<atlas.VariantFile> = if request.variants is .Some(path) {
+        [variant.beside(path) for variant in atlas.VariantFile.parse_all(path, library.read(path)?)?]
+    } else { [atlas.VariantFile.timetable()] }
+    let variants: Vec<atlas.Variant> = []
+    for file in files { variants.push(library.variant(feed, request, file, file.reference_in(files))?) }
+    atlas.build(feed, options, variants)?
+}
+
+priv fn Library.variant(mut library: Library, feed: gtfs.Feed, request: AtlasRequest, file: atlas.VariantFile, reference: Option<u64>) -> atlas.Variant
+    needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    let changes = library.inputs(feed, Service { updates: file.updates.clone(), scenario: file.scenario.clone() })?
+    let variant = atlas.Variant { name: file.name.clone(), description: file.description.clone(), changes, reference }
+    let .Some(path) = file.dispatch else { return variant }
+    let policy = library.policy(path, feed)?
+    let trial = atlas.Trial { policy }
+    if request.demand is .Some(groups) {
+        let day = trial.policy.day
+        trial.demand = .Some(library.demand(groups, feed.places, day)?)
+        if request.delays is .Some(samples) {
+            trial.delays = .Some(library.delays(samples, live.Timetable { feed, changes: variant.changes.clone() }, day)?)
+        }
+    }
+    variant.policy = .Some(trial)
+    variant
+}

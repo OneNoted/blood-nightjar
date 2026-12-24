@@ -1,0 +1,72 @@
+namespace fleet
+
+@derive(std.Json)
+pub struct VehicleClass {
+    pub agency_id: str
+    pub mode: gtfs.Mode
+    pub vehicles: u64 = 0
+    pub runs: u64 = 0
+    pub occupied_seconds: u64 = 0
+    pub movement_seconds: u64 = 0
+    pub spare_seconds: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Duty { pub number: u64, pub runs: Vec<DutyRun> }
+
+@derive(std.Json)
+pub struct Fleet {
+    pub version: u64 = 1
+    pub service_date: clock.Day
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    pub turnaround_seconds: u64
+    pub movement_count: u64
+    pub vehicles: u64
+    pub runs: u64
+    pub excluded_estimates: u64
+    pub classes: Vec<VehicleClass>
+    pub duties: Vec<Duty>
+}
+
+pub fn fleet(timetable: live.Timetable, day: clock.Day, terms: Terms) -> Fleet {
+    let work = Work.of(timetable, day, .Everything, Set.new())
+    let jobs = work.jobs
+    jobs.sort_by_key { job => job.start }
+    let matching = Matching.of(timetable.feed, jobs, terms)
+    let classes: Vec<VehicleClass> = []
+    let duties: Vec<Duty> = []
+    for first in 0..jobs.len() {
+        if matching.previous[first] is .Some(_) { continue }
+        let class = class_of(mut classes, timetable.feed.route_of(jobs[first].run.trip))
+        classes[class].vehicles += 1
+        duties.push(Duty { number: duties.len() + 1, runs: follow(timetable, jobs, matching, first, terms, mut classes[class]) })
+    }
+    Fleet {
+        service_date: day, conditions: timetable.conditions(), turnaround_seconds: terms.turnaround, movement_count: terms.moves.count,
+        vehicles: duties.len(), runs: jobs.len(), excluded_estimates: work.excluded_estimates, classes, duties,
+    }
+}
+
+priv fn class_of(mut classes: Vec<VehicleClass>, route: gtfs.Route) -> u64 {
+    if classes.find_index({ class => class.mode == route.mode && class.agency_id == route.agency }) is .Some(known) { return known }
+    classes.push(VehicleClass { agency_id: route.agency.clone(), mode: route.mode })
+    classes.len() - 1
+}
+
+priv fn follow(timetable: live.Timetable, jobs: Vec<Job>, matching: Matching, first: u64, terms: Terms, mut class: VehicleClass) -> Vec<DutyRun> {
+    let runs: Vec<DutyRun> = []
+    let at = first
+    let turn: Option<Turn> = .None
+    loop {
+        class.runs += 1
+        class.occupied_seconds += jobs[at].end.since(jobs[at].start)
+        runs.push(DutyRun.of(timetable, jobs[at], turn))
+        let next = matching.next[at] ?? return runs
+        let onward = Turn.between(timetable.feed, jobs[at], jobs[next], terms)
+        class.movement_seconds += onward.movement_seconds ?? 0
+        class.spare_seconds += (onward.margin_seconds ?? 0).to_u64()
+        turn = .Some(onward)
+        at = next
+    }
+}

@@ -1,0 +1,56 @@
+namespace clock
+
+test "days span exactly the years with four digits" {
+    assert Day.parse("00010101")?.number == 0
+    assert Day.parse("99991231")?.midnight().plus(DAY - 1) == LAST
+    for text in ["00010101", "04000229", "19000301", "20000229", "20261231", "99991231"] {
+        assert Day.parse(text)?.compact() == text
+    }
+}
+
+test "only real dates are days" {
+    for text in ["", "00000101", "2026-03-01", "20260020", "20261310", "20261200", "20260431", "19000229", "20260229", "2024xx01"] {
+        assert (try Day.parse(text)) is .Err(_)
+    }
+}
+
+test "service times keep seconds, take one digit hours and run past midnight" {
+    assert Time.parse("7:03:09")?.seconds == 25389
+    assert Time.parse("24:15:30")?.seconds == 87330
+    assert Time.parse("47:59:59")?.text() == "47:59:59"
+    assert Time.parse_short("25:07")?.seconds == 1507 * MINUTE
+    assert Time { seconds: 59 }.text() == "00:00:59"
+}
+
+test "damaged times are refused" {
+    for text in ["7:3:09", "aa:05:04", "00:00:60", "12:02", "48:00:00", "12:00.01", "00:60:00", ""] {
+        assert (try Time.parse(text)) is .Err(_)
+    }
+    for text in ["00:60", "48:00", "12-45", "8:09", "1a:15", "01:0 "] {
+        assert (try Time.parse_short(text)) is .Err(_)
+    }
+}
+
+test "service time spills over months, years and weekdays" {
+    assert Day.parse("20000228")?.at(Time.parse("24:10:32")?).iso() == "2000-02-29T00:10:32"
+    let new_year = Day.parse("20261231")?.at(Time.parse("47:59:59")?)
+    assert new_year.iso() == "2027-01-01T23:59:59" && new_year.day().weekday() == .Fri
+    assert Day.parse("19700101")?.weekday() == .Thu
+    assert new_year.on(Day.parse("20261231")?).text() == "47:59:59"
+}
+
+test "windows stop at both ends of the calendar" {
+    assert Window.after(LAST, DAY).to == LAST
+    let first = Window.before(Day.parse("00010101")?.at(Time.parse_short("00:20")?), 168 * HOUR)
+    assert first.from.second == 0 && first.seconds() == 1200
+}
+
+test "JSON keeps days, service times and local times apart" {
+    let day = Day.parse("20261225")?
+    let at = day.at(Time.parse("24:20:00")?)
+    assert std.json.encode(day) == "\"20261225\"" && std.json.encode(at) == "\"2026-12-26T00:20:00\""
+    assert std.json.decode<Instant>("\"2026-12-26T00:20:00\"")? == at
+    assert std.json.decode<Time>("\"24:20\"")?.text() == "24:20:00"
+    assert (try std.json.decode<Day>("\"20261301\"")) is .Err(_)
+    assert (try std.json.decode<Instant>("\"2026-12-26 00:20:00\"")) is .Err(_)
+}

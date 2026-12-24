@@ -1,0 +1,42 @@
+namespace clock
+
+pub const SERVICE_DAY: u64 = 172800
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct Time { pub seconds: u64 }
+
+pub fn Time.parse(text: str) -> Time fails { Invalid } {
+    service_time(text) ?? fail Invalid { text: text.clone(), expected: "a time as HH:MM:SS below 48:00:00" }
+}
+
+pub fn Time.parse_short(text: str) -> Time fails { Invalid } {
+    let full = if text.len() == 5 { "$text:00" } else { text.clone() }
+    service_time(full) ?? fail Invalid { text: text.clone(), expected: "a time as HH:MM or HH:MM:SS below 48:00" }
+}
+
+priv fn service_time(text: str) -> Option<Time> {
+    if text.len() == 7 { return service_time("0$text") }
+    if text.len() != 8 || text.byte(2) != ':' || text.byte(5) != ':' { return .None }
+    let hours = pair(text, 0)?
+    let minutes = pair(text, 3)?
+    let seconds = pair(text, 6)?
+    if hours >= 48 || minutes >= 60 || seconds >= 60 { return .None }
+    .Some(Time { seconds: hours * HOUR + minutes * MINUTE + seconds })
+}
+
+pub fn Time.plus(time: Time, seconds: u64) -> Time { Time { seconds: time.seconds + seconds } }
+
+pub fn Time.since(later: Time, earlier: Time) -> u64 { later.seconds - earlier.seconds }
+
+pub fn Time.shifted(time: Time, delay: i64) -> Option<Time> {
+    let seconds = time.seconds.to_i64() + delay
+    if seconds < 0 || seconds >= SERVICE_DAY.to_i64() { return .None }
+    .Some(Time { seconds: seconds.to_u64() })
+}
+
+pub fn Time.text(time: Time) -> str {
+    let rest = time.seconds % HOUR
+    "${two_digits(time.seconds / HOUR)}:${two_digits(rest / MINUTE)}:${two_digits(rest % MINUTE)}"
+}
+
+priv fn two_digits(value: u64) -> str { if value < 10 { "0$value" } else { "$value" } }

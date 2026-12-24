@@ -1,0 +1,178 @@
+namespace report
+
+@derive(Copy, std.Json)
+pub enum Shape { Point, LineString, Feature, FeatureCollection }
+
+@derive(std.Json)
+pub struct Marker { pub r#type: Shape = .Point, pub coordinates: Vec<f64> }
+
+@derive(std.Json)
+pub struct Track { pub r#type: Shape = .LineString, pub coordinates: Vec<Vec<f64>> }
+
+priv fn position(point: gtfs.Point) -> Vec<f64> { [point.lon, point.lat] }
+
+priv fn marker(point: Option<gtfs.Point>) -> Option<Marker> { .Some(Marker { coordinates: position(point?) }) }
+
+@derive(std.Json)
+pub struct ReachMap {
+    pub r#type: Shape = .FeatureCollection
+    pub context: Context
+    pub stop_id: str
+    pub features: Vec<StopFeature>
+}
+
+@derive(std.Json)
+pub struct StopFeature { pub r#type: Shape = .Feature, pub geometry: Option<Marker>, pub properties: StopProperties }
+
+@derive(std.Json)
+pub struct StopProperties {
+    pub stop_id: str
+    pub name: str
+    pub wheelchair_boarding: gtfs.Access
+    pub time: clock.Instant
+    pub elapsed_seconds: u64
+    pub rides: u64
+    pub walk_seconds: u64
+    pub estimated: bool
+}
+
+pub fn Reach.map(reach: Reach) -> ReachMap {
+    ReachMap {
+        context: Context { conditions: reach.conditions.clone(), span: reach.span }, stop_id: reach.stop_id.clone(),
+        features: [StopFeature {
+            geometry: marker(row.stop.point),
+            properties: StopProperties {
+                stop_id: row.stop.stop_id.clone(), name: row.stop.name.clone(), wheelchair_boarding: row.stop.wheelchair_boarding,
+                time: row.time, elapsed_seconds: row.elapsed_seconds, rides: row.rides, walk_seconds: row.walk_seconds,
+                estimated: row.estimated,
+            },
+        } for row in reach.stops],
+    }
+}
+
+@derive(std.Json)
+pub struct CoverageMap {
+    pub r#type: Shape = .FeatureCollection
+    pub context: Context
+    pub stop_id: str
+    pub totals: Totals
+    pub features: Vec<CoverageFeature>
+}
+
+@derive(std.Json)
+pub struct CoverageFeature { pub r#type: Shape = .Feature, pub geometry: Option<Marker>, pub properties: Covered }
+
+pub fn Coverage.map(coverage: Coverage, places: gtfs.Places) -> CoverageMap {
+    CoverageMap {
+        context: coverage.context.clone(), stop_id: coverage.stop_id.clone(), totals: coverage.totals,
+        features: [CoverageFeature {
+            geometry: marker(point_of(places, row.stop_id)), properties: row.clone(),
+        } for row in coverage.stops],
+    }
+}
+
+priv fn point_of(places: gtfs.Places, id: str) -> Option<gtfs.Point> { places.stop(places.by_id.get_cloned(id)?).point }
+
+@derive(std.Json)
+pub struct PlanMap {
+    pub r#type: Shape = .FeatureCollection
+    pub context: Context
+    pub from: str
+    pub to: str
+    pub journey_count: u64
+    pub features: Vec<LegFeature>
+}
+
+@derive(std.Json)
+pub struct LegFeature { pub r#type: Shape = .Feature, pub geometry: Option<Track>, pub properties: LegProperties }
+
+@derive(Copy, Eq, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Source { Shape, Calls, Pathways, None }
+
+@derive(std.Json)
+pub struct LegProperties {
+    pub journey: u64
+    pub leg: u64
+    pub kind: LegKind
+    pub from_stop_id: str
+    pub to_stop_id: str
+    pub departure: clock.Instant
+    pub arrival: clock.Instant
+    pub wait_before_seconds: u64
+    pub connection_spare_seconds: Option<u64>
+    pub geometry_source: Source
+    pub label: str = ""
+    pub mode: str = ""
+    pub route_id: str = ""
+    pub trip_id: str = ""
+    pub shape_id: str = ""
+    pub service_date: str = ""
+    pub start_time: str = ""
+    pub estimated: bool = false
+    pub pathway_ids: Vec<str>
+}
+
+pub fn plan_map(timetable: live.Timetable, shapes: gtfs.Shapes, from: str, to: str, query: plan.Query) -> PlanMap fails { gtfs.Unknown } {
+    let trip = plan.Trip.between(timetable.feed.places, from, to)?
+    let journeys = plan.journeys(timetable, trip, query)
+    let features: Vec<LegFeature> = []
+    for i in 0..journeys.len() {
+        let legs = Journey.of(timetable, journeys[i]).legs
+        for j in 0..legs.len() {
+            let (geometry, source) = track(timetable.feed, shapes, journeys[i].legs[j])
+            features.push(LegFeature { geometry, properties: properties(timetable.feed, legs[j], source, i + 1, j + 1) })
+        }
+    }
+    PlanMap { context: Context.of(timetable, query), from: from.clone(), to: to.clone(), journey_count: journeys.len(), features }
+}
+
+priv fn track(feed: gtfs.Feed, shapes: gtfs.Shapes, leg: plan.Leg) -> (Option<Track>, Source) {
+    let stops: Vec<gtfs.StopId> = [leg.from]
+    let source: Source = match leg.way {
+        .Ride { ride, .. } => {
+            let trip = feed.trip(ride.run.trip)
+            if shapes.between(trip, ride.board, ride.alight) is .Some(points) {
+                return (.Some(Track { coordinates: [position(point) for point in points] }), .Shape)
+            }
+            for i in ride.board + 1..=ride.alight { stops.push(trip.calls[i].stop) }
+            .Calls
+        }
+        .Walk(paths) => {
+            for id in paths { stops.push(feed.path(id).to) }
+            .Pathways
+        }
+        .Transfer => return (.None, .None),
+    }
+    let coordinates: Vec<Vec<f64>> = []
+    for stop in stops {
+        let point = feed.stop(stop).point ?? return (.None, .None)
+        coordinates.push(position(point))
+    }
+    (.Some(Track { coordinates }), source)
+}
+
+priv fn properties(feed: gtfs.Feed, leg: Leg, source: Source, journey: u64, number: u64) -> LegProperties {
+    let properties = LegProperties {
+        journey, leg: number, kind: leg.kind, from_stop_id: leg.from.stop_id.clone(), to_stop_id: leg.to.stop_id.clone(),
+        departure: leg.departure, arrival: leg.arrival, wait_before_seconds: leg.wait_before_seconds,
+        connection_spare_seconds: leg.connection_before.map { move change => change.spare_seconds }, geometry_source: source,
+        pathway_ids: [path.pathway_id.clone() for path in leg.pathways],
+    }
+    if leg.run is .Some(run) {
+        properties.label = run.label.clone()
+        properties.mode = run.mode.name()
+        properties.route_id = run.route_id.clone()
+        properties.trip_id = run.trip_id.clone()
+        properties.service_date = run.service_date.compact()
+        properties.start_time = run.start_time.text()
+        properties.estimated = run.estimated
+        if source is .Shape { properties.shape_id = shape_of(feed, run.trip_id) }
+    }
+    properties
+}
+
+priv fn shape_of(feed: gtfs.Feed, trip: str) -> str {
+    let id = feed.lines.trip_ids.get_cloned(trip) ?? return ""
+    feed.trip(id).shape.clone() ?? ""
+}

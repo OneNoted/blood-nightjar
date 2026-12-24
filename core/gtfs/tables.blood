@@ -1,0 +1,37 @@
+namespace gtfs
+
+@derive(Copy, Eq, std.Name, std.arena.Ordinal)
+pub enum Table {
+    Agency
+    Calendar
+    CalendarDates
+    Frequencies
+    Pathways
+    Routes
+    Shapes
+    StopTimes
+    Stops
+    Transfers
+    Trips
+}
+
+pub fn Table.file(name: Table) -> str { "${name.name()}.txt" }
+
+@derive(std.Json)
+@std.Json(transparent)
+pub struct Tables { pub texts: Map<str, str> }
+
+pub fn Tables.new() -> Tables { Tables { texts: Map.new() } }
+
+pub fn Tables.with(move tables: Tables, table: Table, text: str) -> Tables {
+    tables.texts.insert(table.file(), text.clone())
+    tables
+}
+
+pub fn Tables.has(tables: Tables, table: Table) -> bool { tables.texts.contains(table.file()) }
+
+priv fn open(tables: Tables, name: Table, required: [str]) -> input.Rows fails { input.Error } {
+    let file = name.file()
+    let text = tables.texts.get_cloned(file) ?? fail input.Error { file, problem: .Broken("this table is missing") }
+    input.Rows.open(file, text, required)?
+}

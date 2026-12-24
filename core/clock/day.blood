@@ -1,0 +1,50 @@
+namespace clock
+
+pub const MINUTE: u64 = 60
+pub const HOUR: u64 = 3600
+pub const DAY: u64 = 86400
+
+priv const UNIX_EPOCH: i64 = 719162
+priv const LAST_DAY: u64 = 3652058
+
+pub struct Invalid { pub text: str, pub expected: str }
+
+pub fn Invalid.message(error: Invalid) -> str { "expected ${error.expected}, got '${error.text}'" }
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct Day { pub number: u64 }
+
+pub fn Day.parse(text: str) -> Day fails { Invalid } {
+    calendar_day(text) ?? fail Invalid { text: text.clone(), expected: "a date as YYYYMMDD" }
+}
+
+priv fn calendar_day(text: str) -> Option<Day> {
+    if text.len() != 8 { return .None }
+    let year = pair(text, 0)? * 100 + pair(text, 2)?
+    let month = std.time.Month.check(pair(text, 4)?.to_u8())?
+    let day = std.time.Day.check(pair(text, 6)?.to_u8())?
+    if year == 0 { return .None }
+    let date = std.time.date(year.to_i32(), month, day) ?? return .None
+    .Some(Day { number: (std.time.days_from_civil(date) + UNIX_EPOCH).to_u64() })
+}
+
+priv fn pair(text: str, at: u64) -> Option<u64> {
+    let tens = text.byte(at)
+    let ones = text.byte(at + 1)
+    if !std.text.is_ascii_digit(tens) || !std.text.is_ascii_digit(ones) { return .None }
+    .Some((tens - '0').to_u64() * 10 + (ones - '0').to_u64())
+}
+
+pub fn Day.date(day: Day) -> std.time.Date { std.time.civil_from_days(day.number.to_i64() - UNIX_EPOCH) }
+
+pub fn Day.weekday(day: Day) -> std.time.Weekday { std.time.weekday(day.date()) }
+
+pub fn Day.iso(day: Day) -> str { std.time.format_date(day.date()) }
+
+pub fn Day.compact(day: Day) -> str { day.iso().replace("-", "") }
+
+pub fn Day.plus(day: Day, days: u64) -> Day { Day { number: day.number + days } }
+
+pub fn Day.midnight(day: Day) -> Instant { Instant { second: day.number * DAY } }
+
+pub fn Day.at(day: Day, time: Time) -> Instant { day.midnight().plus(time.seconds) }

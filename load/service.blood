@@ -1,0 +1,61 @@
+namespace load
+
+@derive(std.Json)
+pub struct Service { pub updates: Option<str> = .None, pub scenario: Option<str> = .None, pub dispatch: Option<str> = .None }
+
+pub fn Service.is_planned(service: Service) -> bool {
+    service.updates is .None && service.scenario is .None && service.dispatch is .None
+}
+
+pub fn Library.inputs(mut library: Library, feed: gtfs.Feed, service: Service) -> live.Changes needs { std.sys.Fs }
+    fails { input.Error, std.sys.IoError } {
+    let changes = live.Changes.none()
+    if service.updates is .Some(path) { changes.read_snapshot(path, library.read(path)?, feed)? }
+    if service.scenario is .Some(path) { changes.closures = live.Closures.parse(path, library.read(path)?, feed)? }
+    changes
+}
+
+pub fn Library.changes(mut library: Library, feed: gtfs.Feed, service: Service) -> live.Changes needs { std.sys.Fs }
+    fails { input.Error, fleet.Error, std.sys.IoError } {
+    let changes = library.inputs(feed, service)?
+    let .Some(path) = service.dispatch else { return changes }
+    let timetable = live.Timetable { feed, changes }
+    fleet.dispatch(timetable, library.policy(path, feed)?)?.apply(timetable)
+}
+
+pub fn Library.moves(mut library: Library, path: str, feed: gtfs.Feed) -> fleet.Moves needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    fleet.Moves.parse(path, library.read(path)?, feed)?
+}
+
+pub fn Library.protections(mut library: Library, path: str, feed: gtfs.Feed) -> Vec<fleet.Protection> needs { std.sys.Fs }
+    fails { input.Error, std.sys.IoError } {
+    fleet.Protection.parse_all(path, library.read(path)?, feed.lines)?
+}
+
+pub fn Library.policy(mut library: Library, path: str, feed: gtfs.Feed) -> fleet.Policy needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    let file = fleet.PolicyFile.parse(path, library.read(path)?)?
+    fleet.Policy {
+        day: file.day,
+        terms: fleet.Terms {
+            turnaround: file.turnaround,
+            moves: if file.moves is .Some(moves) { library.moves(input.beside(path, moves), feed)? } else { fleet.Moves.none() },
+        },
+        protections: if file.connections is .Some(list) { library.protections(input.beside(path, list), feed)? } else { [] },
+    }
+}
+
+pub fn Library.capacities(mut library: Library, path: Option<str>, lines: gtfs.Lines) -> demand.Capacities needs { std.sys.Fs }
+    fails { input.Error, std.sys.IoError } {
+    let .Some(file) = path else { return demand.Capacities.unknown() }
+    demand.Capacities.parse(file, library.read(file)?, lines)?
+}
+
+pub fn Library.demand(mut library: Library, path: str, places: gtfs.Places, day: clock.Day) -> demand.Demand needs { std.sys.Fs }
+    fails { input.Error, std.sys.IoError } {
+    demand.Demand.parse(path, library.read(path)?, places, day)?
+}
+
+pub fn Library.delays(mut library: Library, path: str, timetable: live.Timetable, day: clock.Day) -> demand.Delays needs { std.sys.Fs }
+    fails { input.Error, std.sys.IoError } {
+    demand.Delays.parse(path, library.read(path)?, timetable, day)?
+}

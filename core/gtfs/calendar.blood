@@ -1,0 +1,67 @@
+namespace gtfs
+
+@derive(Copy, Eq, Ord, Hash, std.arena.Ordinal)
+pub struct ServiceId { pub index: u64 }
+
+@derive(Copy)
+pub struct Weekly { pub first: clock.Day, pub last: clock.Day, pub weekdays: [bool; 7] }
+
+pub struct Service {
+    pub id: str
+    pub weekly: Option<Weekly> = .None
+    pub exceptions: Map<clock.Day, bool> = Map.new()
+}
+
+pub fn Service.runs_on(service: Service, day: clock.Day) -> bool {
+    if service.exceptions.get_cloned(day) is .Some(added) { return added }
+    let week = service.weekly ?? return false
+    day >= week.first && day <= week.last && week.weekdays[day.number % 7]
+}
+
+pub struct Calendar {
+    pub services: std.arena.Arena<ServiceId, Service> = std.arena.Arena.new()
+    pub by_id: Map<str, ServiceId> = Map.new()
+}
+
+priv const WEEKDAYS: [str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+pub fn Calendar.parse(tables: Tables) -> Calendar fails { input.Error } {
+    let calendar = Calendar {}
+    if tables.has(.Calendar) { calendar.read_weeks(tables)? }
+    if tables.has(.CalendarDates) { calendar.read_exceptions(tables)? }
+    if calendar.services.is_empty() {
+        fail input.Error { file: "calendar.txt", problem: .Broken("no service here or in calendar_dates.txt") }
+    }
+    calendar
+}
+
+priv fn Calendar.read_weeks(mut calendar: Calendar, tables: Tables) fails { input.Error } {
+    let rows = open(tables, .Calendar, ["service_id", "start_date", "end_date"])?
+    while rows.next()? {
+        let id = rows.required("service_id")?
+        if calendar.by_id.contains(id) { fail rows.repeated("service_id", id) }
+        let week = Weekly { first: rows.day("start_date")?, last: rows.day("end_date")?, weekdays: [false; 7] }
+        if week.first > week.last { fail rows.fault(.Broken("start_date after end_date")) }
+        for i in 0..7 { week.weekdays[i] = rows.flag(WEEKDAYS[i])? }
+        calendar.by_id.insert(id.clone(), calendar.services.next_id())
+        let _ = calendar.services.alloc(Service { id, weekly: .Some(week) })
+    }
+}
+
+priv fn Calendar.read_exceptions(mut calendar: Calendar, tables: Tables) fails { input.Error } {
+    let rows = open(tables, .CalendarDates, ["service_id", "date", "exception_type"])?
+    while rows.next()? {
+        let id = rows.required("service_id")?
+        let day = rows.day("date")?
+        let kind = rows.number("exception_type", 2)?
+        if kind == 0 { fail rows.fault(.Broken("exception_type: expected 1 or 2")) }
+        let service = calendar.by_id.get_cloned(id) ?? {
+            calendar.by_id.insert(id.clone(), calendar.services.next_id())
+            calendar.services.alloc(Service { id: id.clone() })
+        }
+        if calendar.services.at_view(service).exceptions.contains(day) {
+            fail rows.repeated("date", "${day.compact()} for $id")
+        }
+        calendar.services.update_at(service) { mut entry => entry.exceptions.insert(day, kind == 1) }
+    }
+}

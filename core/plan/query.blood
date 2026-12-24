@@ -1,0 +1,58 @@
+namespace plan
+
+@derive(Copy, Eq)
+pub enum Direction { Forward, Backward }
+
+pub fn Direction.prefers(direction: Direction, a: clock.Instant, b: clock.Instant) -> bool {
+    match direction { .Forward => a < b, .Backward => a > b }
+}
+
+pub fn Direction.travel(direction: Direction, at: clock.Instant, seconds: u64, window: clock.Window) -> Option<clock.Instant> {
+    match direction {
+        .Forward => if seconds > window.to.since(at) { .None } else { .Some(at.plus(seconds)) },
+        .Backward => if seconds > at.since(window.from) { .None } else { .Some(at.minus(seconds)) },
+    }
+}
+
+@derive(Copy, Eq, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Preference { Time, Rides, Walk }
+
+@derive(Copy)
+pub struct Rider { pub step_free: bool = false, pub bike: bool = false, pub scheduled_only: bool = false }
+
+pub fn Rider.takes_trip(rider: Rider, trip: gtfs.Trip, series: live.Series) -> bool {
+    if rider.step_free && !(trip.wheelchair is .Yes) { return false }
+    if rider.bike && !(trip.bikes is .Yes) { return false }
+    !(rider.scheduled_only && series.estimated)
+}
+
+pub fn Rider.uses_call(rider: Rider, call: gtfs.Call, timetable: live.Timetable) -> bool {
+    if timetable.closes(call.stop) || (rider.scheduled_only && call.is_estimated()) { return false }
+    !rider.step_free || timetable.feed.places.access(call.stop) is .Yes
+}
+
+@derive(Copy)
+pub struct Limits {
+    pub rides: u64 = 4_294_967_295
+    pub walk: u64 = 604_800
+    pub change: u64 = 0
+    pub buffer: u64 = 0
+}
+
+pub fn Limits.change_seconds(limits: Limits, required: u64) -> u64 { std.num.max(limits.change, required) + limits.buffer }
+
+@derive(Copy)
+pub struct Query {
+    pub window: clock.Window
+    pub direction: Direction = .Forward
+    pub rider: Rider = Rider {}
+    pub limits: Limits = Limits {}
+    pub prefer: Preference = .Time
+    pub alternatives: u64 = 1
+    pub needs_ride: bool = false
+}
+
+pub fn Query.origin_time(query: Query) -> clock.Instant {
+    match query.direction { .Forward => query.window.from, .Backward => query.window.to }
+}

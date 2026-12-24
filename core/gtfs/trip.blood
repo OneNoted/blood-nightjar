@@ -1,0 +1,200 @@
+namespace gtfs
+
+@derive(Copy, Eq, Ord, Hash, std.arena.Ordinal, std.Json)
+@std.Json(transparent)
+pub struct RouteId { pub index: u64 }
+
+@derive(Copy, Eq, Ord, Hash, std.arena.Ordinal, std.Json)
+@std.Json(transparent)
+pub struct TripId { pub index: u64 }
+
+@derive(Copy, Eq, Hash, std.Name, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Mode {
+    Tram
+    Metro
+    Rail
+    Bus
+    Ferry
+    @std.Name(text: "cable tram")
+    @std.Json(rename: "cable tram")
+    CableTram
+    @std.Name(text: "aerial lift")
+    @std.Json(rename: "aerial lift")
+    AerialLift
+    Funicular
+    Trolleybus
+    Monorail
+}
+
+priv const MODES: [Mode; 8] = [.Tram, .Metro, .Rail, .Bus, .Ferry, .CableTram, .AerialLift, .Funicular]
+
+@derive(std.Json)
+pub struct Route { pub id: str, pub label: str, pub name: str, pub mode: Mode, pub agency: str }
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Boarding { Regular, Unavailable, ByPhone, WithDriver }
+
+@derive(Copy, Eq)
+pub enum Timing { Exact, Approximate, Interpolated }
+
+@derive(Copy)
+pub struct Call {
+    pub sequence: u64
+    pub stop: StopId
+    pub arrival: clock.Time
+    pub departure: clock.Time
+    pub pickup: Boarding = .Regular
+    pub dropoff: Boarding = .Regular
+    pub timing: Timing = .Exact
+    pub skipped: bool = false
+    pub distance: Option<f64> = .None
+    pub line: u64 = 0
+}
+
+pub fn Call.is_estimated(call: Call) -> bool { !(call.timing is .Exact) }
+
+@derive(Copy)
+pub struct Headway { pub start: clock.Time, pub end: clock.Time, pub step: u64, pub exact: bool, pub line: u64 }
+
+pub fn Headway.runs(headway: Headway) -> u64 { 1 + (headway.end.since(headway.start) - 1) / headway.step }
+
+pub fn Headway.last_start(headway: Headway) -> clock.Time { headway.start.plus((headway.runs() - 1) * headway.step) }
+
+pub fn Headway.contains(headway: Headway, time: clock.Time) -> bool { time >= headway.start && time < headway.end }
+
+pub struct Trip {
+    pub id: str
+    pub route: RouteId
+    pub service: ServiceId
+    pub headsign: str = ""
+    pub direction: Option<u64> = .None
+    pub block: Option<str> = .None
+    pub shape: Option<str> = .None
+    pub wheelchair: Access = .Unknown
+    pub bikes: Access = .Unknown
+    pub calls: Vec<Call> = []
+    pub headways: Vec<Headway> = []
+}
+
+pub fn Trip.departure(trip: Trip) -> clock.Time { trip.calls[0].departure }
+
+pub fn Trip.runs(trip: Trip) -> u64 {
+    if trip.headways.is_empty() { return 1 }
+    trip.headways.fold(0) { total, headway => total + headway.runs() }
+}
+
+pub struct Lines {
+    pub calendar: Calendar
+    pub timezone: str = ""
+    pub routes: std.arena.Arena<RouteId, Route> = std.arena.Arena.new()
+    pub route_ids: Map<str, RouteId> = Map.new()
+    pub trips: std.arena.Arena<TripId, Trip> = std.arena.Arena.new()
+    pub trip_ids: Map<str, TripId> = Map.new()
+}
+
+pub fn Lines.trip(lines: Lines, id: TripId) -> view Trip { lines.trips.at_view(id) }
+
+pub fn Lines.route(lines: Lines, id: RouteId) -> view Route { lines.routes.at_view(id) }
+
+pub fn Lines.route_of(lines: Lines, id: TripId) -> view Route { lines.routes.at_view(lines.trip(id).route) }
+
+pub fn Lines.find_trip(lines: Lines, id: str) -> TripId fails { Unknown } {
+    lines.trip_ids.get_cloned(id) ?? fail Unknown { id: id.clone(), missing: .Trip }
+}
+
+pub fn Lines.runs_on(lines: Lines, trip: TripId, day: clock.Day) -> bool {
+    lines.calendar.services.at_view(lines.trip(trip).service).runs_on(day)
+}
+
+pub fn Lines.parse(tables: Tables) -> Lines fails { input.Error } {
+    let lines = Lines { calendar: Calendar.parse(tables)? }
+    let agencies = if tables.has(.Agency) { lines.read_agencies(tables)? } else { Set.new() }
+    lines.read_routes(tables, agencies)?
+    lines.read_trips(tables)?
+    if tables.has(.Frequencies) { lines.read_headways(tables)? }
+    lines
+}
+
+priv fn Lines.read_agencies(mut lines: Lines, tables: Tables) -> Set<str> fails { input.Error } {
+    let agencies: Set<str> = Set.new()
+    let rows = open(tables, .Agency, ["agency_name", "agency_timezone"])?
+    while rows.next()? {
+        let id = rows.text("agency_id")
+        if agencies.contains(id) { fail rows.repeated("agency_id", id) }
+        if !agencies.is_empty() && (id == "" || agencies.contains("")) {
+            fail rows.fault(.Broken("several agencies need an agency_id each"))
+        }
+        let _ = rows.required("agency_name")?
+        let zone = rows.required("agency_timezone")?
+        if !agencies.is_empty() && zone != lines.timezone {
+            fail rows.fault(.Broken("all agencies must share one agency_timezone"))
+        }
+        lines.timezone = zone
+        let _ = agencies.insert(id)
+    }
+    if agencies.is_empty() { fail input.Error { file: rows.file.clone(), problem: .NoRows } }
+    agencies
+}
+
+priv fn Lines.read_routes(mut lines: Lines, tables: Tables, agencies: Set<str>) fails { input.Error } {
+    let rows = open(tables, .Routes, ["route_id", "route_type"])?
+    while rows.next()? {
+        let id = rows.required("route_id")?
+        if lines.route_ids.contains(id) { fail rows.repeated("route_id", id) }
+        let agency = rows.text("agency_id")
+        if agency == "" && agencies.len() == 1 { agency = agencies.items_view()[0].clone() }
+        if !agencies.is_empty() && !agencies.contains(agency) { fail rows.fault(.Unknown { column: "agency_id", id: agency }) }
+        let name = rows.text("route_long_name")
+        let label = rows.text("route_short_name")
+        if label.trim() == "" { label = rows.required("route_long_name")? }
+        let mode = match rows.number("route_type", 12)? {
+            11 => Mode.Trolleybus,
+            12 => Mode.Monorail,
+            code if code < 8 => MODES[code],
+            code => fail rows.malformed("route_type", "$code", "0 to 7, 11 or 12"),
+        }
+        lines.route_ids.insert(id.clone(), lines.routes.next_id())
+        let _ = lines.routes.alloc(Route { id, label, name, mode, agency })
+    }
+    if lines.routes.is_empty() { fail input.Error { file: rows.file.clone(), problem: .NoRows } }
+}
+
+priv fn Lines.read_trips(mut lines: Lines, tables: Tables) fails { input.Error } {
+    let rows = open(tables, .Trips, ["route_id", "service_id", "trip_id"])?
+    while rows.next()? {
+        let id = rows.required("trip_id")?
+        if lines.trip_ids.contains(id) { fail rows.repeated("trip_id", id) }
+        lines.trip_ids.insert(id.clone(), lines.trips.next_id())
+        let _ = lines.trips.alloc(Trip {
+            id, route: rows.known("route_id", lines.route_ids)?, service: rows.known("service_id", lines.calendar.by_id)?,
+            headsign: rows.text("trip_headsign"), direction: rows.code("direction_id", 1)?,
+            block: rows.optional("block_id"), shape: rows.optional("shape_id"),
+            wheelchair: access(rows, "wheelchair_accessible")?, bikes: access(rows, "bikes_allowed")?,
+        })
+    }
+    if lines.trips.is_empty() { fail input.Error { file: rows.file.clone(), problem: .NoRows } }
+}
+
+priv fn Lines.read_headways(mut lines: Lines, tables: Tables) fails { input.Error } {
+    let rows = open(tables, .Frequencies, ["trip_id", "start_time", "end_time", "headway_secs"])?
+    while rows.next()? {
+        let trip = rows.known("trip_id", lines.trip_ids)?
+        let headway = Headway {
+            start: rows.time("start_time")?, end: rows.time("end_time")?,
+            step: rows.positive("headway_secs", clock.SERVICE_DAY)?,
+            exact: rows.code("exact_times", 1)? == .Some(1), line: rows.line(),
+        }
+        if headway.start >= headway.end { fail rows.fault(.Broken("start_time must precede end_time")) }
+        lines.trips.update_at(trip) { mut entry => entry.headways.push(headway) }
+    }
+    for id in lines.trips.ids() {
+        lines.trips.update_at(id) { mut trip => trip.headways.sort_by_key { headway => headway.start } }
+        let trip = lines.trip(id)
+        for i in 1..trip.headways.len() {
+            if trip.headways[i].start < trip.headways[i - 1].end {
+                fail input.Error.broken(rows.file, trip.headways[i].line, "overlapping periods for ${trip.id}")
+            }
+        }
+    }
+}

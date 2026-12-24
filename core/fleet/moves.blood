@@ -1,0 +1,44 @@
+namespace fleet
+
+@derive(Copy)
+pub struct Move { pub to: gtfs.StopId, pub seconds: u64 }
+
+@derive(Copy, Eq, Hash)
+priv struct Terminal { mode: gtfs.Mode, stop: gtfs.StopId }
+
+pub struct Moves { priv from: Map<Terminal, Vec<Move>> = Map.new(), pub count: u64 = 0 }
+
+pub fn Moves.none() -> Moves { Moves {} }
+
+pub fn Moves.parse(file: str, move text: str, feed: gtfs.Feed) -> Moves fails { input.Error } {
+    let rows = input.Rows.open_closed(file, text, ["mode", "from_stop_id", "to_stop_id", "seconds"], [])?
+    let moves = Moves {}
+    while rows.next()? {
+        let name = rows.required("mode")?
+        let used = feed.lines.routes.values_view().find_index { route => route.mode.name() == name }
+        let mode = feed.lines.routes.values_view()[used ?? fail rows.fault(.Unknown { column: "mode", id: name })].mode
+        let from = rows.known("from_stop_id", feed.places.by_id)?
+        let to = rows.known("to_stop_id", feed.places.by_id)?
+        if from == to || !(feed.stop(from).kind is .Platform) || !(feed.stop(to).kind is .Platform) {
+            fail rows.fault(.Broken("a movement needs two distinct stops or platforms"))
+        }
+        let seconds = rows.positive("seconds", clock.DAY)?
+        if moves.seconds(mode, from, to) is .Some(_) { fail rows.fault(.Broken("another record has the same $name movement")) }
+        moves.from.push_entry(Terminal { mode, stop: from }, Move { to, seconds })
+        moves.count += 1
+    }
+    if moves.count == 0 { fail input.Error { file: file.clone(), problem: .NoRows } }
+    moves
+}
+
+pub fn Moves.onward(moves: Moves, mode: gtfs.Mode, from: gtfs.StopId) -> Vec<Move> {
+    moves.from.get(Terminal { mode, stop: from }) ?? []
+}
+
+pub fn Moves.seconds(moves: Moves, mode: gtfs.Mode, from: gtfs.StopId, to: gtfs.StopId) -> Option<u64> {
+    if from == to { return .Some(0) }
+    for onward in moves.onward(mode, from) {
+        if onward.to == to { return .Some(onward.seconds) }
+    }
+    .None
+}

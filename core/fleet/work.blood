@@ -1,0 +1,113 @@
+namespace fleet
+
+pub struct Terms { pub turnaround: u64 = 0, pub moves: Moves }
+
+@derive(Copy)
+pub struct Job {
+    pub run: live.Run
+    pub from: gtfs.StopId
+    pub to: gtfs.StopId
+    pub start: clock.Time
+    pub end: clock.Time
+    pub estimated: bool
+}
+
+pub struct Work {
+    pub jobs: Vec<Job> = []
+    pub assigned: u64 = 0
+    pub unassigned: u64 = 0
+    pub excluded_estimates: u64 = 0
+    pub ignored_blocks: u64 = 0
+}
+
+@derive(Copy, Eq)
+pub enum Scope { Everything, Blocks }
+
+pub fn Work.of(timetable: live.Timetable, day: clock.Day, scope: Scope, also: Set<gtfs.TripId>) -> Work {
+    let work = Work {}
+    for series in timetable.series_of_day(day) {
+        let runs = series.runs()
+        if series.estimated {
+            work.excluded_estimates += runs
+            continue
+        }
+        let trip = timetable.feed.trip(series.trip)
+        let fixed = trip.headways.is_empty()
+        let has_block = trip.block is .Some(_)
+        if has_block && !fixed { work.ignored_blocks += runs }
+        if has_block && fixed { work.assigned += 1 } else { work.unassigned += runs }
+        if scope is .Blocks && !(fixed && (has_block || also.contains(series.trip))) { continue }
+        let calls = timetable.calls(series.trip, series.revision)
+        let first = calls[0]
+        let last = calls[calls.len() - 1]
+        let at = series.first
+        loop {
+            let departure = at.on(day)
+            let start = clock.Time { seconds: departure.seconds - first.departure.since(first.arrival) }
+            work.jobs.push(Job {
+                run: timetable.run(series, at), from: first.stop, to: last.stop, start,
+                end: departure.plus(last.departure.since(first.departure)), estimated: first.is_estimated() || last.is_estimated(),
+            })
+            at = series.next(at) ?? break
+        }
+    }
+    work
+}
+
+@derive(Copy, Eq, std.Name, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum TurnStatus { Ready, ShortTurn, Overlap, Unlinked, Incompatible }
+
+@derive(Copy, std.Json)
+pub struct Turn {
+    pub status: TurnStatus
+    pub gap_seconds: i64
+    pub compatible: bool
+    pub movement_seconds: Option<u64> = .None
+    pub margin_seconds: Option<i64> = .None
+}
+
+pub fn Turn.between(feed: gtfs.Feed, before: Job, after: Job, terms: Terms) -> Turn {
+    let a = feed.route_of(before.run.trip)
+    let b = feed.route_of(after.run.trip)
+    let gap = after.start.seconds.to_i64() - before.end.seconds.to_i64()
+    let compatible = a.agency == b.agency && a.mode == b.mode
+    if !compatible { return Turn { status: if gap < 0 { .Overlap } else { .Incompatible }, gap_seconds: gap, compatible } }
+    let .Some(movement) = terms.moves.seconds(a.mode, before.to, after.from) else {
+        return Turn { status: if gap < 0 { .Overlap } else { .Unlinked }, gap_seconds: gap, compatible }
+    }
+    let margin = gap - (terms.turnaround + movement).to_i64()
+    Turn {
+        status: if gap < 0 { .Overlap } else if margin < 0 { .ShortTurn } else { .Ready },
+        gap_seconds: gap, compatible, movement_seconds: .Some(movement), margin_seconds: .Some(margin),
+    }
+}
+
+@derive(std.Json)
+pub struct DutyRun {
+    pub trip_id: str
+    pub route_id: str
+    pub agency_id: str
+    pub mode: gtfs.Mode
+    pub from_stop_id: str
+    pub to_stop_id: str
+    pub start_time: clock.Time
+    pub occupied_from: clock.Time
+    pub occupied_until: clock.Time
+    pub estimated: bool
+    pub update_id: Option<str>
+    pub turn_before: Option<Turn>
+}
+
+pub fn DutyRun.of(timetable: live.Timetable, job: Job, turn: Option<Turn>) -> DutyRun {
+    let feed = timetable.feed
+    let trip = feed.trip(job.run.trip)
+    let route = feed.route(trip.route)
+    DutyRun {
+        trip_id: trip.id.clone(), route_id: route.id.clone(), agency_id: route.agency.clone(), mode: route.mode,
+        from_stop_id: feed.stop(job.from).id.clone(), to_stop_id: feed.stop(job.to).id.clone(), start_time: job.run.start,
+        occupied_from: job.start, occupied_until: job.end, estimated: job.estimated,
+        update_id: if job.run.revision is .Some(id) { .Some(timetable.changes.revision(id).entity.clone()) } else { .None },
+        turn_before: turn,
+    }
+}

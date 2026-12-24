@@ -1,0 +1,251 @@
+namespace fleet
+
+fn chain(blocks: str = "Rail-1") -> gtfs.Feed fails { input.Error } {
+    kit.Town {
+        trips: "V,R,D,1,1,$blocks\nW,R,D,1,1,$blocks\nT,R,D,1,1,$blocks\nU,R,D,1,1,$blocks",
+        calls: """
+        T,A,1,8:00:00,8:00:00
+        T,B,2,8:09:00,8:10:00
+        U,B,1,8:12:00,8:13:00
+        U,A,2,8:21:00,8:21:00
+        V,A,1,8:22:00,8:22:00
+        V,B,2,8:32:00,8:32:00
+        W,B,1,8:45:00,8:45:00
+        W,A,2,8:51:00,8:51:00
+        """,
+    }.feed()?
+}
+
+test "a late train delays two turns before a long break absorbs the rest" {
+    let feed = chain()?
+    let policy = kit.policy(60)
+    let calm = dispatch(live.Timetable.of(feed), policy)?
+    assert calm.shifts.is_empty() && calm.assigned_runs == 4 && calm.turns == 3
+    let late = live.Timetable { feed, changes: kit.late(feed, 360)? }
+    let found = dispatch(late, policy)?
+    let first = found.shifts[0].clone()
+    assert [shift.trip_id.clone() for shift in found.shifts] == ["U", "V"] && found.total_shift_seconds == 600 && found.max_shift_seconds == 300
+    assert first.predecessor == "T" && first.delay_seconds == 300 && first.previously_from.text() == "08:12:00"
+    assert first.occupied_from.text() == "08:17:00" && first.occupied_until.text() == "08:26:00" && found.shifts[1].occupied_from.text() == "08:27:00"
+}
+
+test "cancelled runs leave an empty move that the policy has to allow" {
+    let feed = chain()?
+    let cut = kit.updating(feed, kit.cancelled())?
+    assert dispatch(live.Timetable { feed, changes: cut.clone() }, kit.policy(60))?.assigned_runs == 3
+    cut.closures = kit.closing(feed, "trip,V,Inspection")?.closures
+    let broken = live.Timetable { feed, changes: cut }
+    let refused = try { let _ = dispatch(broken, kit.policy(60))?; "" } catch { Error { problem } => problem.text() }
+    assert refused == "block Rail-1: U to W needs a vehicle movement from A to B"
+    let found = dispatch(broken, kit.policy(60, kit.moves(feed, "rail,A,B,1500")?))?
+    assert found.assigned_runs == 2 && found.shifts[0].trip_id == "W" && found.shifts[0].movement_seconds == 1500 && found.shifts[0].delay_seconds == 120
+}
+
+test "one block cannot change its mode" {
+    let feed = kit.Town {
+        trips: "T,R,D,1,1,x\nU,B,D,1,1,x", calls: "T,A,1,8:00:00,8:00:00\nT,B,2,8:10:00,8:10:00\nU,B,1,8:15:00,8:15:00\nU,A,2,8:25:00,8:25:00",
+    }.feed()?
+    let refused = try { let _ = dispatch(live.Timetable.of(feed), kit.policy(0))?; "" } catch { Error { problem } => problem.text() }
+    assert refused == "block x: T to U changes agency or vehicle mode"
+}
+
+test "a policy file is one record with files beside it" {
+    let file = PolicyFile.parse("test/p.csv", "service_date,turnaround_seconds,moves\n20261225,86400,moves.csv")?
+    assert file.day == kit.christmas() && file.moves == .Some("moves.csv") && file.connections is .None
+    for rows in ["", "20261225,86401,", "20260229,5,", "20261225,,", "20261225,2,\n20261226,1,"] {
+        assert (try PolicyFile.parse("p", "service_date,turnaround_seconds,moves\n$rows")) is .Err(_)
+    }
+    assert (try PolicyFile.parse("p", "service_date,turnaround_seconds,moves,error\n20261225,120,,x")) is .Err(_)
+    assert (try kit.policy(0).require(kit.christmas().plus(1))) is .Err(_)
+}
+
+test "applying a dispatch changes copies and keeps identities" {
+    let feed = chain()?
+    let source = live.Timetable { feed, changes: kit.late(feed, 360)? }
+    let found = dispatch(source, kit.policy(60))?
+    let projected = live.Timetable { feed, changes: found.apply(source) }
+    assert source.changes.revisions.len() == 1 && projected.changes.revisions.len() == 3
+    assert projected.changes.projection.map({ move made => made.shifted_runs }) == .Some(2)
+    let terms = Terms { turnaround: 60, moves: Moves.none() }
+    assert blocks(source, kit.christmas(), terms, false).issues == 1 && blocks(projected, kit.christmas(), terms, false).issues == 0
+    let run = report.board(projected, "B", kit.from("08:15", 3600)?, plan.Rider {}, 1, false)?.departures[0].clone()
+    assert run.departure == kit.at("08:18")? && run.run.start_time.text() == "08:13:00"
+    assert run.run.update.map({ move update => (update.simulated, update.departure_delay_seconds) }) == .Some((true, 300))
+}
+
+test "a moved prediction keeps its entity, skipped calls and doubts" {
+    let feed = kit.turning()?
+    let updates = "{\"stopSequence\":1,\"departure\":{\"delay\":60,\"uncertainty\":35}},{\"stopSequence\":2,\"scheduleRelationship\":\"SKIPPED\"}"
+    let source = live.Timetable { feed, changes: kit.updating(feed, kit.entity("another", "", ",\"stopTimeUpdate\":[$updates]", "U"))? }
+    let changes = dispatch(source, kit.policy(360))?.apply(source)
+    let moved = changes.revisions.values_view()[0].clone()
+    assert changes.revisions.len() == 1 && moved.entity == "another" && moved.simulated && moved.calls[1].skipped
+    assert moved.calls[0].is_estimated() && moved.calls[0].departure.text() == "08:19:00"
+    assert source.changes.revisions.values_view()[0].calls[0].departure.text() == "08:17:00"
+}
+
+fn reviewed(feed: gtfs.Feed, changes: live.Changes, rows: str) -> Vec<Review> fails { input.Error, clock.Invalid } {
+    review(live.Timetable { feed, changes: changes.clone() }, kit.christmas(), kit.protect(feed, rows)?)
+}
+
+test "a review uses the rule for the two trips and the limit of the departure" {
+    let feed = kit.choosy("P,B,C,1,1,60", "S,S,3\nB,C,2,241,R,B\nB,C,2,120,,,GOOD,FIRST")?
+    let found = reviewed(feed, live.Changes.none(), "BAD,2,FIRST,1,61,1\nGOOD,2,FIRST,1,61,1\nGOOD,2,LAST,1,60,0")?
+    assert [(review.status, review.margin_seconds) for review in found] == [(.WithinLimit, .Some(-61)), (.Ready, .Some(0)), (.TooLate, .Some(-61))]
+    assert found[0].minimum_seconds == .Some(241) && found[2].departure.map({ move time => time.text() }) == .Some("08:11:00")
+}
+
+test "a review tells why a connection is out of the question" {
+    let feed = kit.interchange("B,C,2,120")?
+    let rows = "T,2,BUS,1,180,1"
+    for (closure, status) in [
+        ("pathway,P,Repairs", Status.NoPath), ("stop,S,Repairs", .Inbound(.Closed)), ("trip,BUS,Event", .Outbound(.Withdrawn)),
+    ] {
+        assert reviewed(feed, kit.closing(feed, closure)?, rows)?[0].status == status
+    }
+    assert reviewed(kit.interchange("B,C,3")?, live.Changes.none(), rows)?[0].status == .Prohibited
+    let skip = kit.stop_update("{\"stopSequence\":2,\"scheduleRelationship\":\"SKIPPED\"}")
+    assert reviewed(feed, kit.updating(feed, skip)?, rows)?[0].status == .Inbound(.Skipped)
+    assert reviewed(feed, kit.updating(feed, kit.cancelled())?, rows)?[0].status == .Inbound(.Cancelled)
+    let tomorrow = review(live.Timetable.of(feed), kit.christmas().plus(1), kit.protect(feed, rows)?)
+    assert tomorrow[0].status == .Inbound(.Inactive) && std.json.encode(tomorrow[0]).contains("\"status\":\"inbound_inactive\"")
+    assert std.json.decode<Status>("\"outbound_access_unconfirmed\"")? == .Outbound(.AccessUnconfirmed)
+}
+
+test "a doubtful delay changes the hold that is needed, to the second" {
+    let feed = kit.interchange("B,C,2,120")?
+    let late = kit.updating(feed, kit.stop_update("{\"stopSequence\":2,\"arrival\":{\"delay\":7,\"uncertainty\":35}}"))?
+    let found = reviewed(feed, late, "T,2,BUS,1,7,0")?[0].clone()
+    assert found.estimated && found.status == .WithinLimit && found.margin_seconds == .Some(-7)
+}
+
+test "requests with two limits, wrong calls or frequency templates are refused" {
+    let feed = kit.choosy("P,B,C,1,1,60", "")?
+    for rows in [
+        "", "BAD,2,NO,1,0,1", "BAD,0,LAST,1,0,1", "BAD,1,LAST,1,0,1", "BAD,2,LAST,2,0,1", "BAD,2,BAD,1,0,1", "BAD,2,LAST,1,86401,1",
+        "BAD,2,LAST,1,2,2", "BAD,2,LAST,1,0,1\nBAD,2,LAST,1,0,0", "BAD,2,LAST,1,0,1\nGOOD,2,LAST,1,1,1",
+    ] {
+        assert (try kit.protect(feed, rows)) is .Err(_)
+    }
+    assert (try kit.protect(kit.frequent("T,08:00:00,09:00:00,600,1")?, "T,2,T,1,1,1")) is .Err(_)
+}
+
+fn meeting() -> gtfs.Feed fails { input.Error } {
+    kit.Town {
+        trips: "V,B,D,1,,coach\nT,R,D,1\nU,B,D,1,,coach", transfers: "B,B,2,120\nD,D,2,60",
+        calls: """
+        T,A,1,8:00:00,8:00:00
+        T,B,2,8:05:00,8:05:00
+        T,D,3,8:12:00,8:13:00
+        T,C,4,8:20:00,8:20:00
+        U,B,1,8:06:00,8:06:00
+        U,D,2,8:13:00,8:14:00
+        U,A,3,8:20:00,8:20:00
+        V,A,1,8:22:00,8:22:00
+        V,C,2,8:28:00,8:28:00
+        """,
+    }.feed()?
+}
+
+test "two vehicles can wait for each other at two places" {
+    let feed = meeting()?
+    let source = live.Timetable.of(feed)
+    let policy = kit.policy(120, Moves.none(), kit.protect(feed, "U,2,T,3,120,1\nT,2,U,1,60,1")?)
+    let found = dispatch(source, policy)?
+    assert found.assigned_runs == 2 && found.unassigned_runs == 1 && found.held_departures == 2 && found.total_hold_seconds == 180
+    assert found.total_shift_seconds == 240 && found.decisions[0].status == .Held && found.decisions[0].extra_seconds == 120
+    assert found.decisions[0].margin_before_seconds == .Some(-120) && found.decisions[1].margin_after_seconds == .Some(0)
+    let changes = found.apply(source)
+    assert calls_of(changes, feed, "T")? == ["08:00:00 08:00:00", "08:05:00 08:05:00", "08:12:00 08:15:00", "08:22:00 08:22:00"]
+    assert calls_of(changes, feed, "U")?[0] == "08:06:00 08:07:00" && calls_of(changes, feed, "V")?[0] == "08:23:00 08:23:00"
+    let projected = live.Timetable { feed, changes }
+    assert blocks(projected, policy.day, policy.terms, false).issues == 0
+    assert review(projected, policy.day, policy.protections).all { review => review.status == .Ready }
+}
+
+fn calls_of(changes: live.Changes, feed: gtfs.Feed, trip: str) -> Vec<str> fails { gtfs.Unknown, clock.Invalid, NotFound } {
+    let id = changes.fixed(kit.trip(feed, trip)?, kit.christmas()).get()?
+    ["${call.arrival.text()} ${call.departure.text()}" for call in changes.revision(id).calls]
+}
+
+test "several requests share one hold and never add up past its limit" {
+    let feed = kit.choosy("P,B,C,1,1,60", "B,C,2,200")?
+    let timetable = live.Timetable.of(feed)
+    for (rows, good) in [("BAD,2,FIRST,1,79,1\nGOOD,2,FIRST,1,79,1", 0u64), ("GOOD,2,FIRST,1,79,1\nBAD,2,FIRST,1,79,1", 1u64)] {
+        let found = dispatch(timetable, kit.policy(120, Moves.none(), kit.protect(feed, rows)?))?
+        assert found.held_departures == 1 && found.total_hold_seconds == 20 && [shift.trip_id.clone() for shift in found.shifts] == ["FIRST"]
+        assert found.decisions[good].status == .Held && found.decisions[1 - good].status == .TooLate
+        assert found.decisions[1 - good].margin_after_seconds == .Some(-60)
+    }
+    let both = dispatch(timetable, kit.policy(120, Moves.none(), kit.protect(feed, "BAD,2,FIRST,1,80,1\nGOOD,2,FIRST,1,80,1")?))?
+    assert both.held_departures == 1 && both.total_hold_seconds == 80
+}
+
+test "holds that wait for each other are refused, closed connections hold nothing" {
+    let feed = kit.Town {
+        trips: "T,R,D,1\nU,R,D,1", calls: "T,A,1,8:00:00,8:00:00\nT,B,2,8:05:00,8:05:00\nU,B,1,8:04:00,8:04:00\nU,A,2,8:09:00,8:09:00",
+    }.feed()?
+    let circle = kit.policy(0, Moves.none(), kit.protect(feed, "T,2,U,1,300,0\nU,2,T,1,900,0")?)
+    let refused = try { let _ = dispatch(live.Timetable.of(feed), circle)?; "" } catch { Error { problem } => problem.text() }
+    assert refused.contains("in a circle")
+    let blocked = dispatch(live.Timetable { feed, changes: kit.closing(feed, "stop,A,Platforms closed")? }, circle)?
+    assert blocked.decisions[1].status == .Inbound(.Closed) && blocked.total_hold_seconds == 60
+    let watched = dispatch(live.Timetable.of(feed), kit.policy(0, Moves.none(), kit.protect(feed, "T,2,U,1,300,0\nU,2,T,1,0,0")?))?
+    assert watched.decisions[1].status == .TooLate && watched.total_hold_seconds == 60
+}
+
+test "a late vehicle can make the connection without a hold" {
+    let feed = kit.Town {
+        trips: "U,R,D,1,1,rail\nT,R,D,1,1,rail", transfers: "B,B,2,450",
+        calls: "T,A,1,8:00:00,8:01:00\nT,B,2,8:10:00,8:11:00\nU,B,1,8:15:00,8:16:00\nU,A,2,8:25:00,8:25:00",
+    }.feed()?
+    let found = dispatch(live.Timetable.of(feed), kit.policy(420, Moves.none(), kit.protect(feed, "T,2,U,1,120,1")?))?
+    assert found.shifts.len() == 1 && found.shifts[0].start_delay_seconds == 180 && found.held_departures == 0
+    assert found.decisions[0].status == .Ready && found.decisions[0].margin_before_seconds == .Some(90)
+}
+
+priv struct Roster { trips: Vec<str>, calls: Vec<str>, requests: Vec<str>, turnaround: u64 }
+
+impl std.Show for Roster {
+    fn show(roster: Roster, mut out: str) {
+        out.push("${std.text.join(roster.calls, "\n")}\n${std.text.join(roster.requests, "\n")}\nturnaround ${roster.turnaround}")
+    }
+}
+
+priv fn any_roster(mut t: std.Tape) -> Roster {
+    let roster = Roster { trips: [], calls: [], requests: [], turnaround: t.pick(4) * 90 }
+    let trips = t.uint_span(3, 8)
+    let limits: Vec<u64> = [t.pick(4) * 120 for _ in 0..trips]
+    for i in 0..trips {
+        let at = clock.Time { seconds: 28_800 + i * 180 + t.pick(4) * 60 }
+        roster.trips.push("T$i,R,D,1,1,block${t.pick(3)}")
+        for call in 0..3u64 {
+            let departure = at.plus(if call == 1 { t.pick(3) * 30 } else { 0 })
+            roster.calls.push("T$i,A,${call + 1},${at.text()},${departure.text()}")
+            at = departure.plus(60 + t.pick(5) * 60)
+        }
+    }
+    for _ in 0..t.uint_span(1, 5) {
+        let from = t.pick(trips)
+        let to = t.pick(trips)
+        let row = "T$from,${t.uint_span(2, 3)},T$to,2,${limits[to]},0"
+        if from != to && !roster.requests.any({ other => other.starts_with(row[..5]) }) { roster.requests.push(row) }
+    }
+    roster
+}
+
+test "after a dispatch every turn works, every hold is worth it and nothing is left to do" {
+    verify.property(seed: 317, trials: 80) { mut t =>
+        let roster = any_roster(mut t)
+        let feed = kit.Town { trips: std.text.join(roster.trips, "\n"), calls: std.text.join(roster.calls, "\n") }.feed()?
+        let policy = kit.policy(roster.turnaround)
+        if !roster.requests.is_empty() { policy.protections = kit.protect(feed, std.text.join(roster.requests, "\n"))? }
+        let source = live.Timetable.of(feed)
+        let .Ok(found) = try dispatch(source, policy) else { return true }
+        let projected = live.Timetable { feed, changes: found.apply(source) }
+        let reviews = review(projected, policy.day, policy.protections)
+        let kept = [i for i in 0..reviews.len() if found.decisions[i].status is .Ready | .Held && !(reviews[i].status is .Ready)]
+        let again = dispatch(projected, policy)?
+        kept.is_empty() && again.shifts.is_empty() && blocks(projected, policy.day, policy.terms, false).issues == 0
+    }
+}

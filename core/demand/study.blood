@@ -1,0 +1,173 @@
+namespace demand
+
+@derive(std.Json)
+pub struct PeakLoad {
+    pub trip_id: str
+    pub route_id: str
+    pub service_date: clock.Day
+    pub start_time: clock.Time
+    pub stop_id: str
+    pub sequence: u64
+    pub departure: clock.Time
+    pub capacity: Option<u64>
+    pub peak: u64
+    pub estimated: bool
+    pub excess_passenger_seconds: u64
+}
+
+@derive(std.Json)
+pub struct PeakLoads {
+    pub checked_runs: u64
+    pub overloaded_runs: u64
+    pub peak_excess: u64
+    pub excess_passenger_seconds: u64
+    pub peaks: Vec<PeakLoad>
+}
+
+@derive(std.Json)
+pub struct Case {
+    pub dispatch: Option<live.Projection>
+    pub totals: Totals
+    pub loads: Option<PeakLoads>
+}
+
+@derive(Copy, Eq, std.Name, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Outcome { Earlier, Later, Same, Gained, Lost, Unavailable }
+
+@derive(Copy, std.Json)
+pub struct Change {
+    pub comparable: u64 = 0
+    pub earlier: u64 = 0
+    pub later: u64 = 0
+    pub same: u64 = 0
+    pub gained: u64 = 0
+    pub lost: u64 = 0
+    pub unavailable: u64 = 0
+    pub saved_seconds: u64 = 0
+    pub added_seconds: u64 = 0
+    pub net_saved_seconds: i64 = 0
+}
+
+@derive(std.Json)
+pub struct GroupChange {
+    pub group_id: str
+    pub from_stop_id: str
+    pub to_stop_id: str
+    pub passengers: u64
+    pub ready: clock.Instant
+    pub latest: clock.Instant
+    pub step_free: bool
+    pub before: Option<clock.Instant>
+    pub after: Option<clock.Instant>
+    pub outcome: Outcome
+    pub arrival_change_seconds: Option<i64>
+    pub path_changed: Option<bool>
+}
+
+@derive(std.Json)
+pub struct Study {
+    pub version: u64 = 1
+    pub service_date: clock.Day
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    pub baseline: Case
+    pub proposed: Case
+    pub change: Change
+    pub step_free: Change
+    pub groups: Vec<GroupChange>
+}
+
+pub struct StudyPlan {
+    pub proposed: fleet.Policy
+    pub baseline: Option<fleet.Policy> = .None
+    pub demand: Demand
+    pub capacities: Capacities
+}
+
+pub fn StudyPlan.baseline_changes(study: StudyPlan, timetable: live.Timetable) -> live.Changes fails { fleet.Error } {
+    let .Some(policy) = study.baseline else { return timetable.changes.clone() }
+    fleet.dispatch(timetable, policy)?.apply(timetable)
+}
+
+pub fn study(timetable: live.Timetable, plan: StudyPlan) -> Study fails { fleet.Error } {
+    let before = live.Timetable { feed: timetable.feed, changes: plan.baseline_changes(timetable)? }
+    let after = live.Timetable { feed: timetable.feed, changes: fleet.dispatch(timetable, plan.proposed)?.apply(timetable) }
+    compare(timetable.conditions(), before, after, plan.demand, plan.capacities)
+}
+
+pub fn compare(conditions: live.Conditions, before: live.Timetable, after: live.Timetable, demand: Demand, capacities: Capacities) -> Study {
+    let old = assign(before, demand)
+    let new = assign(after, demand)
+    let change = Change {}
+    let step_free = Change {}
+    let groups: Vec<GroupChange> = []
+    for i in 0..demand.groups.len() {
+        let row = group_change(before.feed.places, demand.groups[i], old.journeys[i], new.journeys[i])
+        change.count(row)
+        if row.step_free { step_free.count(row) }
+        groups.push(row)
+    }
+    Study {
+        service_date: demand.day, conditions: conditions.clone(), baseline: Case.of(before, demand, old, capacities),
+        proposed: Case.of(after, demand, new, capacities), change, step_free, groups,
+    }
+}
+
+priv fn Case.of(timetable: live.Timetable, demand: Demand, assignment: Assignment, capacities: Capacities) -> Case {
+    Case {
+        dispatch: timetable.changes.projection, totals: assignment.totals,
+        loads: if capacities.are_known() { .Some(Loads.of(timetable, demand, assignment, capacities).peaks()) } else { .None },
+    }
+}
+
+priv fn Loads.peaks(loads: Loads) -> PeakLoads {
+    let peaks: Vec<PeakLoad> = []
+    for run in loads.runs {
+        let call = run.calls.find({ call => call.sequence == run.peak_sequence }) ?? continue
+        peaks.push(PeakLoad {
+            trip_id: run.trip_id.clone(), route_id: run.route_id.clone(), service_date: run.service_date, start_time: run.start_time,
+            stop_id: call.stop_id, sequence: call.sequence, departure: call.departure, capacity: run.capacity, peak: run.peak,
+            estimated: run.estimated, excess_passenger_seconds: run.excess_passenger_seconds,
+        })
+    }
+    PeakLoads {
+        checked_runs: loads.checked_runs, overloaded_runs: loads.overloaded_runs, peak_excess: loads.peak_excess,
+        excess_passenger_seconds: loads.excess_passenger_seconds, peaks,
+    }
+}
+
+priv fn group_change(places: gtfs.Places, group: Group, before: Option<plan.Journey>, after: Option<plan.Journey>) -> GroupChange {
+    let change: Option<i64> = if before is .Some(a) && after is .Some(b) { .Some(b.end.difference(a.end)) } else { .None }
+    GroupChange {
+        group_id: group.id.clone(), from_stop_id: places.stop(group.from).id.clone(), to_stop_id: places.stop(group.to).id.clone(),
+        passengers: group.passengers, ready: group.ready, latest: group.latest, step_free: group.step_free,
+        before: if before is .Some(a) { .Some(a.end) } else { .None }, after: if after is .Some(b) { .Some(b.end) } else { .None },
+        outcome: if change is .Some(seconds) {
+            if seconds < 0 { .Earlier } else if seconds > 0 { .Later } else { .Same }
+        } else if before is .Some(_) { .Lost } else if after is .Some(_) { .Gained } else { .Unavailable },
+        arrival_change_seconds: change,
+        path_changed: if before is .Some(a) && after is .Some(b) { .Some(!a.same_path(b)) } else { .None },
+    }
+}
+
+priv fn Change.count(mut change: Change, row: GroupChange) {
+    let size = row.passengers
+    let seconds = row.arrival_change_seconds ?? 0
+    match row.outcome {
+        .Earlier => {
+            change.earlier += size
+            change.saved_seconds += size * seconds.abs().to_u64()
+        }
+        .Later => {
+            change.later += size
+            change.added_seconds += size * seconds.to_u64()
+        }
+        .Same => change.same += size,
+        .Gained => change.gained += size,
+        .Lost => change.lost += size,
+        .Unavailable => change.unavailable += size,
+    }
+    change.comparable = change.earlier + change.later + change.same
+    change.net_saved_seconds = change.saved_seconds.to_i64() - change.added_seconds.to_i64()
+}

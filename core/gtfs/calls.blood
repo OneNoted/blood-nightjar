@@ -1,0 +1,99 @@
+namespace gtfs
+
+priv const LAST_SEQUENCE: u64 = 4_294_967_295
+
+priv fn read_calls(mut lines: Lines, places: Places, tables: Tables) fails { input.Error } {
+    let rows = open(tables, .StopTimes, ["trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence"])?
+    while rows.next()? {
+        let trip = rows.known("trip_id", lines.trip_ids)?
+        let call = read_call(rows, places)?
+        lines.trips.update_at(trip) { mut entry => entry.calls.push(call) }
+    }
+    for id in lines.trips.ids() {
+        lines.trips.update_at(id) { mut trip => settle(mut trip)? }?
+    }
+}
+
+priv fn read_call(rows: input.Rows, places: Places) -> Call fails { input.Error } {
+    let stop = rows.known("stop_id", places.by_id)?
+    if !(places.stop(stop).kind is .Platform) { fail rows.fault(.Broken("vehicles call at stops and platforms only")) }
+    let untimed = rows.optional("arrival_time") is .None && rows.optional("departure_time") is .None
+    let exact = rows.code("timepoint", 1)?
+    if untimed && exact == .Some(1) { fail rows.fault(.Broken("an exact timepoint needs times")) }
+    let nowhere = clock.Time { seconds: 0 }
+    let call = Call {
+        sequence: rows.number("stop_sequence", LAST_SEQUENCE)?, stop, line: rows.line(),
+        arrival: if untimed { nowhere } else { rows.time("arrival_time")? },
+        departure: if untimed { nowhere } else { rows.time("departure_time")? },
+        pickup: std.arena.Ordinal.of(rows.code("pickup_type", 3)? ?? 0),
+        dropoff: std.arena.Ordinal.of(rows.code("drop_off_type", 3)? ?? 0),
+        timing: if untimed { .Interpolated } else if exact == .Some(0) { .Approximate } else { .Exact },
+        distance: distance(rows)?,
+    }
+    if call.departure < call.arrival { fail rows.fault(.Broken("departure before arrival")) }
+    call
+}
+
+priv fn distance(rows: input.Rows) -> Option<f64> fails { input.Error } {
+    let .Some(value) = rows.decimal("shape_dist_traveled")? else { return .None }
+    if value < 0.0 { fail rows.fault(.Broken("shape_dist_traveled is negative")) }
+    .Some(value)
+}
+
+priv fn settle(mut trip: Trip) fails { input.Error } {
+    trip.calls.sort_by_key { call => call.sequence }
+    time_calls(trip.id, mut trip.calls)?
+    let dwell = trip.calls[0].departure.since(trip.calls[0].arrival)
+    let length = trip.calls[trip.calls.len() - 1].departure.since(trip.calls[0].departure)
+    for headway in trip.headways {
+        if headway.start.seconds < dwell || headway.last_start().seconds + length >= clock.SERVICE_DAY {
+            fail input.Error.broken(Table.Frequencies.file(), headway.line, "${trip.id} leaves the 48-hour service clock")
+        }
+    }
+}
+
+priv fn time_calls(trip: str, mut calls: Vec<Call>) fails { input.Error } {
+    let file = Table.StopTimes.file()
+    if calls.len() < 2 { fail input.Error { file, problem: .Broken("trip $trip needs at least two calls") } }
+    let timed: u64 = 0
+    let travelled = 0.0
+    for i in 0..calls.len() {
+        let call = calls[i]
+        if i > 0 && call.sequence == calls[i - 1].sequence {
+            fail input.Error.broken(file, call.line, "duplicate stop_sequence ${call.sequence} in $trip")
+        }
+        if call.distance is .Some(distance) {
+            if distance < travelled { fail input.Error.broken(file, call.line, "distance decreases in $trip") }
+            travelled = distance
+        }
+        if call.timing is .Interpolated {
+            if i == 0 || i + 1 == calls.len() {
+                fail input.Error.broken(file, call.line, "$trip needs a time at its first and last call")
+            }
+            continue
+        }
+        if call.arrival < calls[timed].departure {
+            fail input.Error.broken(file, call.line, "time runs backwards in $trip, use 24:xx for the next day")
+        }
+        interpolate(mut calls, timed, i)
+        timed = i
+    }
+}
+
+priv fn interpolate(mut calls: Vec<Call>, left: u64, right: u64) {
+    if right < left + 2 { return }
+    let start = calls[left].departure
+    let span = calls[right].arrival.since(start)
+    let origin = calls[left].distance ?? 0.0
+    let length = (calls[right].distance ?? 0.0) - origin
+    let measured = length > 0.0 && !calls.view_of()[left..right].any({ call => call.distance is .None })
+    for i in left + 1..right {
+        let offset = if measured {
+            (span.to_f64() * (((calls[i].distance ?? origin) - origin) / length)).round().to_u64()
+        } else {
+            (span * (i - left) + (right - left) / 2) / (right - left)
+        }
+        calls[i].arrival = start.plus(offset)
+        calls[i].departure = calls[i].arrival
+    }
+}

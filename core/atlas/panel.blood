@@ -1,0 +1,182 @@
+namespace atlas
+
+@derive(std.Json)
+pub struct Ride {
+    pub trip: gtfs.TripId
+    pub service_date: clock.Day
+    pub start_time: clock.Time
+    pub board: u64
+    pub alight: Option<u64>
+    pub estimated: bool
+    pub update: Option<live.Prediction>
+}
+
+priv fn Ride.of(timetable: live.Timetable, run: live.Run, board: u64, alight: Option<u64>, estimated: bool) -> Ride {
+    Ride {
+        trip: run.trip, service_date: run.day, start_time: run.start, board, alight, estimated,
+        update: timetable.prediction(run, board, alight),
+    }
+}
+
+@derive(std.Json)
+pub struct Departure { pub pattern: u64, pub at: u64, pub stop: gtfs.StopId, pub ride: Ride }
+
+@derive(Copy, std.Json)
+pub struct CallOffset { pub arrive: u64, pub depart: u64, pub sequence: u64, pub estimated: bool, pub status: plan.Dropoff }
+
+@derive(Copy, std.Json)
+pub struct Visit {
+    pub stop: gtfs.StopId
+    pub arrive: u64
+    pub depart: u64
+    pub estimated: bool
+    pub skipped: bool
+    pub closed: bool
+}
+
+@derive(std.Json)
+pub struct Leg {
+    pub from: gtfs.StopId
+    pub to: gtfs.StopId
+    pub start: u64
+    pub end: u64
+    pub ride: Option<Ride>
+    pub paths: Vec<gtfs.PathId>
+    pub change: Option<plan.Connection>
+    pub via: Vec<Visit>
+}
+
+@derive(std.Json)
+pub struct Journey {
+    pub from: gtfs.StopId
+    pub to: gtfs.StopId
+    pub start: u64
+    pub end: u64
+    pub rides: u64
+    pub walk: u64
+    pub legs: Vec<u64>
+    pub backups: Vec<u64> = []
+}
+
+@derive(std.Json)
+pub struct Backup { pub available: u64, pub remaining: Option<Journey> = .None }
+
+@derive(std.Json)
+pub struct Panel {
+    pub searches: u64
+    pub walks: Vec<Walk>
+    pub board: Vec<Departure> = []
+    pub patterns: Vec<Vec<CallOffset>> = []
+    pub legs: Vec<Leg> = []
+    pub journeys: Vec<Journey> = []
+    pub backups: Vec<Backup> = []
+}
+
+priv fn build_panel(timetable: live.Timetable, sites: Vec<gtfs.StopId>, window: clock.Window, rider: plan.Rider, recovery: bool,
+    mut budget: Budget) -> Panel fails { Error } {
+    let network = plan.Network.of(timetable, plan.Query { window, rider })
+    let index = index_journeys(network, sites, mut budget)?
+    let panel = Panel { searches: index.searches, walks: index.walks }
+    panel.list_board(timetable, index.board, window.from, rider)
+    let known: Map<plan.Leg, u64> = Map.new()
+    for journey in index.journeys {
+        let entry = panel.store(timetable, journey, window.from, mut known)
+        panel.journeys.push(entry)
+    }
+    if recovery { panel.add_backups(network, index.journeys, mut known, mut budget)? }
+    panel
+}
+
+@derive(Copy, Eq, Hash)
+priv enum PatternOf { Planned { trip: gtfs.TripId, estimated: bool }, Revised(live.RevisionId) }
+
+priv fn Panel.list_board(mut panel: Panel, timetable: live.Timetable, board: Vec<plan.Departure>, start: clock.Instant, rider: plan.Rider) {
+    let known: Map<PatternOf, u64> = Map.new()
+    for departure in board {
+        let run = departure.run
+        let key: PatternOf = if run.revision is .Some(id) { .Revised(id) } else {
+            .Planned { trip: run.trip, estimated: timetable.is_estimated(run) }
+        }
+        let pattern = known.ensure(key, panel.patterns.len())
+        if pattern == panel.patterns.len() {
+            panel.patterns.push([CallOffset {
+                arrive: call.arrival, depart: call.departure, sequence: call.sequence, estimated: call.estimated, status: call.dropoff,
+            } for call in plan.pattern(timetable, run, rider)])
+        }
+        panel.board.push(Departure {
+            pattern, at: departure.at.since(start), stop: departure.stop,
+            ride: Ride.of(timetable, run, departure.call, .None, departure.estimated),
+        })
+    }
+}
+
+priv fn Panel.store(mut panel: Panel, timetable: live.Timetable, journey: plan.Journey, start: clock.Instant, mut known: Map<plan.Leg, u64>) -> Journey {
+    let legs: Vec<u64> = []
+    for leg in journey.legs {
+        let slot = known.ensure(leg.clone(), panel.legs.len())
+        if slot == panel.legs.len() { panel.legs.push(leg_of(timetable, leg, start)) }
+        legs.push(slot)
+    }
+    Journey {
+        from: journey.from, to: journey.to, start: journey.start.since(start), end: journey.end.since(start), rides: journey.rides,
+        walk: journey.walk, legs,
+    }
+}
+
+priv fn leg_of(timetable: live.Timetable, leg: plan.Leg, start: clock.Instant) -> Leg {
+    let ride = leg.ride()
+    Leg {
+        from: leg.from, to: leg.to, start: leg.start.since(start), end: leg.end.since(start), change: leg.change(),
+        ride: if ride is .Some(ride) { .Some(Ride.of(timetable, ride.run, ride.board, .Some(ride.alight), ride.estimated)) } else { .None },
+        paths: if leg.way is .Walk(paths) { paths.clone() } else { [] },
+        via: if ride is .Some(ride) { visits(timetable, ride, leg.start.since(start)) } else { [] },
+    }
+}
+
+priv fn visits(timetable: live.Timetable, ride: plan.Ride, start: u64) -> Vec<Visit> {
+    let calls = timetable.calls(ride.run.trip, ride.run.revision)
+    let rough = timetable.is_estimated(ride.run)
+    let departure = calls[ride.board].departure
+    [Visit {
+        stop: calls[i].stop, arrive: start + calls[i].arrival.since(departure), depart: start + calls[i].departure.since(departure),
+        estimated: rough || calls[i].is_estimated(), skipped: calls[i].skipped, closed: timetable.closes(calls[i].stop),
+    } for i in ride.board + 1..ride.alight]
+}
+
+priv struct Rescue { handoff: plan.Handoff, backups: Map<gtfs.StopId, u64> = Map.new() }
+
+priv fn Panel.add_backups(mut panel: Panel, network: plan.Network, journeys: Vec<plan.Journey>, mut known: Map<plan.Leg, u64>,
+    mut budget: Budget) fails { Error } {
+    let window = network.query.window
+    let search = plan.Search.on(network)
+    for rescue in panel.rescues(journeys, window.from) {
+        if rescue.handoff.at > window.to { continue }
+        spend(mut budget.searches, 1, .TooManySearches)?
+        panel.searches += 1
+        search.resume(window, rescue.handoff)
+        let goals = rescue.backups.keys()
+        goals.sort()
+        for goal in goals {
+            let best = search.best([goal]) ?? continue
+            spend(mut budget.journeys, 1, .TooManyJourneys)?
+            let remaining = panel.store(network.timetable, search.journey(best.trace), window.from, mut known)
+            panel.backups[rescue.backups.get(goal) ?? continue].remaining = .Some(remaining)
+        }
+    }
+}
+
+priv fn Panel.rescues(mut panel: Panel, journeys: Vec<plan.Journey>, start: clock.Instant) -> Vec<Rescue> {
+    let rescues: Vec<Rescue> = []
+    let slots: Map<plan.Handoff, u64> = Map.new()
+    for i in 0..journeys.len() {
+        for setback in journeys[i].setbacks(.None) {
+            let slot = slots.ensure(setback.handoff, rescues.len())
+            if slot == rescues.len() { rescues.push(Rescue { handoff: setback.handoff }) }
+            let entry = rescues[slot].backups.ensure(journeys[i].to, panel.backups.len())
+            let backup = rescues[slot].backups.values_view()[entry]
+            if backup == panel.backups.len() { panel.backups.push(Backup { available: setback.handoff.at.since(start) }) }
+            panel.journeys[i].backups.push(backup)
+        }
+    }
+    rescues
+}

@@ -1,0 +1,54 @@
+namespace gtfs
+
+@derive(Copy, Eq, Ord, Hash, std.arena.Ordinal, std.Json)
+@std.Json(transparent)
+pub struct PathId { pub index: u64 }
+
+@derive(Copy, Eq, std.Name, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum PathMode {
+    Walk
+    Stairs
+    @std.Name(text: "moving walkway")
+    @std.Json(rename: "moving walkway")
+    MovingWalkway
+    Escalator
+    Lift
+    @std.Name(text: "fare gate")
+    @std.Json(rename: "fare gate")
+    FareGate
+    Exit
+}
+
+priv const PATH_MODES: [PathMode; 7] = [.Walk, .Stairs, .MovingWalkway, .Escalator, .Lift, .FareGate, .Exit]
+
+pub fn PathMode.is_step_free(mode: PathMode) -> bool { !(mode is .Stairs | .MovingWalkway | .Escalator) }
+
+pub struct Path { pub id: str, pub from: StopId, pub to: StopId, pub seconds: u64, pub mode: PathMode }
+
+priv fn read_paths(mut places: Places, tables: Tables) fails { input.Error } {
+    let rows = open(tables, .Pathways,
+        ["pathway_id", "from_stop_id", "to_stop_id", "pathway_mode", "is_bidirectional", "traversal_time"])?
+    while rows.next()? {
+        let id = rows.required("pathway_id")?
+        if !places.path_ids.insert(id.clone()) { fail rows.repeated("pathway_id", id) }
+        let from = rows.known("from_stop_id", places.by_id)?
+        let to = rows.known("to_stop_id", places.by_id)?
+        if from == to || places.stop(from).kind is .Station || places.stop(to).kind is .Station {
+            fail rows.fault(.Broken("a pathway links two locations inside a station, not the station itself"))
+        }
+        let mode = PATH_MODES[rows.positive("pathway_mode", 7)? - 1]
+        let both = rows.flag("is_bidirectional")?
+        if mode is .Exit && both { fail rows.fault(.Broken("an exit gate opens in one direction")) }
+        let seconds = rows.number("traversal_time", clock.DAY)?
+        places.link(Path { id: id.clone(), from, to, seconds, mode })
+        if both { places.link(Path { id, from: to, to: from, seconds, mode }) }
+    }
+}
+
+priv fn Places.link(mut places: Places, move path: Path) {
+    let id = places.paths.next_id()
+    places.stops.update_at(path.from) { mut stop => stop.outgoing.push(id) }
+    places.stops.update_at(path.to) { mut stop => stop.incoming.push(id) }
+    let _ = places.paths.alloc(move path)
+}

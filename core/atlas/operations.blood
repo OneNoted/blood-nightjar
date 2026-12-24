@@ -1,0 +1,48 @@
+namespace atlas
+
+@derive(std.Json)
+pub struct Operation {
+    pub trip: gtfs.TripId
+    pub stop: gtfs.StopId
+    pub sequence: u64
+    pub before: i64
+    pub at: u64
+    pub hold_seconds: u64
+    pub vehicle_seconds: u64
+    pub held_for: Vec<gtfs.TripId>
+    pub predecessor: Option<gtfs.TripId>
+}
+
+priv fn operations(timetable: live.Timetable, dispatch: fleet.Dispatch, window: clock.Window) -> Vec<Operation> {
+    let lines = timetable.feed.lines
+    let changed: Vec<Operation> = []
+    for shift in dispatch.shifts {
+        let trip = lines.trip_ids.get(shift.trip_id) ?? continue
+        let calls = timetable.calls(trip, timetable.changes.fixed(trip, dispatch.service_date))
+        for i in 0..calls.len() {
+            let vehicle = if i == 0 { shift.start_delay_seconds } else { 0 }
+            let hold = shift.held_at(calls[i].sequence)
+            let at = dispatch.service_date.at(calls[i].departure)
+            if vehicle + hold == 0 || !window.contains(at) { continue }
+            changed.push(Operation {
+                trip, stop: calls[i].stop, sequence: calls[i].sequence, at: at.since(window.from),
+                before: at.difference(window.from) - (vehicle + hold).to_i64(), hold_seconds: hold, vehicle_seconds: vehicle,
+                held_for: if hold > 0 { feeders(lines, dispatch.decisions, shift.trip_id, calls[i].sequence) } else { [] },
+                predecessor: if vehicle > 0 { lines.trip_ids.get_cloned(shift.predecessor) } else { .None },
+            })
+        }
+    }
+    changed.sort_by_key { operation => operation.at }
+    changed
+}
+
+priv fn feeders(lines: gtfs.Lines, decisions: Vec<fleet.Decision>, trip: str, sequence: u64) -> Vec<gtfs.TripId> {
+    let found: Vec<gtfs.TripId> = []
+    for decision in decisions {
+        let link = decision.connection
+        if !(decision.status is .Held) || link.to_trip_id != trip || link.to_sequence != sequence { continue }
+        let feeder = lines.trip_ids.get(link.from_trip_id) ?? continue
+        if !found.contains(feeder) { found.push(feeder) }
+    }
+    found
+}

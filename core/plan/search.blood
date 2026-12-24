@@ -1,0 +1,277 @@
+namespace plan
+
+pub struct Network {
+    pub timetable: view live.Timetable
+    pub query: Query
+    pub series: Vec<live.Series>
+    priv serving: Vec<Vec<u64>>
+}
+
+pub fn Network.of(timetable: live.Timetable, query: Query) -> Network {
+    Network.calling(timetable, query, timetable.series(query.window))
+}
+
+pub fn Network.calling(timetable: live.Timetable, query: Query, move series: Vec<live.Series>) -> Network {
+    let serving: Vec<Vec<u64>> = Vec.filled(timetable.feed.places.stops.len(), [])
+    for i in 0..series.len() {
+        if !query.rider.takes_trip(timetable.feed.trip(series[i].trip), series[i]) { continue }
+        let calls = timetable.calls(series[i].trip, series[i].revision)
+        for j in 0..calls.len() {
+            if query.direction.starts_at(calls, j) && query.rider.uses_call(calls[j], timetable) {
+                serving[calls[j].stop.index].push(i)
+            }
+        }
+    }
+    Network { timetable, query, series, serving }
+}
+
+pub fn Direction.starts_at(direction: Direction, calls: [gtfs.Call], index: u64) -> bool {
+    match direction {
+        .Forward => index + 1 < calls.len() && calls[index].pickup is .Regular,
+        .Backward => index > 0 && calls[index].dropoff is .Regular,
+    }
+}
+
+pub fn Direction.ends_at(direction: Direction, call: gtfs.Call) -> bool {
+    match direction { .Forward => call.dropoff is .Regular, .Backward => call.pickup is .Regular }
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Ride {
+    pub run: live.Run
+    pub board: u64
+    pub alight: u64
+    pub departure: clock.Instant
+    pub arrival: clock.Instant
+    pub estimated: bool
+}
+
+@derive(Copy)
+pub enum Origin {
+    Start
+    Resumed(gtfs.TripId)
+    Rode { previous: TraceId, ride: Ride }
+    Walked { previous: TraceId, link: Link }
+}
+
+@derive(Copy)
+pub struct Trace {
+    pub stop: gtfs.StopId
+    pub at: clock.Instant
+    pub rides: u64 = 0
+    pub walk: u64 = 0
+    pub origin: Origin = .Start
+}
+
+pub struct Search {
+    pub network: view Network
+    pub window: clock.Window
+    pub traces: std.arena.Arena<TraceId, Trace> = std.arena.Arena.new()
+    pub arrivals: Frontier = Frontier {}
+    priv alighted: Frontier = Frontier {}
+    priv ready: Frontier = Frontier {}
+    priv next: Frontier = Frontier {}
+    priv groups: Map<gtfs.StopId, u64> = Map.new()
+    priv crossings: Vec<Vec<Crossing>> = []
+}
+
+pub fn Search.on(network: Network) -> Search { Search { network, window: network.query.window } }
+
+pub fn Search.run(mut search: Search, window: clock.Window, roots: Vec<gtfs.StopId>) {
+    search.clear(window)
+    let at = match search.network.query.direction { .Forward => window.from, .Backward => window.to }
+    for stop in roots {
+        let root = search.traces.alloc(Trace { stop, at })
+        search.spread(root, .Plain)
+    }
+    search.ride_on()
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Handoff {
+    pub stop: gtfs.StopId
+    pub at: clock.Instant
+    pub trip: gtfs.TripId
+    pub rides: u64
+    pub walk: u64 = 0
+}
+
+pub fn Search.resume(mut search: Search, window: clock.Window, handoff: Handoff) {
+    search.clear(clock.Window { from: handoff.at, to: window.to })
+    let limits = search.network.query.limits
+    if !window.contains(handoff.at) || handoff.walk > limits.walk || handoff.rides > limits.rides { return }
+    let root = search.traces.alloc(Trace {
+        stop: handoff.stop, at: handoff.at, rides: handoff.rides, walk: handoff.walk, origin: .Resumed(handoff.trip),
+    })
+    search.spread(root, search.network.class_of(handoff.stop, handoff.trip))
+    search.ride_on()
+}
+
+priv fn Search.clear(mut search: Search, window: clock.Window) {
+    search.window = window
+    search.traces.clear()
+    search.arrivals = Frontier {}
+    search.alighted = Frontier {}
+    search.ready = Frontier {}
+    search.next = Frontier {}
+}
+
+priv fn Network.class_of(network: Network, stop: gtfs.StopId, trip: gtfs.TripId) -> gtfs.ServiceClass {
+    let route = network.timetable.feed.trip(trip).route
+    let transfers = network.timetable.feed.transfers
+    match network.query.direction {
+        .Forward => transfers.alighting_class(stop, trip, route),
+        .Backward => transfers.boarding_class(stop, trip, route),
+    }
+}
+
+priv fn Search.ride_on(mut search: Search) {
+    while !search.next.is_empty() {
+        let waiting = std.mem.replace(mut search.next, Frontier {})
+        for index in search.network.boardable(waiting) { search.scan(search.network.series[index], waiting) }
+    }
+}
+
+priv fn Network.boardable(network: Network, waiting: Frontier) -> Vec<u64> {
+    let marked: Vec<u64> = []
+    for stop in waiting.stops() { marked.append_copy(network.serving[stop.index]) }
+    marked.sort()
+    marked.dedup()
+    marked
+}
+
+priv fn Search.travel(search: Search, at: clock.Instant, seconds: u64) -> Option<clock.Instant> {
+    search.network.query.direction.travel(at, seconds, search.window)
+}
+
+priv fn Search.spread(mut search: Search, source: TraceId, service: gtfs.ServiceClass) {
+    let query = search.network.query
+    let base = search.traces.at(source)
+    let group = search.crossings_at(base.stop)
+    let boards = base.rides < query.limits.rides
+    for index in 0..search.crossings[group].len() {
+        let link = Link { group, index }
+        let Crossing { stop, walk, change, transfer_only, scoped, .. } = search.crossings[group][index]
+        let undecided = scoped && base.rides > 0
+        if undecided && boards {
+            search.wait_at(stop, Label {
+                at: base.at, rides: base.rides, walk: base.walk, trace: source, service, undecided: .Some(link),
+            })
+        }
+        if (transfer_only && (base.rides == 0 || undecided)) || base.walk + walk > query.limits.walk { continue }
+        let at = search.travel(base.at, walk) ?? continue
+        let label = Label { at, rides: base.rides, walk: base.walk + walk, trace: search.walk_over(source, link, at, walk) }
+        if !transfer_only && (!query.needs_ride || base.rides > 0) { let _ = search.arrivals.improve(stop, label, query.direction) }
+        if undecided || !boards || !(search.network.timetable.feed.stop(stop).kind is .Platform) { continue }
+        let pause = if base.rides == 0 { walk } else { query.limits.change_seconds(change ?? continue) }
+        search.wait_at(stop, Label { at: search.travel(base.at, pause) ?? continue, ..label })
+    }
+}
+
+priv fn Search.crossings_at(mut search: Search, stop: gtfs.StopId) -> u64 {
+    let group = search.groups.ensure(stop, search.crossings.len())
+    if group == search.crossings.len() {
+        let query = search.network.query
+        search.crossings.push(crossings(search.network.timetable, stop, query.direction, query.rider.step_free))
+    }
+    group
+}
+
+priv fn Search.wait_at(mut search: Search, stop: gtfs.StopId, label: Label) {
+    let direction = search.network.query.direction
+    if search.ready.improve(stop, label, direction) { let _ = search.next.improve(stop, label, direction) }
+}
+
+priv fn Search.walk_over(mut search: Search, source: TraceId, link: Link, at: clock.Instant, walk: u64) -> TraceId {
+    let base = search.traces.at(source)
+    let stop = search.crossings[link.group][link.index].stop
+    if stop == base.stop { return source }
+    search.traces.alloc(Trace {
+        stop, at, rides: base.rides, walk: base.walk + walk, origin: .Walked { previous: source, link },
+    })
+}
+
+priv fn Search.scan(mut search: Search, series: live.Series, waiting: Frontier) {
+    let query = search.network.query
+    let calls = search.network.timetable.calls(series.trip, series.revision).to_vec()
+    let seats: Vec<Label> = []
+    for step in 0..calls.len() {
+        let index = match query.direction { .Forward => step, .Backward => calls.len() - 1 - step }
+        let call = calls[index]
+        if !query.rider.uses_call(call, search.network.timetable) { continue }
+        if query.direction.ends_at(call) {
+            for seat in seats { search.leave(series, calls, seat, index) }
+        }
+        if !query.direction.starts_at(calls, index) { continue }
+        let labels = waiting.at(call.stop) ?? continue
+        let time = match query.direction { .Forward => call.departure, .Backward => call.arrival }
+        let offset = time.since(calls[0].departure)
+        for ready in labels.view_of() {
+            let seat = search.board(series, ready, offset) ?? continue
+            let _ = keep(mut seats, Label { call: index, ..seat }, query.direction)
+        }
+    }
+}
+
+priv fn Search.board(mut search: Search, series: live.Series, ready: Label, offset: u64) -> Option<Label> {
+    let query = search.network.query
+    let seat = Label { at: ready.at, rides: ready.rides, walk: ready.walk, trace: ready.trace }
+    if ready.undecided is .Some(link) {
+        let passage = search.passage(link, ready.trace, series.trip)?
+        seat.walk += passage.walk
+        if seat.walk > query.limits.walk { return .None }
+        seat.at = search.travel(ready.at, query.limits.change_seconds(passage.change))?
+        let start = search.departure(series, offset, seat.at)?
+        seat.trace = search.walk_over(ready.trace, link, search.travel(ready.at, passage.walk)?, passage.walk)
+        seat.at = start
+        return .Some(seat)
+    }
+    seat.at = search.departure(series, offset, seat.at)?
+    .Some(seat)
+}
+
+priv fn Search.departure(search: Search, series: live.Series, offset: u64, at: clock.Instant) -> Option<clock.Instant> {
+    let start = match search.network.query.direction {
+        .Forward => series.first_by(offset, at)?,
+        .Backward => series.last_by(offset, at)?,
+    }
+    if search.window.contains(start.plus(offset)) { .Some(start) } else { .None }
+}
+
+priv fn Search.passage(search: Search, link: Link, source: TraceId, trip: gtfs.TripId) -> Option<Passage> {
+    let base = search.traces.at(source)
+    let known = match base.origin {
+        .Rode { ride, .. } => ride.run.trip,
+        .Resumed(trip) => trip,
+        _ => return .None,
+    }
+    let transfers = search.network.timetable.feed.transfers
+    let lines = search.network.timetable.feed.lines
+    let direction = search.network.query.direction
+    let crossing = search.crossings[link.group][link.index]
+    let (before, after) = match direction { .Forward => (known, trip), .Backward => (trip, known) }
+    crossing.under(transfers.between(pair_of(base.stop, crossing.stop, direction), lines, before, after))
+}
+
+priv fn Search.leave(mut search: Search, series: live.Series, calls: [gtfs.Call], seat: Label, index: u64) {
+    let query = search.network.query
+    let (board, alight) = match query.direction { .Forward => (seat.call, index), .Backward => (index, seat.call) }
+    let anchor = calls[0].departure
+    let departure = seat.at.plus(calls[board].departure.since(anchor))
+    let arrival = seat.at.plus(calls[alight].arrival.since(anchor))
+    if departure < search.window.from || arrival > search.window.to { return }
+    let at = match query.direction { .Forward => arrival, .Backward => departure }
+    let stop = calls[index].stop
+    let label = Label {
+        at, rides: seat.rides + 1, walk: seat.walk, trace: search.traces.next_id(), service: search.network.class_of(stop, series.trip),
+    }
+    let ride = Ride {
+        run: search.network.timetable.run(series, seat.at), board, alight, departure, arrival,
+        estimated: series.estimated || calls[board].is_estimated() || calls[alight].is_estimated(),
+    }
+    if !search.alighted.improve(stop, label, query.direction) { return }
+    let trace = search.traces.alloc(Trace {
+        stop, at, rides: label.rides, walk: label.walk, origin: .Rode { previous: seat.trace, ride },
+    })
+    search.spread(trace, label.service)
+}

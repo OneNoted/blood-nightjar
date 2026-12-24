@@ -1,0 +1,114 @@
+namespace plan
+
+@derive(Copy, Eq, Ord)
+pub struct Step { pub seconds: u64, pub stop: gtfs.StopId, pub via: Option<gtfs.PathId> = .None }
+
+pub struct Walks {
+    priv direction: Direction
+    pub order: Vec<Step> = []
+    priv found: Map<gtfs.StopId, u64> = Map.new()
+}
+
+pub fn Walks.from(places: gtfs.Places, closures: live.Closures, starts: Vec<gtfs.StopId>, direction: Direction, step_free: bool) -> Walks {
+    let walks = Walks { direction }
+    let open: std.BinaryHeap<std.Reverse<Step>> = std.BinaryHeap.new()
+    for stop in starts {
+        if walkable(places, closures, stop, step_free) { open.push(std.Reverse { value: Step { seconds: 0, stop } }) }
+    }
+    while open.pop() is .Some(nearest) {
+        let step = nearest.value
+        if walks.reaches(step.stop) { continue }
+        walks.found.insert(step.stop, walks.order.len())
+        walks.order.push(step)
+        let here = places.stop(step.stop)
+        let paths = match direction { .Forward => here.outgoing.view_of(), .Backward => here.incoming.view_of() }
+        for id in paths {
+            let path = places.path(id)
+            let next = match direction { .Forward => path.to, .Backward => path.from }
+            if walks.reaches(next) || closures.paths.contains(path.id) || (step_free && !path.mode.is_step_free()) { continue }
+            if !walkable(places, closures, next, step_free) { continue }
+            open.push(std.Reverse { value: Step { seconds: step.seconds + path.seconds, stop: next, via: .Some(id) } })
+        }
+    }
+    walks
+}
+
+priv fn walkable(places: gtfs.Places, closures: live.Closures, stop: gtfs.StopId, step_free: bool) -> bool {
+    !closures.closes_stop(places, stop) && (!step_free || places.access(stop) is .Yes)
+}
+
+pub fn Walks.reaches(walks: Walks, stop: gtfs.StopId) -> bool { walks.found.contains(stop) }
+
+pub fn Walks.paths_to(walks: Walks, places: gtfs.Places, end: Step) -> Vec<gtfs.PathId> {
+    let paths: Vec<gtfs.PathId> = []
+    let via = end.via
+    while via is .Some(id) {
+        paths.push(id)
+        let path = places.path(id)
+        let previous = match walks.direction { .Forward => path.from, .Backward => path.to }
+        let index = walks.found.get(previous) ?? break
+        via = walks.order[index].via
+    }
+    if walks.direction is .Forward { paths.reverse() }
+    paths
+}
+
+pub struct Crossing {
+    pub stop: gtfs.StopId
+    pub paths: Vec<gtfs.PathId> = []
+    pub walk: u64
+    pub change: Option<u64> = .None
+    pub transfer_only: bool = false
+    pub scoped: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct Passage { pub walk: u64, pub change: u64 }
+
+pub fn Crossing.under(crossing: Crossing, rule: Option<gtfs.Rule>) -> Option<Passage> {
+    let change: gtfs.Change = if rule is .Some(chosen) { chosen.change } else { .Allowed }
+    if crossing.transfer_only {
+        return if change is .Minimum(seconds) { .Some(Passage { walk: seconds, change: seconds }) } else { .None }
+    }
+    minimum_change(crossing.walk, change).map { move seconds => Passage { walk: crossing.walk, change: seconds } }
+}
+
+pub fn minimum_change(walk: u64, change: gtfs.Change) -> Option<u64> {
+    match change {
+        .Forbidden => .None,
+        .Minimum(seconds) => .Some(std.num.max(walk, seconds)),
+        .Allowed | .Timed => .Some(walk),
+    }
+}
+
+pub fn crossings(timetable: live.Timetable, source: gtfs.StopId, direction: Direction, step_free: bool) -> Vec<Crossing> {
+    let places = timetable.feed.places
+    let transfers = timetable.feed.transfers
+    let closures = timetable.changes.closures
+    let walks = Walks.from(places, closures, [source], direction, step_free)
+    let crossings: Vec<Crossing> = []
+    for step in walks.order {
+        let pair = pair_of(source, step.stop, direction)
+        crossings.push(Crossing {
+            stop: step.stop, paths: walks.paths_to(places, step), walk: step.seconds,
+            change: minimum_change(step.seconds, transfers.general(pair)), scoped: transfers.is_scoped(pair),
+        })
+    }
+    let targets = match direction { .Forward => transfers.onward_from(source), .Backward => transfers.inbound_to(source) }
+    if step_free || targets.is_empty() || closures.closes_stop(places, source) { return crossings }
+    let usual = if closures.closes_a_walk() { Walks.from(places, live.Closures {}, [source], direction, false) } else { walks }
+    for target in targets {
+        if usual.reaches(target) || closures.closes_stop(places, target) { continue }
+        let pair = pair_of(source, target, direction)
+        if !transfers.has_minimum(pair) { continue }
+        let general: Option<u64> = if transfers.general(pair) is .Minimum(seconds) { .Some(seconds) } else { .None }
+        crossings.push(Crossing {
+            stop: target, walk: general ?? 0, change: general, transfer_only: true, scoped: transfers.is_scoped(pair),
+        })
+    }
+    crossings
+}
+
+pub fn pair_of(source: gtfs.StopId, target: gtfs.StopId, direction: Direction) -> gtfs.Pair {
+    match direction { .Forward => gtfs.Pair { from: source, to: target }, .Backward => gtfs.Pair { from: target, to: source } }
+}

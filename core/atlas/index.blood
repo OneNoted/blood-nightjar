@@ -1,0 +1,96 @@
+namespace atlas
+
+@derive(std.Json)
+pub struct Walk { pub from: gtfs.StopId, pub to: gtfs.StopId, pub seconds: u64, pub paths: Vec<gtfs.PathId> }
+
+priv struct Index {
+    searches: u64 = 0
+    walks: Vec<Walk> = []
+    journeys: Vec<plan.Journey> = []
+    board: Vec<plan.Departure> = []
+}
+
+priv struct Origin { stop: gtfs.StopId, platforms: Vec<plan.Step>, starts: Vec<clock.Instant> = [] }
+
+priv fn index_journeys(network: plan.Network, sites: Vec<gtfs.StopId>, mut budget: Budget) -> Index fails { Error } {
+    let index = Index {}
+    let wanted = plan.set_of(sites)
+    let platforms: Set<gtfs.StopId> = Set.new()
+    let origins: Vec<Origin> = []
+    for site in sites {
+        let origin = index.walk_from(network, site, wanted)
+        for step in origin.platforms { let _ = platforms.insert(step.stop) }
+        origins.push(origin)
+    }
+    let times = index.list_departures(network, platforms, wanted, mut budget)?
+    for i in 0..origins.len() { origins[i].starts = possible_starts(origins[i].platforms, times, network.query.window.from) }
+    let search = plan.Search.on(network)
+    for origin in origins {
+        spend(mut budget.searches, origin.starts.len(), .TooManySearches)?
+        index.searches += origin.starts.len()
+        index.sweep(mut search, origin, sites, mut budget)?
+    }
+    index
+}
+
+priv fn Index.walk_from(mut index: Index, network: plan.Network, site: gtfs.StopId, wanted: Set<gtfs.StopId>) -> Origin {
+    let timetable = network.timetable
+    let query = network.query
+    let walks = plan.Walks.from(timetable.feed.places, timetable.changes.closures, [site], .Forward, query.rider.step_free)
+    let origin = Origin { stop: site, platforms: [] }
+    for step in walks.order {
+        if step.seconds > query.window.seconds() { break }
+        if timetable.feed.stop(step.stop).kind is .Platform { origin.platforms.push(step) }
+        if step.stop != site && wanted.contains(step.stop) {
+            let paths = walks.paths_to(timetable.feed.places, step)
+            index.walks.push(Walk { from: site, to: step.stop, seconds: step.seconds, paths })
+        }
+    }
+    origin
+}
+
+priv fn Index.list_departures(mut index: Index, network: plan.Network, platforms: Set<gtfs.StopId>, wanted: Set<gtfs.StopId>,
+    mut budget: Budget) -> Map<gtfs.StopId, Vec<clock.Instant>> fails { Error } {
+    let times: Map<gtfs.StopId, Vec<clock.Instant>> = Map.new()
+    for offering in plan.offerings(network.timetable, platforms, network.query.window, network.query.rider) {
+        spend(mut budget.departures, offering.runs(), .TooManyDepartures)?
+        let at = offering.first
+        loop {
+            times.push_entry(offering.stop, at)
+            if wanted.contains(offering.stop) { index.board.push(offering.departure(network.timetable, at)) }
+            at = offering.next(at) ?? break
+        }
+    }
+    index.board.sort_by_key { departure => departure.at }
+    times
+}
+
+priv fn possible_starts(platforms: Vec<plan.Step>, times: Map<gtfs.StopId, Vec<clock.Instant>>, earliest: clock.Instant) -> Vec<clock.Instant> {
+    let starts: Vec<clock.Instant> = []
+    for step in platforms {
+        for at in times.get(step.stop) ?? [] {
+            if at >= earliest.plus(step.seconds) { starts.push(at.minus(step.seconds)) }
+        }
+    }
+    starts.sort()
+    starts.dedup()
+    starts.reverse()
+    starts
+}
+
+priv fn Index.sweep(mut index: Index, mut search: plan.Search, origin: Origin, sites: Vec<gtfs.StopId>, mut budget: Budget) fails { Error } {
+    let latest = plan.Frontier.new()
+    let end = search.network.query.window.to
+    for start in origin.starts {
+        search.run(clock.Window { from: start, to: end }, [origin.stop])
+        for site in sites {
+            if site == origin.stop { continue }
+            let labels = if search.arrivals.at(site) is .Some(found) { found.view_of().to_vec() } else { continue }
+            for label in labels {
+                if label.rides == 0 || !latest.improve(site, label, .Forward) { continue }
+                spend(mut budget.journeys, 1, .TooManyJourneys)?
+                index.journeys.push(search.journey(label.trace))
+            }
+        }
+    }
+}

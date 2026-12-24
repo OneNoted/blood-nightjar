@@ -1,0 +1,124 @@
+namespace demand
+
+pub struct Capacities { priv by_route: Map<gtfs.RouteId, u64> = Map.new() }
+
+pub fn Capacities.unknown() -> Capacities { Capacities {} }
+
+pub fn Capacities.are_known(capacities: Capacities) -> bool { !capacities.by_route.is_empty() }
+
+pub fn Capacities.parse(file: str, move text: str, lines: gtfs.Lines) -> Capacities fails { input.Error } {
+    let rows = input.Rows.open_closed(file, text, ["route_id", "capacity"], [])?
+    let capacities = Capacities {}
+    while rows.next()? {
+        let route = rows.known("route_id", lines.route_ids)?
+        if capacities.by_route.contains(route) { fail rows.repeated("route_id", lines.route(route).id) }
+        capacities.by_route.insert(route, rows.positive("capacity", 1_000_000)?)
+    }
+    if !capacities.are_known() { fail input.Error { file: file.clone(), problem: .NoRows } }
+    capacities
+}
+
+@derive(std.Json)
+pub struct CallLoad {
+    pub stop_id: str
+    pub sequence: u64
+    pub arrival: clock.Time
+    pub departure: clock.Time
+    pub boardings: u64
+    pub alightings: u64
+    pub onward: u64
+    pub skipped: bool
+    pub estimated: bool
+}
+
+@derive(std.Json)
+pub struct RunLoad {
+    pub trip_id: str
+    pub route_id: str
+    pub service_date: clock.Day
+    pub start_time: clock.Time
+    pub estimated: bool
+    pub capacity: Option<u64>
+    pub boardings: u64 = 0
+    pub peak: u64 = 0
+    pub peak_sequence: u64 = 0
+    pub passenger_seconds: u64 = 0
+    pub excess_passenger_seconds: u64 = 0
+    pub calls: Vec<CallLoad> = []
+}
+
+@derive(std.Json)
+pub struct Loads {
+    pub checked_runs: u64
+    pub overloaded_runs: u64
+    pub peak_excess: u64
+    pub excess_passenger_seconds: u64
+    pub runs: Vec<RunLoad>
+}
+
+@derive(Copy)
+priv struct Exchange { on: u64 = 0, off: u64 = 0 }
+
+pub fn RunLoad.excess(load: RunLoad) -> u64 { load.peak.saturating_sub(load.capacity ?? load.peak) }
+
+pub fn Loads.of(timetable: live.Timetable, demand: Demand, assignment: Assignment, capacities: Capacities) -> Loads {
+    let exchanges: Map<live.Run, Vec<Exchange>> = Map.new()
+    for i in 0..demand.groups.len() {
+        let journey = assignment.journeys[i].clone() ?? continue
+        for leg in journey.legs {
+            let ride = leg.ride() ?? continue
+            let calls = exchanges.take_or(ride.run, Vec.filled(timetable.feed.trip(ride.run.trip).calls.len(), Exchange {}))
+            calls[ride.board].on += demand.groups[i].passengers
+            calls[ride.alight].off += demand.groups[i].passengers
+            exchanges.insert(ride.run, calls)
+        }
+    }
+    let order = exchanges.keys()
+    order.sort_by { a, b => a.day.at(a.start).cmp(b.day.at(b.start)).then(a.trip.cmp(b.trip)) }
+    let runs = [run_load(timetable, run, exchanges.get(run) ?? [], capacities) for run in order]
+    Loads {
+        checked_runs: runs.count { run => run.capacity is .Some(_) }, overloaded_runs: runs.count { run => run.excess() > 0 },
+        peak_excess: runs.fold(0) { most, run => std.num.max(most, run.excess()) },
+        excess_passenger_seconds: runs.fold(0) { total, run => total + run.excess_passenger_seconds }, runs,
+    }
+}
+
+priv fn run_load(timetable: live.Timetable, run: live.Run, exchanges: Vec<Exchange>, capacities: Capacities) -> RunLoad {
+    let trip = timetable.feed.trip(run.trip)
+    let calls = timetable.calls(run.trip, run.revision)
+    let rough = timetable.is_estimated(run)
+    let first = calls[0].departure
+    let departure = if run.revision is .None { run.start } else { first }
+    let load = RunLoad {
+        trip_id: trip.id.clone(), route_id: timetable.feed.route(trip.route).id.clone(), service_date: run.day, start_time: run.start,
+        estimated: rough, capacity: capacities.by_route.get_cloned(trip.route),
+    }
+    let aboard: u64 = 0
+    for i in 0..calls.len() {
+        let call = calls[i]
+        let Exchange { on, off } = exchanges[i]
+        if i > 0 { load.carry(aboard, call.arrival.since(calls[i - 1].departure)) }
+        aboard -= off
+        load.carry(aboard, call.departure.since(call.arrival))
+        aboard += on
+        load.boardings += on
+        if aboard > load.peak {
+            load.peak = aboard
+            load.peak_sequence = call.sequence
+        }
+        let estimated = rough || call.is_estimated()
+        load.estimated = load.estimated || (estimated && on + off > 0)
+        load.calls.push(CallLoad {
+            stop_id: timetable.feed.stop(call.stop).id.clone(), sequence: call.sequence,
+            arrival: clock.Time { seconds: departure.seconds + call.arrival.seconds - first.seconds },
+            departure: departure.plus(call.departure.since(first)),
+            boardings: on, alightings: off, onward: aboard, skipped: call.skipped, estimated,
+        })
+    }
+    load
+}
+
+priv fn RunLoad.carry(mut load: RunLoad, passengers: u64, seconds: u64) {
+    load.passenger_seconds += passengers * seconds
+    if load.capacity is .Some(limit) { load.excess_passenger_seconds += passengers.saturating_sub(limit) * seconds }
+}

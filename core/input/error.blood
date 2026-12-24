@@ -1,0 +1,56 @@
+namespace input
+
+pub struct Error { pub file: str, pub line: Option<u64> = .None, pub problem: Problem }
+
+@derive(Eq)
+pub enum Problem {
+    NoHeader
+    NoRows
+    BadHeader(str)
+    MissingColumn(str)
+    ExtraColumn(str)
+    Fields { expected: u64, found: u64 }
+    Quoting
+    ControlCharacter
+    Blank(str)
+    NotANumber { column: str, text: str }
+    TooLarge { column: str, value: u64, limit: u64 }
+    Malformed { column: str, text: str, expected: str }
+    Unknown { column: str, id: str }
+    Repeated { column: str, id: str }
+    Broken(str)
+}
+
+pub fn Error.broken(file: str, line: u64, move rule: str) -> Error {
+    Error { file: file.clone(), line: .Some(line), problem: .Broken(rule) }
+}
+
+pub fn Error.message(error: Error) -> str { explain(error.file, error.line, error.problem) }
+
+pub fn explain(file: str, line: Option<u64>, problem: Problem) -> str {
+    if line is .Some(number) { "$file:$number: ${problem.text()}" } else { "$file: ${problem.text()}" }
+}
+
+pub fn Problem.text(problem: Problem) -> str {
+    match problem {
+        .NoHeader => "missing header",
+        .NoRows => "no records",
+        .BadHeader(name) => "blank or repeated column '$name'",
+        .MissingColumn(name) => "missing column $name",
+        .ExtraColumn(name) => "unexpected column '$name'",
+        .Fields { expected, found } => "expected $expected fields, found $found",
+        .Quoting => "a quote is out of place or never closed",
+        .ControlCharacter => "a value holds a tab, a line break or another control character",
+        .Blank(column) => "missing $column",
+        .NotANumber { column, text } => "$column: expected a whole number, got '$text'",
+        .TooLarge { column, value, limit } => "$column: $value exceeds $limit",
+        .Malformed { column, text, expected } => "$column: expected $expected, got '$text'",
+        .Unknown { column, id } => "unknown $column '$id'",
+        .Repeated { column, id } => "duplicate $column '$id'",
+        .Broken(rule) => rule.clone(),
+    }
+}
+
+pub fn beside(file: str, path: str) -> str {
+    if path.starts_with("/") { path.clone() } else { std.path.join(std.path.parent(file) ?? "", path) }
+}

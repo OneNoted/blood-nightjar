@@ -1,0 +1,148 @@
+namespace report
+
+@derive(Copy, std.Json)
+pub struct Span {
+    pub arrive_by: bool
+    pub earliest: clock.Instant
+    pub latest: clock.Instant
+}
+
+pub fn Span.of(query: plan.Query) -> Span {
+    Span { arrive_by: query.direction is .Backward, earliest: query.window.from, latest: query.window.to }
+}
+
+@derive(std.Json)
+pub struct Plan {
+    pub version: u64 = 1
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    pub from: str
+    pub to: str
+    @std.Json(flatten: true)
+    pub span: Span
+    pub journeys: Vec<Journey>
+}
+
+pub fn Plan.of(timetable: live.Timetable, from: str, to: str, query: plan.Query, journeys: Vec<plan.Journey>) -> Plan {
+    Plan {
+        conditions: timetable.conditions(), from: from.clone(), to: to.clone(), span: Span.of(query),
+        journeys: [Journey.of(timetable, journey) for journey in journeys],
+    }
+}
+
+pub fn plan_trip(timetable: live.Timetable, from: str, to: str, query: plan.Query) -> Plan fails { gtfs.Unknown } {
+    let trip = plan.Trip.between(timetable.feed.places, from, to)?
+    Plan.of(timetable, from, to, query, plan.journeys(timetable, trip, query))
+}
+
+@derive(std.Json)
+pub struct Profile {
+    pub version: u64 = 1
+    pub offset_seconds: u64
+    pub next_offset_seconds: Option<u64>
+    pub direct_walk_seconds: Option<u64>
+    pub plan: Plan
+}
+
+pub fn profile(timetable: live.Timetable, from: str, to: str, query: plan.Query, offset: u64, limit: u64) -> Profile fails { gtfs.Unknown } {
+    let trip = plan.Trip.between(timetable.feed.places, from, to)?
+    let start = query.window.from.plus(std.num.min(offset, query.window.seconds()))
+    let found = plan.profile(timetable, trip, query, start, limit)
+    Profile {
+        offset_seconds: offset, next_offset_seconds: found.next.map { move at => at.since(query.window.from) },
+        direct_walk_seconds: found.walk, plan: Plan.of(timetable, from, to, query, found.journeys),
+    }
+}
+
+@derive(std.Json)
+pub struct Recovery {
+    pub version: u64 = 1
+    pub plan: Plan
+    pub cutoff: clock.Instant
+    pub changes: Vec<Setback>
+}
+
+@derive(std.Json)
+pub struct Setback {
+    pub inbound_leg: u64
+    pub onward_leg: u64
+    pub spare_seconds: u64
+    pub extra_seconds: u64
+    pub available: clock.Instant
+    pub spent_rides: u64
+    pub spent_walk_seconds: u64
+    pub connection_possible: bool
+    pub arrival_change_seconds: Option<i64>
+    pub remaining: Vec<Journey>
+}
+
+pub fn recover(timetable: live.Timetable, from: str, to: str, query: plan.Query, late: Option<u64>, overrun: u64) -> Recovery fails { gtfs.Unknown } {
+    let trip = plan.Trip.between(timetable.feed.places, from, to)?
+    let cutoff = clock.Window.after(query.window.to, overrun).to
+    let first = plan.journeys(timetable, trip, plan.Query { alternatives: 1, ..query })
+    let changes: Vec<Setback> = []
+    for journey in first {
+        for recovery in plan.recoveries(timetable, journey, trip.to, query, cutoff, late) {
+            changes.push(Setback.of(timetable, journey, recovery))
+        }
+    }
+    Recovery { plan: Plan.of(timetable, from, to, query, first), cutoff, changes }
+}
+
+priv fn Setback.of(timetable: live.Timetable, journey: plan.Journey, recovery: plan.Recovery) -> Setback {
+    let setback = recovery.setback
+    let handoff = setback.handoff
+    Setback {
+        inbound_leg: setback.inbound, onward_leg: setback.onward, spare_seconds: setback.spare, extra_seconds: setback.extra,
+        available: handoff.at, spent_rides: handoff.rides, spent_walk_seconds: handoff.walk, connection_possible: setback.is_harmless(),
+        arrival_change_seconds: if recovery.options.get_view(0) is .Some(best) { .Some(best.end.difference(journey.end)) } else { .None },
+        remaining: [Journey.of(timetable, option) for option in recovery.options],
+    }
+}
+
+@derive(Copy, Eq, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Comparison { Comparable, Gained, Lost, Unavailable }
+
+@derive(Copy, std.Json)
+pub struct Difference {
+    pub path_changed: bool
+    pub departure_seconds: i64
+    pub arrival_seconds: i64
+    pub rides: i64
+    pub walk_seconds: i64
+}
+
+@derive(std.Json)
+pub struct Impact {
+    pub version: u64 = 1
+    pub outcome: Comparison
+    pub change: Option<Difference>
+    pub scheduled: Plan
+    pub revised: Plan
+}
+
+pub fn impact(timetable: live.Timetable, from: str, to: str, query: plan.Query) -> Impact fails { gtfs.Unknown } {
+    let planned = live.Timetable.of(timetable.feed)
+    let trip = plan.Trip.between(timetable.feed.places, from, to)?
+    let before = plan.journeys(planned, trip, query)
+    let after = plan.journeys(timetable, trip, query)
+    let change: Option<Difference> = if before.get_view(0) is .Some(a) && after.get_view(0) is .Some(b) {
+        .Some(difference(a, b))
+    } else { .None }
+    let outcome: Comparison = if change is .Some(_) { .Comparable }
+        else if !before.is_empty() { .Lost }
+        else if !after.is_empty() { .Gained }
+        else { .Unavailable }
+    Impact {
+        outcome, change, scheduled: Plan.of(planned, from, to, query, before), revised: Plan.of(timetable, from, to, query, after),
+    }
+}
+
+priv fn difference(before: plan.Journey, after: plan.Journey) -> Difference {
+    Difference {
+        path_changed: !before.same_path(after),
+        departure_seconds: after.start.difference(before.start), arrival_seconds: after.end.difference(before.end),
+        rides: after.rides.to_i64() - before.rides.to_i64(), walk_seconds: after.walk.to_i64() - before.walk.to_i64(),
+    }
+}

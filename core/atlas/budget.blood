@@ -1,0 +1,39 @@
+namespace atlas
+
+pub struct Error { pub problem: Problem }
+
+pub enum Problem {
+    Few
+    Many
+    Station(str)
+    TooManyDepartures
+    TooManySearches
+    TooManyJourneys
+    OutsideWindow(str)
+    Fleet(fleet.Problem)
+    Stress(demand.Problem)
+}
+
+pub fn Problem.text(problem: Problem) -> str {
+    match problem {
+        .Few => "an atlas needs at least two endpoints",
+        .Many => "an atlas takes up to $MOST_SITES endpoints, name them with --sites",
+        .Station(id) => "$id is a station, choose its platforms",
+        .TooManyDepartures => "too many departures to index, shorten the window",
+        .TooManySearches => "too many searches, use fewer stops, passenger groups or delay samples, or a shorter window",
+        .TooManyJourneys => "too many journeys to index, use fewer stops",
+        .OutsideWindow(what) => "$what lies outside the window of the atlas",
+        .Fleet(cause) => cause.text(),
+        .Stress(cause) => cause.text(),
+    }
+}
+
+pub const MOST_SITES: u64 = 100
+
+@derive(Copy)
+priv struct Budget { departures: u64 = 50_000, searches: u64 = 5000, journeys: u64 = 50_000 }
+
+priv fn spend(mut left: u64, amount: u64, problem: Problem) fails { Error } {
+    if amount > left { fail Error { problem: problem.clone() } }
+    left -= amount
+}

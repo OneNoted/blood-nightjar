@@ -1,0 +1,34 @@
+namespace plan
+
+pub struct ChangeRule {
+    pub from: gtfs.StopId
+    pub to: gtfs.StopId
+    pub rule: Option<gtfs.Rule>
+    pub passage: Option<Passage>
+}
+
+pub fn change_rules(feed: gtfs.Feed, stops: Vec<gtfs.StopId>, before: gtfs.TripId, after: gtfs.TripId, step_free: bool) -> Vec<ChangeRule> {
+    let planned = live.Timetable.of(feed)
+    let pickups = served(feed.trip(after).calls, .Forward)
+    let found: Vec<ChangeRule> = []
+    for from in served(feed.trip(before).calls, .Backward) {
+        if !stops.contains(from) { continue }
+        let crossings = crossings(planned, from, .Forward, step_free)
+        for to in pickups {
+            let pair = gtfs.Pair { from, to }
+            let crossing = crossings.find { crossing => crossing.stop == to }
+            if crossing is .None && !feed.transfers.covers(pair) && !stops.contains(to) { continue }
+            let rule = feed.transfers.between(pair, feed.lines, before, after)
+            found.push(ChangeRule { from, to, rule, passage: if crossing is .Some(way) { way.under(rule) } else { .None } })
+        }
+    }
+    found
+}
+
+priv fn served(calls: Vec<gtfs.Call>, direction: Direction) -> Vec<gtfs.StopId> {
+    let stops: Vec<gtfs.StopId> = []
+    for i in 0..calls.len() {
+        if direction.starts_at(calls, i) && !stops.contains(calls[i].stop) { stops.push(calls[i].stop) }
+    }
+    stops
+}

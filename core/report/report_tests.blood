@@ -1,0 +1,141 @@
+namespace report
+
+fn located() -> gtfs.Feed fails { input.Error } {
+    let feed = kit.interchange("B,C,2,120")?
+    for (index, lat, lon) in [(0u64, 31.0f64, -8.0f64), (1u64, 31.1, -8.2), (2u64, 31.2, -8.3), (3u64, 31.3, -8.4)] {
+        feed.places.stops.update_at(gtfs.StopId { index }) { mut stop => stop.point = .Some(gtfs.Point { lat, lon }) }
+    }
+    feed
+}
+
+test "a plan keeps ids and splits waiting from walking" {
+    let feed = located()?
+    let query = plan.Query { window: kit.morning()?, alternatives: 3 }
+    let text = std.json.encode(plan_trip(live.Timetable.of(feed), "A", "D", query)?)
+    let plan = std.json.decode<Plan>(text)?
+    let best = plan.journeys[0].clone()
+    assert plan.version == 1 && plan.journeys.len() == 2 && plan.conditions.timezone == "Europe/London"
+    assert text.contains("\"departure\":\"2026-12-25T08:02:00\"") && text.contains("\"from\":\"A\"") && text.contains("\"wheelchair_boarding\":1")
+    assert best.wait_seconds == 60 && best.walk_seconds == 60 && best.legs[2].wait_before_seconds == 60
+    assert best.legs[1].kind == .Walk && best.legs[1].run is .None && best.legs[1].pathways[0].pathway_id == "P"
+    let run = best.legs[0].run.clone() ?? fail kit.Lost { from: "A", to: "B" }
+    assert run.trip_id == "T" && run.alight_sequence == .Some(2) && run.destination == "Train"
+}
+
+test "a board tells the service day from the local date" {
+    let feed = kit.frequent("T,24:00:00,25:00:00,900,0")?
+    let timetable = live.Timetable.of(feed)
+    let board = board(timetable, "B", kit.from("24:20", clock.DAY)?, plan.Rider {}, 1, true)?
+    let row = board.departures[0].clone()
+    assert row.departure.iso() == "2026-12-26T00:23:00" && row.run.service_date == kit.christmas() && row.run.start_time.text() == "24:15:00"
+    assert row.run.estimated && row.run.alight_sequence is .None
+    let calls = row.calls ?? []
+    assert calls.len() == 1 && calls[0].estimated && calls[0].arrival == .Some(kit.at("24:28")?)
+    assert std.json.encode(plan_trip(timetable, "C", "A", plan.Query { window: kit.morning()? })?).contains("\"journeys\":[]")
+}
+
+test "a board lists a skipped call without times" {
+    let feed = kit.line()?
+    let late = kit.entity("live", "", ",\"delay\":90,\"stopTimeUpdate\":[{\"stopSequence\":4,\"scheduleRelationship\":\"SKIPPED\"}]")
+    let timetable = live.Timetable { feed, changes: kit.updating(feed, late)? }
+    let calls = board(timetable, "A", kit.morning()?, plan.Rider {}, 5, true)?.departures[0].calls.clone() ?? []
+    assert calls[0].status == .Skipped && calls[0].arrival is .None && calls[0].sequence == 4
+    assert calls[1].status == .Open && calls[1].arrival == .Some(kit.at("08:16:30")?)
+}
+
+test "calls after the last day of the calendar have no date" {
+    let town = kit.Town { trips: "T,R,D", calls: "T,A,1,23:58:00,23:58:00\nT,B,2,24:01:00,24:01:00" }
+    let feed = gtfs.Feed.parse(town.tables().with(.CalendarDates, "service_id,date,exception_type\nD,99991231,1"))?
+    let window = clock.Window.after(clock.Day.parse("99991231")?.at(kit.time("23:00")?), clock.DAY)
+    let calls = board(live.Timetable.of(feed), "A", window, plan.Rider {}, 5, true)?.departures[0].calls.clone() ?? []
+    assert calls[0].status == .OutsideCalendar && calls[0].arrival is .None
+}
+
+test "map lines keep the order of travel and every choice" {
+    let feed = located()?
+    let query = plan.Query { window: kit.morning()?, direction: .Backward, alternatives: 3 }
+    let map = plan_map(live.Timetable.of(feed), gtfs.Shapes.none(), "A", "D", query)?
+    let walk = map.features[1].clone()
+    assert map.journey_count == 2 && map.features.len() == 4 && map.context.span.arrive_by
+    assert walk.properties.kind == .Walk && walk.properties.pathway_ids == ["P"] && walk.properties.journey == 1 && walk.properties.leg == 2
+    assert (walk.geometry ?? Track { coordinates: [] }).coordinates == [[-8.2, 31.1], [-8.3, 31.2]]
+    assert map.features[3].properties.mode == "bus" && std.json.encode(map).contains("\"type\":\"LineString\"")
+    assert plan_map(live.Timetable.of(feed), gtfs.Shapes.none(), "A", "A", query)?.journey_count == 1
+}
+
+test "a stop without a place leaves the line out instead of cutting the corner" {
+    let feed = located()?
+    feed.places.stops.update_at(kit.stop(feed, "B")?) { mut stop => stop.point = .None }
+    let query = plan.Query { window: kit.morning()? }
+    let map = plan_map(live.Timetable.of(feed), gtfs.Shapes.none(), "A", "B", query)?
+    assert map.features[0].geometry is .None && map.features[0].properties.geometry_source == .None
+    let points = reach(live.Timetable.of(feed), "A", query)?.map()
+    assert points.features.len() == 4 && points.features[1].geometry is .None && points.features[1].properties.elapsed_seconds == 600
+    assert (points.features[0].geometry ?? Marker { coordinates: [] }).coordinates == [-8.0, 31.0]
+}
+
+test "coverage counts what a closed footpath takes away" {
+    let feed = located()?
+    let timetable = live.Timetable { feed, changes: kit.closing(feed, "pathway,P,Repairs")? }
+    let found = coverage(timetable, "A", plan.Query { window: kit.morning()? })?
+    assert found.totals.scheduled == 4 && found.totals.revised == 3 && found.totals.unchanged == 2 && found.totals.lost == 1 && found.totals.slower == 1
+    assert found.stops[2].outcome == .Lost && found.stops[2].change_seconds is .None && found.stops[3].change_seconds == .Some(2460)
+    let map = found.map(feed.places)
+    assert map.features.len() == 4 && map.features[0].geometry is .Some(_) && map.context.conditions.closures[0].id == "P"
+}
+
+test "coverage backwards counts an earlier start as slower" {
+    let feed = located()?
+    let timetable = live.Timetable { feed, changes: kit.closing(feed, "trip,T,Withdrawn")? }
+    let found = coverage(timetable, "D", plan.Query { window: kit.morning()?, direction: .Backward })?
+    assert found.stops[0].outcome == .Slower && found.stops[0].change_seconds == .Some(120) && found.totals.unchanged == 3
+}
+
+test "a delay can bring stops into reach" {
+    let feed = kit.line()?
+    let timetable = live.Timetable { feed, changes: kit.late(feed, 90)? }
+    let found = coverage(timetable, "A", plan.Query { window: kit.from("08:00:30", 1200)? })?
+    assert found.totals.gained == 2 && found.stops[2].outcome == .Gained && found.stops[2].revised_seconds == .Some(960)
+    assert coverage(timetable, "C", kit.due("08:17")?)?.totals.faster == 2
+}
+
+test "an impact keeps the identity of a delayed run" {
+    let feed = kit.line()?
+    let query = plan.Query { window: kit.morning()? }
+    let late = impact(live.Timetable { feed, changes: kit.late(feed, 90)? }, "A", "C", query)?
+    let change = late.change ?? fail kit.Lost { from: "A", to: "C" }
+    assert late.outcome == .Comparable && !change.path_changed && change.departure_seconds == 90 && change.arrival_seconds == 90
+    let cut = live.Timetable { feed, changes: kit.updating(feed, kit.cancelled())? }
+    assert impact(cut, "A", "C", query)?.outcome == .Lost && impact(cut, "C", "A", query)?.outcome == .Unavailable
+    let early = plan.Query { window: kit.from("08:00:30", 1200)? }
+    assert impact(live.Timetable { feed, changes: kit.late(feed, 90)? }, "A", "C", early)?.outcome == .Gained
+}
+
+test "an impact signs every difference, revised minus scheduled" {
+    let feed = kit.interchange("B,C,2,60")?
+    let timetable = live.Timetable { feed, changes: kit.closing(feed, "pathway,P,Repairs")? }
+    let found = impact(timetable, "A", "D", plan.Query { window: kit.morning()?, direction: .Backward, alternatives: 3 })?
+    let change = found.change ?? fail kit.Lost { from: "A", to: "D" }
+    assert change.departure_seconds == -120 && change.arrival_seconds == 2460 && change.rides == -1 && change.walk_seconds == -60 && change.path_changed
+    assert found.scheduled.journeys.len() == 2 && found.revised.journeys.len() == 1 && found.revised.conditions.closures[0].id == "P"
+}
+
+test "a frequency run that moves up is another run" {
+    let feed = kit.frequent("T,08:00:00,09:00:00,600,1")?
+    let cut = kit.entity("cut", ",\"startTime\":\"08:00:00\",\"scheduleRelationship\":\"CANCELED\"", "")
+    let found = impact(live.Timetable { feed, changes: kit.updating(feed, cut)? }, "A", "C", plan.Query { window: kit.morning()? })?
+    assert found.change.map({ move change => (change.path_changed, change.departure_seconds) }) == .Some((true, 600))
+}
+
+test "headways compare the live service with the timetable" {
+    let feed = kit.line()?
+    let closed = live.Timetable { feed, changes: kit.closing(feed, "trip,T,Unavailable")? }
+    let quiet = headways(closed, "A", kit.morning()?, plan.Rider {})?.groups[0].clone()
+    assert quiet.scheduled_departures == 1 && quiet.departures == 0 && quiet.first is .None && quiet.unserved_tail_seconds == 3600
+    let late = live.Timetable { feed, changes: kit.late(feed, 90)? }
+    let added = headways(late, "A", kit.from("08:00:30", 60)?, plan.Rider {})?.groups[0].clone()
+    assert added.scheduled_departures == 0 && added.departures == 1 && added.mean_wait_seconds == .Some(30.0) && added.unserved_tail_seconds == 0
+    let town = kit.interchange("")?
+    let station = headways(live.Timetable.of(town), "S", kit.morning()?, plan.Rider {})?
+    assert station.groups.len() == 1 && station.groups[0].stop_id == "C"
+}

@@ -1,0 +1,248 @@
+namespace atlas
+
+fn sites(feed: gtfs.Feed, names: str) -> Vec<gtfs.StopId> fails { gtfs.Unknown } { [kit.stop(feed, name)? for name in names.split(" ")] }
+
+fn panel(timetable: live.Timetable, names: str, window: clock.Window, recovery: bool = false, budget: Budget = Budget {}) -> Panel
+    fails { gtfs.Unknown, Error } {
+    let left = budget
+    build_panel(timetable, sites(timetable.feed, names)?, window, plan.Rider {}, recovery, mut left)?
+}
+
+test "times count from the start of the window and runs keep their identity" {
+    let feed = kit.interchange("B,C,2,120")?
+    let found = panel(live.Timetable.of(feed), "A D", kit.morning()?)?
+    assert [(journey.start, journey.end) for journey in found.journeys] == [(120, 1140), (0, 3600)]
+    assert [departure.at for departure in found.board] == [0, 120] && found.searches == 2
+    let last = found.legs[found.journeys[0].legs[2]].clone()
+    let ride = last.ride.clone().get()?
+    assert ride.service_date == kit.christmas() && ride.start_time.text() == "08:12:00" && ride.trip == kit.trip(feed, "BUS")?
+    assert last.change.map({ move change => change.minimum_seconds }) == .Some(120)
+}
+
+test "a late departure stands beside its planned time" {
+    let feed = kit.line()?
+    let found = panel(live.Timetable { feed, changes: kit.late(feed, 90)? }, "A C", kit.morning()?)?
+    let ride = found.board[0].ride.clone()
+    assert ride.start_time.text() == "08:00:00" && found.board[0].at == 90
+    assert ride.update.map({ move update => update.departure_delay_seconds }) == .Some(90)
+}
+
+test "stops on the way keep their dwell and tell skipped from closed" {
+    let feed = kit.line()?
+    let dwell = kit.updating(feed, kit.stop_update("{\"stopSequence\":4,\"arrival\":{\"delay\":30},\"departure\":{\"delay\":100}}"))?
+    let via = panel(live.Timetable { feed, changes: dwell }, "A C", kit.morning()?)?.legs[0].via[0]
+    assert via.stop == kit.stop(feed, "B")? && via.arrive == 330 && via.depart == 520 && !via.skipped
+    let skip = kit.updating(feed, kit.stop_update("{\"stopSequence\":4,\"scheduleRelationship\":\"SKIPPED\"}"))?
+    assert panel(live.Timetable { feed, changes: skip }, "A C", kit.morning()?)?.legs[0].via[0].skipped
+    let closed = panel(live.Timetable { feed, changes: kit.closing(feed, "stop,B,Works")? }, "A C", kit.morning()?)?.legs[0].via[0]
+    assert closed.closed && !closed.skipped && closed.depart == 420
+}
+
+test "one setback search serves every destination" {
+    let feed = kit.Town {
+        trips: "T,R,D\nU,B,D\nV,B,D", paths: "P,B,C,1,1,60", transfers: "B,C,2,90",
+        calls: """
+        T,A,1,8:00:00,8:00:00
+        T,B,2,8:10:00,8:10:00
+        U,C,1,8:12:00,8:12:00
+        U,D,2,8:20:00,8:20:00
+        U,E,3,8:25:00,8:25:00
+        V,C,1,8:22:00,8:22:00
+        V,D,2,8:30:00,8:30:00
+        V,E,3,8:36:00,8:36:00
+        """,
+    }.feed()?
+    let timetable = live.Timetable.of(feed)
+    let plain = panel(timetable, "A D E", kit.morning()?)?
+    let found = panel(timetable, "A D E", kit.morning()?, true)?
+    assert plain.backups.is_empty() && found.backups.len() == 2 && found.searches == plain.searches + 1
+    let rescued = [found.backups[journey.backups[0]].clone() for journey in found.journeys if !journey.backups.is_empty()]
+    assert [backup.available for backup in rescued] == [631, 631]
+    assert [backup.remaining.clone().map({ move rest => (rest.end, rest.rides, rest.walk) }) for backup in rescued] == [.Some((1800, 1, 60)), .Some((2160, 1, 60))]
+    let short = panel(timetable, "A D", kit.from("08:00", 1200)?, true)?
+    assert short.backups.len() == 1 && short.backups[0].remaining is .None
+}
+
+test "the work of an atlas is limited" {
+    let feed = kit.frequent("T,08:00:00,09:00:00,600,1")?
+    let timetable = live.Timetable.of(feed)
+    let found = panel(timetable, "A C", kit.morning()?)?
+    assert found.board.len() == 6 && found.searches == 6 && found.journeys.len() == 5
+    for budget in [Budget { searches: 5 }, Budget { departures: 3 }, Budget { journeys: 4 }] {
+        let refused: Option<Panel> = try panel(timetable, "A C", kit.morning()?, false, budget)
+        assert refused is .None
+    }
+}
+
+test "ordinary runs share a pattern, revised and estimated ones have their own" {
+    let feed = kit.frequent("T,08:00:00,08:30:00,600,1\nT,08:30:00,09:00:00,600,0")?
+    let late = kit.entity("late", ",\"startTime\":\"08:10:00\"", ",\"delay\":60,\"stopTimeUpdate\":[{\"stopSequence\":2,\"scheduleRelationship\":\"SKIPPED\"}]")
+    let found = panel(live.Timetable { feed, changes: kit.updating(feed, late)? }, "A B C", kit.morning()?)?
+    assert found.patterns.len() == 3 && found.board[0].pattern == found.board[1].pattern && found.board[2].at == 660
+    assert found.patterns[found.board[2].pattern][1].status == .Skipped && found.patterns[found.board[0].pattern][1].status == .Open
+    assert found.patterns[found.board[found.board.len() - 1].pattern][2].estimated && !found.patterns[found.board[0].pattern][2].estimated
+}
+
+fn indexed(index: Index, from: gtfs.StopId, to: gtfs.StopId, query: plan.Query) -> Vec<(clock.Instant, u64, u64)> {
+    let labels: Vec<plan.Label> = []
+    for journey in index.journeys {
+        if journey.from != from || journey.to != to || journey.start < query.window.from || journey.end > query.window.to { continue }
+        keep(mut labels, query, if query.direction is .Forward { journey.end } else { journey.start }, journey.rides, journey.walk)
+    }
+    for walk in index.walks {
+        if walk.from != from || walk.to != to || walk.seconds > query.window.seconds() { continue }
+        let at = if query.direction is .Forward { query.window.from.plus(walk.seconds) } else { query.window.to.minus(walk.seconds) }
+        keep(mut labels, query, at, 0, walk.seconds)
+    }
+    sorted([(label.at, label.rides, label.walk) for label in labels])
+}
+
+fn keep(mut labels: Vec<plan.Label>, query: plan.Query, at: clock.Instant, rides: u64, walk: u64) {
+    let _ = plan.keep(mut labels, plan.Label { at, rides, walk, trace: plan.TraceId { index: 0 } }, query.direction)
+}
+
+fn sorted(outcomes: Vec<(clock.Instant, u64, u64)>) -> Vec<(clock.Instant, u64, u64)> {
+    let sorted = outcomes.clone()
+    sorted.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)).then(a.2.cmp(b.2)) }
+    sorted
+}
+
+fn planned(timetable: live.Timetable, from: gtfs.StopId, to: gtfs.StopId, query: plan.Query) -> Vec<(clock.Instant, u64, u64)> {
+    let found = plan.journeys(timetable, plan.Trip { from: [from], to: [to] }, plan.Query { alternatives: 50, ..query })
+    sorted([(if query.direction is .Forward { journey.end } else { journey.start }, journey.rides, journey.walk) for journey in found])
+}
+
+fn agrees(timetable: live.Timetable, names: str, rider: plan.Rider) -> bool fails { gtfs.Unknown, clock.Invalid, Error } {
+    let window = kit.morning()?
+    let sites = sites(timetable.feed, names)?
+    let budget = Budget {}
+    let index = index_journeys(plan.Network.of(timetable, plan.Query { window, rider }), sites, mut budget)?
+    for offset in [0u64, 1, 60, 120, 121, 540, 660, 720, 1139, 1140, 3600] {
+        let later = plan.Query { window: clock.Window { from: window.from.plus(offset), to: window.to }, rider }
+        let sooner = plan.Query { window: clock.Window { from: window.from, to: window.from.plus(offset) }, rider, direction: .Backward }
+        for from in sites {
+            for to in sites {
+                if from == to { continue }
+                if indexed(index, from, to, later) != planned(timetable, from, to, later) { return false }
+                if indexed(index, from, to, sooner) != planned(timetable, from, to, sooner) { return false }
+            }
+        }
+    }
+    true
+}
+
+test "the index answers every query as the planner does" {
+    let feed = kit.interchange("B,C,2,120")?
+    assert agrees(live.Timetable.of(feed), "A B C D G", plan.Rider {})?
+    assert agrees(live.Timetable { feed, changes: kit.closing(feed, "pathway,P,Works")? }, "A B C D G", plan.Rider {})?
+    let scoped = kit.choosy("P,B,C,1,1,60", "S,S,3\nB,C,2,90,,,GOOD,FIRST")?
+    assert agrees(live.Timetable.of(scoped), "A B C D", plan.Rider { step_free: true })?
+    let round = kit.Town {
+        trips: "T,R,D\nU,B,D", paths: "P,A,C,1,0,45\nQ,A,D,1,0,60",
+        calls: "T,A,1,8:01:00,8:01:00\nT,B,2,8:05:00,8:05:00\nT,A,3,8:09:00,8:09:00\nU,A,1,8:01:00,8:01:00\nU,D,2,8:09:00,8:09:00",
+    }.feed()?
+    assert agrees(live.Timetable.of(round), "A C D", plan.Rider {})?
+}
+
+test "a run that is overtaken stays on the board but not among the journeys" {
+    let feed = kit.Town {
+        trips: "SLOW,R,D\nFAST,R,D", calls: "SLOW,A,1,8:00:00,8:00:00\nSLOW,D,2,8:20:00,8:20:00\nFAST,A,1,8:05:00,8:05:00\nFAST,D,2,8:15:00,8:15:00",
+    }.feed()?
+    let found = panel(live.Timetable.of(feed), "A D", kit.morning()?)?
+    assert found.journeys.len() == 1 && found.journeys[0].start == 300 && found.board.len() == 2
+    let options = Options { window: kit.morning()?, sites: sites(feed, "A S")?, capacities: demand.Capacities.unknown() }
+    assert (try build(feed, options, [])) is .Err(_)
+}
+
+fn layered(feed: gtfs.Feed, policy: fleet.Policy, window: clock.Window, groups: Option<demand.Demand>, samples: Option<str>) -> Layer
+    fails { input.Error, gtfs.Unknown, Error, NotFound } {
+    let trial = Trial { policy: policy.clone(), demand: groups.clone() }
+    if samples is .Some(rows) { trial.delays = .Some(kit.delays(live.Timetable.of(feed), rows)?) }
+    let options = Options { window, sites: sites(feed, "A D")?, capacities: demand.Capacities.unknown() }
+    build(feed, options, [Variant { name: "Hold", description: "", changes: live.Changes.none(), policy: .Some(trial) }])?.layers.get(0)?
+}
+
+test "operations show each decision where it is made" {
+    let feed = kit.Town {
+        trips: "V,B,D,1,,coach\nT,R,D,1\nU,B,D,1,,coach", transfers: "B,B,2,120\nD,D,2,60",
+        calls: """
+        T,A,1,8:00:00,8:00:00
+        T,B,2,8:05:00,8:05:00
+        T,D,3,8:12:00,8:13:00
+        T,C,4,8:20:00,8:20:00
+        U,B,1,8:06:00,8:06:00
+        U,D,2,8:13:00,8:14:00
+        U,A,3,8:20:00,8:20:00
+        V,A,1,8:22:00,8:22:00
+        V,C,2,8:28:00,8:28:00
+        """,
+    }.feed()?
+    let policy = kit.policy(120, fleet.Moves.none(), kit.protect(feed, "U,2,T,3,120,1\nT,2,U,1,60,1")?)
+    let log = layered(feed, policy, kit.morning()?, .None, .None)?.operations
+    let t = kit.trip(feed, "T")?
+    let u = kit.trip(feed, "U")?
+    assert [(one.at, one.hold_seconds, one.vehicle_seconds) for one in log] == [(420, 60, 0), (900, 120, 0), (1380, 0, 60)]
+    assert log[0].trip == u && log[0].held_for == [t] && log[1].trip == t && log[1].held_for == [u] && log[2].predecessor == .Some(u)
+    let part = layered(feed, policy, kit.from("08:14:30", 60)?, .None, .None)?.operations
+    assert part.len() == 1 && part[0].at == 30 && part[0].before == -90
+}
+
+test "a study fits into the window and the zero delay is its first sample" {
+    let feed = kit.turning()?
+    let groups = kit.groups(feed, "group,B,A,08:15,10,7,0")?
+    let window = kit.morning()?
+    let study = layered(feed, kit.policy(240), window, .Some(groups.clone()), .None)?
+    assert study.study is .Some(_) && study.stress is .None
+    let tested = layered(feed, kit.policy(240), window, .Some(groups.clone()), .Some("T,2,0,9\nT,2,1,1"))?
+    let stress = tested.stress.clone().get()?
+    assert stress.searches == 4 && [sample.proposed.served for sample in stress.samples] == [7, 0] && stress.proposed.served_weight == 63
+    assert tested.study.clone().map({ move study => study.proposed.totals.served }) == .Some(7)
+    for (window, samples) in [(kit.from("08:00", 600)?, Option<str>.None), (window, .Some("T,2,0,9\nT,2,3000,1"))] {
+        let refused: Option<Layer> = try layered(feed, kit.policy(240), window, .Some(groups.clone()), samples)
+        assert refused is .None
+    }
+}
+
+test "variants name their files beside the list and find their reference" {
+    let rows = "name,updates,scenario,dispatch\nHold,X,,P\nOther,Y,\nNone,X,\nStorm,X,S,P\nTurn,,,P"
+    let variants = VariantFile.parse_all("cases/list.csv", rows.replace("Y,\n", "Y,,\n").replace("X,\n", "X,,\n"))?
+    assert [variant.reference_in(variants) for variant in variants] == [.None, .Some(3), .None, .None, .None, .Some(0)]
+    assert variants[1].beside("cases/list.csv").updates == .Some("cases/X") && variants[2].beside("cases/list.csv").scenario is .None
+    for rows in ["Closed,,", "Timetable,,gate.csv", "Late,A,\nLate,B,", ",,gate.csv", ""] {
+        assert (try VariantFile.parse_all("cases.csv", "name,updates,scenario\n$rows")) is .Err(_)
+    }
+}
+
+test "sites are known, single and no stations" {
+    let feed = kit.interchange("")?
+    assert parse_sites("sites", "stop_id\nG\nA", feed.places)? == sites(feed, "G A")? && every_site(feed.places).len() == 6
+    for rows in ["A\nA", "A\nUnknown"] { assert (try parse_sites("sites", "stop_id\n$rows", feed.places)) is .Err(_) }
+    for names in ["A", "S B"] {
+        let options = Options { window: kit.morning()?, sites: sites(feed, names)?, capacities: demand.Capacities.unknown() }
+        assert (try build(feed, options, [])) is .Err(_)
+    }
+}
+
+fn filled(page: str, data: str, style: str = "css", client: str = "js") -> str fails { TemplateError } {
+    let template = Template { page: page.clone(), style: style.clone(), client: client.clone() }
+    template.fill(Contents { data: .Some(data.clone()), inputs: .Some("{}") })?
+}
+
+test "names from a timetable cannot end the script that holds them" {
+    let names: Vec<str> = ["Piers </sCriPt><script>1</script>", "Miljö & Lane", "{{guide.js}}"]
+    let page = filled("<html>{{guide.css}}<body>{{atlas.json}}{{guide.js}}</body></html>", std.json.encode(names))?
+    assert !page.contains("</sCriPt>") && page.contains("\\u003c/sCriPt>\\u003cscript>1\\u003c/script>")
+    assert page.contains("Miljö & Lane") && page.contains("\"{{guide.js}}\"") && page.split("</script>").len() == 3
+    assert page.contains("<style>css</style>") && page.contains("<script>js</script></body></html>")
+}
+
+test "a page needs its parts once and none may close its own element" {
+    for page in [
+        "", "{{atlas.json}}{{guide.js}}", "{{guide.css}}{{guide.js}}", "{{guide.css}}{{atlas.json}}{{atlas.json}}{{guide.js}}",
+        "{{guide.css}}{{atlas.json}}", "{{guide.css}}{{nightjar.wasm}}{{guide.js}}",
+    ] {
+        assert (try filled(page, "{}")) is .Err(_)
+    }
+    let whole = "{{guide.css}}{{atlas.json}}{{guide.js}}"
+    assert (try filled(whole, "{}", "</StYle>")) is .Err(_) && (try filled(whole, "{}", "css", "var x = '</SCRIPT>'")) is .Err(_)
+}

@@ -1,0 +1,161 @@
+namespace plan
+
+priv struct City { size: u64, start: u64, links: Vec<(u64, u64, u64)>, rules: Vec<(u64, u64, Option<u64>)>, trips: Vec<Vec<Halt>>, limits: Limits, late: Vec<i64> }
+
+@derive(Copy)
+priv struct Halt { stop: u64, arrival: u64, departure: u64, pickup: bool, dropoff: bool }
+
+impl std.Show for City {
+    fn show(city: City, mut out: str) { out.push("${city.size} stops from ${city.start}, ${city.trips.len()} trips\n${city.calls()}") }
+}
+
+priv fn any_city(mut t: std.Tape) -> City {
+    let size = t.uint_span(3, 6)
+    let city = City { size, start: t.pick(3) * 28_700 + t.pick(60), links: [], rules: [], trips: [], late: [], limits: Limits {
+        change: t.pick(3) * 45, buffer: t.pick(3) * 30, walk: 200 + t.pick(3) * 400, rides: t.uint_span(1, 5),
+    } }
+    for _ in 0..t.pick(size) { city.links.push((t.pick(size), t.pick(size), t.pick(4) * 60)) }
+    city.links.retain { link => link.0 != link.1 }
+    for from in 0..size {
+        let to = t.pick(size)
+        if t.pick(3) > 0 { city.rules.push((from, to, if t.pick(3) == 0 { .None } else { .Some(t.pick(4) * 50) })) }
+    }
+    for _ in 0..t.uint_span(2, 9) {
+        let clock = city.start + t.pick(30) * 60
+        let halts: Vec<Halt> = []
+        for i in 0..t.uint_span(2, 5) {
+            let dwell = if i == 0 { 0 } else { t.pick(3) * 30 }
+            halts.push(Halt { stop: t.pick(size), arrival: clock, departure: clock + dwell, pickup: t.pick(5) > 0, dropoff: t.pick(5) > 0 })
+            clock += dwell + t.pick(6) * 60
+        }
+        city.trips.push(halts)
+        city.late.push(if t.pick(3) == 0 { t.int_span(0, 9) * 60 } else { 0 })
+    }
+    city
+}
+
+priv fn City.calls(city: City) -> str {
+    let rows: Vec<str> = []
+    for i in 0..city.trips.len() {
+        for j in 0..city.trips[i].len() {
+            let halt = city.trips[i][j]
+            let arrival = clock.Time { seconds: halt.arrival }
+            let departure = clock.Time { seconds: halt.departure }
+            rows.push("T$i,S${halt.stop},$j,${arrival.text()},${departure.text()},${if halt.pickup { "0" } else { "1" }},${if halt.dropoff { "0" } else { "1" }}")
+        }
+    }
+    std.text.join(rows, "\n")
+}
+
+priv fn City.feed(city: City) -> gtfs.Feed fails { input.Error } {
+    kit.Town {
+        stops: "stop_id,stop_name\n${std.text.join(["S$i,Stop $i" for i in 0..city.size], "\n")}",
+        trips: std.text.join(["T$i,R,D" for i in 0..city.trips.len()], "\n"), calls: city.calls(),
+        paths: std.text.join(["P$i,S${city.links[i].0},S${city.links[i].1},1,0,${city.links[i].2}" for i in 0..city.links.len()], "\n"),
+        transfers: std.text.join([match rule.2 {
+            .Some(seconds) => "S${rule.0},S${rule.1},2,$seconds",
+            .None => "S${rule.0},S${rule.1},3",
+        } for rule in city.rules], "\n"),
+    }.feed()?
+}
+
+priv fn City.changes(city: City, feed: gtfs.Feed) -> live.Changes fails { input.Error } {
+    let entities = [kit.entity("late$i", "", ",\"delay\":${city.late[i]}", "T$i") for i in 0..city.late.len() if city.late[i] > 0]
+    kit.updating(feed, std.text.join(entities, ","))?
+}
+
+const FAR: u64 = 1_000_000
+
+priv fn City.walks(city: City) -> Vec<Vec<u64>> {
+    let cost: Vec<Vec<u64>> = [[if i == j { 0 } else { FAR } for j in 0..city.size] for i in 0..city.size]
+    for (from, to, seconds) in city.links { cost[from][to] = std.num.min(cost[from][to], seconds) }
+    for k in 0..city.size {
+        for i in 0..city.size {
+            for j in 0..city.size { cost[i][j] = std.num.min(cost[i][j], cost[i][k] + cost[k][j]) }
+        }
+    }
+    cost
+}
+
+@derive(Copy, Eq, Ord)
+priv struct Outcome { at: u64, rides: u64, walk: u64 }
+
+@derive(Copy, Eq, Hash)
+priv struct Arrived { stop: u64, at: u64, rides: u64, walk: u64 }
+
+priv fn City.exhaust(city: City, from: u64, to: u64, end: u64) -> Vec<Outcome> {
+    let walks = city.walks()
+    let open: Vec<Arrived> = [Arrived { stop: from, at: city.start, rides: 0, walk: 0 }]
+    let seen: Set<Arrived> = Set.new()
+    let found: Vec<Outcome> = []
+    while open.try_pop() is .Some(state) {
+        if !seen.insert(state) { continue }
+        let home = walks[state.stop][to]
+        if home < FAR && state.at + home <= end && state.walk + home <= city.limits.walk {
+            found.push(Outcome { at: state.at + home, rides: state.rides, walk: state.walk + home })
+        }
+        if state.rides == city.limits.rides { continue }
+        for i in 0..city.trips.len() {
+            let late = city.late[i].to_u64()
+            for j in 0..city.trips[i].len() {
+                let board = city.trips[i][j]
+                let .Some((walk, wait)) = city.change(walks, state, board.stop) else { continue }
+                if !board.pickup || state.at + wait > board.departure + late || state.walk + walk > city.limits.walk { continue }
+                for halt in city.trips[i].view_of()[j + 1..] {
+                    if !halt.dropoff || halt.arrival + late > end { continue }
+                    open.push(Arrived { stop: halt.stop, at: halt.arrival + late, rides: state.rides + 1, walk: state.walk + walk })
+                }
+            }
+        }
+    }
+    found.sort()
+    let best: Vec<Outcome> = []
+    for outcome in found {
+        if !best.any({ other => other.rides <= outcome.rides && other.walk <= outcome.walk }) { best.push(outcome) }
+    }
+    best
+}
+
+priv fn City.change(city: City, walks: Vec<Vec<u64>>, state: Arrived, stop: u64) -> Option<(u64, u64)> {
+    let walk = walks[state.stop][stop]
+    if state.rides == 0 { return if walk == FAR { .None } else { .Some((walk, walk)) } }
+    let minimum: u64 = 0
+    if city.rules.find({ rule => rule.0 == state.stop && rule.1 == stop }) is .Some(rule) {
+        minimum = rule.2?
+        if walk == FAR { walk = minimum }
+    }
+    if walk == FAR { return .None }
+    .Some((walk, std.num.max(std.num.max(walk, minimum), city.limits.change) + city.limits.buffer))
+}
+
+priv fn planned(timetable: live.Timetable, from: u64, to: u64, query: Query) -> Vec<Outcome> {
+    let trip = Trip { from: [gtfs.StopId { index: from }], to: [gtfs.StopId { index: to }] }
+    [Outcome { at: journey.end.on(query.window.from.day()).seconds, rides: journey.rides, walk: journey.walk } for journey in journeys(timetable, trip, query)]
+}
+
+test "the planner finds what an exhaustive search over all events finds" {
+    verify.property(seed: 907, trials: 150) { mut t =>
+        let city = any_city(mut t)
+        let feed = city.feed()?
+        let timetable = live.Timetable { feed, changes: city.changes(feed)? }
+        let window = kit.from(clock.Time { seconds: city.start }.text(), 5400)?
+        let query = Query { window, limits: city.limits, alternatives: 50 }
+        let to = t.pick(city.size)
+        planned(timetable, 0, to, query) == city.exhaust(0, to, city.start + 5400)
+    }
+}
+
+test "going back from an arrival finds a departure that makes it" {
+    verify.property(seed: 420, trials: 100) { mut t =>
+        let city = any_city(mut t)
+        let feed = city.feed()?
+        let timetable = live.Timetable { feed, changes: city.changes(feed)? }
+        let trip = Trip { from: [gtfs.StopId { index: 0 }], to: [gtfs.StopId { index: t.uint_span(1, city.size - 1) }] }
+        let ahead = Query { window: kit.from(clock.Time { seconds: city.start }.text(), 5400)?, limits: city.limits }
+        let first = journeys(timetable, trip, ahead)
+        if first.is_empty() { return true }
+        let back = Query { window: clock.Window { from: ahead.window.from, to: first[0].end }, direction: .Backward, ..ahead }
+        let latest = journeys(timetable, trip, back)
+        latest.len() == 1 && latest[0].start >= first[0].start && latest[0].end <= first[0].end
+    }
+}

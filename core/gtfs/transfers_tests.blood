@@ -1,0 +1,37 @@
+namespace gtfs
+
+fn selected(feed: Feed, before: str, after: str, from: str = "B", to: str = "C") -> Option<Change> fails { Unknown } {
+    let pair = Pair { from: feed.places.find(from)?, to: feed.places.find(to)? }
+    let rule = feed.transfers.between(pair, feed.lines, feed.lines.find_trip(before)?, feed.lines.find_trip(after)?)
+    rule.map { move rule => rule.change }
+}
+
+test "a rule between platforms beats one between stations in any order" {
+    let feed = kit.choosy("P,B,C,1,1,60", "B,C,2,90\nS,S,2,120\nC,B,2,30")?
+    assert selected(feed, "GOOD", "FIRST")? == .Some(.Minimum(90)) && selected(feed, "GOOD", "FIRST", "B", "B")? == .Some(.Minimum(120))
+    assert selected(feed, "GOOD", "FIRST", "C", "B")? == .Some(.Minimum(30)) && selected(feed, "GOOD", "FIRST", "A", "B")? == .None
+}
+
+test "trips beat routes and routes beat stops" {
+    let feed = kit.choosy("P,B,C,1,1,60", "S,S,3\nB,C,2,210,R,B\nB,C,2,30,,,GOOD,FIRST\nB,C,3,,,,BAD,FIRST")?
+    assert selected(feed, "GOOD", "FIRST")? == .Some(.Minimum(30)) && selected(feed, "BAD", "FIRST")? == .Some(.Forbidden)
+    assert selected(feed, "GOOD", "LAST")? == .Some(.Minimum(210)) && selected(feed, "FIRST", "GOOD")? == .Some(.Forbidden)
+}
+
+test "only services that a rule names get a class of their own" {
+    let feed = kit.choosy("P,B,C,1,1,60", "B,C,2,200,,B\nB,C,2,100,,,BAD")?
+    let at = kit.stop(feed, "B")?
+    let classes = [feed.transfers.alighting_class(at, id, feed.trip(id).route) for id in feed.lines.trips.ids()]
+    assert classes[0] == .Trip(kit.trip(feed, "BAD")?) && classes[1] == .Unnamed && classes[2] == .Unnamed
+    assert feed.transfers.alighting_class(kit.stop(feed, "A")?, kit.trip(feed, "BAD")?, feed.trip(kit.trip(feed, "BAD")?).route) == .Plain
+}
+
+test "missing times, unknown names and rules of equal priority are refused" {
+    for rows in [
+        "A,C,2", "A,C,1,45", "A,C,3,,Z", "X,C,3", "A,C,4", "S,C,3\nB,S,2,30", "A,C,2,30\nA,C,3", "G,C,2,60",
+        "B,C,3,,,,,WHAT", "B,C,3,,B,,BAD", "B,C,3,,R\nB,C,0,,,B", "B,C,0,,,,GOOD\nB,C,3,,,,,FIRST", "B,C,0,,R,,BAD\nB,C,3,,,,BAD",
+    ] {
+        let found = try { let _ = kit.choosy("", rows)?; "" } catch { error => error.message() }
+        assert found.starts_with("transfers.txt:")
+    }
+}

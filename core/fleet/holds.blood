@@ -1,0 +1,178 @@
+namespace fleet
+
+@derive(Copy)
+priv struct Feeder { source: u64, slack: i64, limit: u64 }
+
+struct Step {
+    job: u64
+    departure: Option<u64>
+    after: Option<u64>
+    movement: u64
+    feeders: Vec<Feeder> = []
+    waits_for: u64 = 0
+    unblocks: Vec<u64> = []
+    delay: u64 = 0
+    hold: u64 = 0
+}
+
+struct Line { job: Job, steps: Vec<u64> = [] }
+
+@derive(Copy)
+priv struct Edge { inbound: u64, onward: u64 }
+
+struct HoldGraph {
+    lines: Vec<Line> = []
+    steps: Vec<Step> = []
+    edges: Vec<Option<Edge>> = []
+    turns: u64 = 0
+}
+
+fn HoldGraph.of(feed: gtfs.Feed, policy: Policy, jobs: Vec<Job>, reviews: Vec<Review>) -> HoldGraph fails { Error } {
+    let graph = HoldGraph {}
+    let held: Vec<Vec<u64>> = Vec.filled(jobs.len(), [])
+    let line_of: Map<gtfs.TripId, u64> = Map.new()
+    for i in 0..jobs.len() { line_of.insert(jobs[i].run.trip, i) }
+    for i in 0..reviews.len() {
+        let onward = policy.protections[i].onward
+        if reviews[i].margin_seconds is .Some(_) { held[line_of.get(onward.trip) ?? continue].push(onward.index) }
+    }
+    let latest: Map<str, u64> = Map.new()
+    for i in 0..jobs.len() {
+        graph.lines.push(Line { job: jobs[i] })
+        let block = feed.trip(jobs[i].run.trip).block.clone()
+        let before: Option<u64> = if block is .Some(id) { latest.get_cloned(id) } else { .None }
+        let movement: u64 = 0
+        if before is .Some(step) {
+            movement = turn_movement(feed, graph.lines[graph.steps[step].job].job, jobs[i], policy.terms)?
+            graph.turns += 1
+        }
+        let last = graph.add(i, .None, before, movement)
+        held[i].sort()
+        held[i].dedup()
+        for call in held[i] { last = graph.add(i, .Some(call), .Some(last), 0) }
+        if block is .Some(id) { latest.insert(id.clone(), last) }
+    }
+    for i in 0..reviews.len() {
+        graph.edges.push(graph.connect(line_of, policy.protections[i], reviews[i]))
+    }
+    graph
+}
+
+priv fn turn_movement(feed: gtfs.Feed, before: Job, after: Job, terms: Terms) -> u64 fails { Error } {
+    let turn = Turn.between(feed, before, after, terms)
+    if turn.movement_seconds is .Some(seconds) { return seconds }
+    let first = feed.trip(before.run.trip)
+    let block = first.block.clone() ?? ""
+    let onward = feed.trip(after.run.trip).id.clone()
+    if !turn.compatible { fail Error { problem: .ChangesVehicle { block, before: first.id.clone(), after: onward } } }
+    fail Error { problem: .NeedsMove {
+        block, before: first.id.clone(), after: onward, from: feed.stop(before.to).id.clone(), to: feed.stop(after.from).id.clone(),
+    } }
+}
+
+priv fn HoldGraph.add(mut graph: HoldGraph, job: u64, departure: Option<u64>, after: Option<u64>, movement: u64) -> u64 {
+    let index = graph.steps.len()
+    graph.steps.push(Step { job, departure, after, movement })
+    graph.lines[job].steps.push(index)
+    if after is .Some(before) { graph.wait(index, before) }
+    index
+}
+
+priv fn HoldGraph.wait(mut graph: HoldGraph, step: u64, source: u64) {
+    graph.steps[step].waits_for += 1
+    graph.steps[source].unblocks.push(step)
+}
+
+priv fn HoldGraph.connect(mut graph: HoldGraph, line_of: Map<gtfs.TripId, u64>, protection: Protection, review: Review) -> Option<Edge> {
+    let slack = review.margin_seconds?
+    let inbound = graph.latest_step(line_of.get_cloned(protection.inbound.trip)?, protection.inbound.index)
+    let onward = graph.latest_step(line_of.get_cloned(protection.onward.trip)?, protection.onward.index + 1)
+    if protection.limit > 0 {
+        graph.steps[onward].feeders.push(Feeder { source: inbound, slack, limit: protection.limit })
+        graph.wait(onward, inbound)
+    }
+    .Some(Edge { inbound, onward })
+}
+
+priv fn HoldGraph.latest_step(graph: HoldGraph, line: u64, before_call: u64) -> u64 {
+    let steps = graph.lines[line].steps
+    let latest = steps[0]
+    for index in steps {
+        if graph.steps[index].departure is .Some(call) && call < before_call { latest = index }
+    }
+    latest
+}
+
+fn HoldGraph.solve(mut graph: HoldGraph, lines: gtfs.Lines, turnaround: u64) fails { Error } {
+    let ready = [i for i in 0..graph.steps.len() if graph.steps[i].waits_for == 0]
+    let solved: u64 = 0
+    while solved < ready.len() {
+        let index = ready[solved]
+        solved += 1
+        graph.settle(index, turnaround)
+        for onward in graph.steps[index].unblocks.clone() {
+            graph.steps[onward].waits_for -= 1
+            if graph.steps[onward].waits_for == 0 { ready.push(onward) }
+        }
+    }
+    for step in graph.steps {
+        if step.waits_for > 0 { fail Error { problem: .Cycle(lines.trip(graph.lines[step.job].job.run.trip).id.clone()) } }
+    }
+}
+
+priv fn HoldGraph.settle(mut graph: HoldGraph, index: u64, turnaround: u64) {
+    let .Some(before) = graph.steps[index].after else { return }
+    let inherited = graph.steps[before].delay
+    if graph.steps[index].departure is .None {
+        let released = graph.lines[graph.steps[before].job].job.end.seconds + inherited + graph.steps[index].movement + turnaround
+        let planned = graph.lines[graph.steps[index].job].job.start.seconds
+        graph.steps[index].delay = released.saturating_sub(planned)
+        return
+    }
+    let hold: u64 = 0
+    for feeder in graph.steps[index].feeders {
+        let margin = feeder.slack + inherited.to_i64() - graph.steps[feeder.source].delay.to_i64()
+        if margin < 0 && -margin <= feeder.limit.to_i64() { hold = std.num.max(hold, (-margin).to_u64()) }
+    }
+    graph.steps[index].hold = hold
+    graph.steps[index].delay = inherited + hold
+}
+
+fn HoldGraph.decide(graph: HoldGraph, review: Review, index: u64) -> Decision {
+    let unchanged = Decision { connection: review.clone(), status: review.status }
+    let slack = review.margin_seconds ?? return unchanged
+    let edge = graph.edges[index] ?? return unchanged
+    let departure = graph.steps[edge.onward]
+    let after = slack + departure.delay.to_i64() - graph.steps[edge.inbound].delay.to_i64()
+    let before = after - departure.hold.to_i64()
+    Decision {
+        status: if before >= 0 { .Ready } else if after >= 0 { .Held } else { .TooLate },
+        margin_before_seconds: .Some(before), margin_after_seconds: .Some(after), extra_seconds: departure.hold, ..unchanged
+    }
+}
+
+fn HoldGraph.shift(graph: HoldGraph, timetable: live.Timetable, line: Line, delay: u64) -> Shift {
+    let job = line.job
+    let feed = timetable.feed
+    let trip = feed.trip(job.run.trip)
+    let first = graph.steps[line.steps[0]]
+    let calls = timetable.calls(job.run.trip, job.run.revision)
+    let holds: Vec<Hold> = []
+    for index in line.steps {
+        let step = graph.steps[index]
+        let departure = step.departure ?? continue
+        if step.hold == 0 { continue }
+        let call = calls[departure]
+        let after = call.departure.plus(step.delay)
+        holds.push(Hold {
+            stop_id: feed.stop(call.stop).id.clone(), sequence: call.sequence,
+            before: call.departure.plus(step.delay - step.hold), after, extra_seconds: step.hold,
+        })
+    }
+    Shift {
+        predecessor: if first.after is .Some(before) { feed.trip(graph.lines[graph.steps[before].job].job.run.trip).id.clone() } else { "" },
+        trip_id: trip.id.clone(), block_id: trip.block.clone() ?? "", from_stop_id: feed.stop(job.from).id.clone(),
+        movement_seconds: first.movement, start_delay_seconds: first.delay, delay_seconds: delay, holds,
+        previously_from: job.start, occupied_from: job.start.plus(first.delay), occupied_until: job.end.plus(delay),
+    }
+}

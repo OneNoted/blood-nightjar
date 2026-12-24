@@ -1,0 +1,51 @@
+namespace input
+
+priv fn problem(text: str, required: [str]) -> Option<Problem> {
+    try {
+        let rows = Rows.open("feed", text.clone(), required)?
+        while rows.next()? {}
+        .None
+    } catch { Error { problem, .. } => .Some(problem) }
+}
+
+test "lookup by name copes with mixed line ends, a byte order mark, Unicode and quoted commas" {
+    let text = "\u{feff}other,\"stop_name\",stop_id,wheelchair\r\n\r\nx,\"Quay \"\"C\"\", Ås\",QS,\r\ny,South,01,1"
+    let rows = Rows.open("stops.txt", text, ["stop_id", "stop_name"])?
+    assert rows.next()? && rows.line() == 3
+    assert rows.required("stop_name")? == "Quay \"C\", Ås" && rows.required("stop_id")? == "QS"
+    assert rows.code("wheelchair", 2)? == .None && rows.text("unlisted") == ""
+    assert rows.next()? && rows.required("stop_id")? == "01" && rows.code("wheelchair", 2)? == .Some(1)
+    assert !rows.next()?
+}
+
+test "a damaged header fails before any row" {
+    assert problem("", []) == .Some(.NoHeader) && problem("\n", []) == .Some(.NoHeader)
+    assert problem("a,b,a", []) == .Some(.BadHeader("a")) && problem("a, ,c", []) == .Some(.BadHeader(""))
+    assert problem("a,b", ["a", "c"]) == .Some(.MissingColumn("c"))
+    for header in ["a,\"c", "a,\"c\"z", "a,b\"c"] { assert problem(header, []) == .Some(.Quoting) }
+}
+
+test "a damaged row names its line" {
+    for (row, expected) in [
+        ("x", Problem.Fields { expected: 2, found: 1 }), ("x,y,", .Fields { expected: 2, found: 3 }), ("x,\"open", .Quoting),
+        ("x,\t", .ControlCharacter), ("x,b\u{0}c", .ControlCharacter), ("x,\"b\nc\"", .ControlCharacter),
+    ] {
+        let rows = Rows.open("feed", "a,b\n$row", [])?
+        let found = try { let _ = rows.next()?; "" } catch { error => error.message() }
+        assert found == "feed:2: ${expected.text()}"
+    }
+}
+
+test "blank cells, words, large numbers and unknown columns are different problems" {
+    let rows = Rows.open("test", "a,b,c,d\n ,3,-2,00009", [])?
+    assert rows.next()?
+    assert (try rows.required("a")) is .Err(_) && (try rows.code("b", 2)) is .Err(_) && (try rows.code("c", 2)) is .Err(_)
+    assert rows.number("d", 9)? == 9
+    assert (try Rows.open_closed("test", "a,b\n1,2", ["a"], [])) is .Err(_)
+    assert Rows.open_closed("test", "b,a\n1,2", ["a"], ["b"])?.has("b")
+}
+
+test "names in a file are looked up beside it" {
+    assert beside("cases/list.csv", "train.json") == "cases/train.json" && beside("list.csv", "a/b.csv") == "a/b.csv"
+    assert beside("cases/list.csv", "/tmp/x.csv") == "/tmp/x.csv"
+}

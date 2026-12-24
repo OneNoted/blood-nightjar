@@ -1,0 +1,43 @@
+namespace plan
+
+pub struct Profile {
+    pub walk: Option<u64>
+    pub journeys: Vec<Journey> = []
+    pub next: Option<clock.Instant> = .None
+}
+
+pub fn profile(timetable: live.Timetable, trip: Trip, query: Query, start: clock.Instant, limit: u64) -> Profile {
+    let profile = Profile { walk: direct_walk(timetable, trip, query) }
+    if query.limits.rides == 0 { return profile }
+    let window = clock.Window { from: start, to: query.window.to }
+    let earliest = Query { window, direction: .Forward, prefer: .Time, needs_ride: true, ..query }
+    let ahead = Network.of(timetable, earliest)
+    let back = Network.calling(timetable, Query { direction: .Backward, ..earliest }, ahead.series.clone())
+    let arrivals = Search.on(ahead)
+    let starts = Search.on(back)
+    loop {
+        arrivals.run(window, trip.from)
+        let arrival = arrivals.best(trip.to) ?? break
+        if profile.journeys.len() == limit {
+            profile.next = .Some(window.from)
+            break
+        }
+        starts.run(clock.Window { from: window.from, to: arrival.at }, trip.to)
+        let latest = starts.best(trip.from) ?? break
+        let journey = starts.journey(latest.trace)
+        window.from = journey.start.plus(1)
+        profile.journeys.push(journey)
+        if window.from > window.to { break }
+    }
+    profile
+}
+
+priv fn direct_walk(timetable: live.Timetable, trip: Trip, query: Query) -> Option<u64> {
+    let walks = Walks.from(timetable.feed.places, timetable.changes.closures, trip.from, .Forward, query.rider.step_free)
+    let most = std.num.min(query.limits.walk, query.window.seconds())
+    for step in walks.order {
+        if step.seconds > most { return .None }
+        if trip.to.contains(step.stop) { return .Some(step.seconds) }
+    }
+    .None
+}

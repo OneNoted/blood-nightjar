@@ -1,0 +1,113 @@
+namespace fleet
+
+@derive(Copy, Eq, Hash)
+priv struct Bay { agency: u64, mode: gtfs.Mode, stop: gtfs.StopId }
+
+@derive(Copy)
+priv struct Successors { pool: u64, first: u64, same_stop: bool }
+
+pub struct Matching { pub next: Vec<Option<u64>>, pub previous: Vec<Option<u64>> }
+
+priv struct Yard {
+    pools: Vec<Vec<u64>> = []
+    slots: Map<Bay, u64> = Map.new()
+    choices: Vec<Vec<Successors>> = []
+}
+
+pub fn Matching.of(feed: gtfs.Feed, jobs: Vec<Job>, terms: Terms) -> Matching {
+    let yard = yard_of(feed, jobs, terms)
+    let matching = Matching { next: Vec.filled(jobs.len(), .None), previous: Vec.filled(jobs.len(), .None) }
+    pair_in_place(mut matching, yard, jobs)
+    if terms.moves.count > 0 {
+        for job in 0..jobs.len() {
+            if matching.next[job] is .None { augment(mut matching, yard, job) }
+        }
+    }
+    matching
+}
+
+priv fn yard_of(feed: gtfs.Feed, jobs: Vec<Job>, terms: Terms) -> Yard {
+    let agencies: Map<str, u64> = Map.new()
+    let yard = Yard {}
+    let bays: Vec<Bay> = []
+    for i in 0..jobs.len() {
+        let route = feed.route_of(jobs[i].run.trip)
+        let bay = Bay { agency: agencies.ensure(route.agency.clone(), agencies.len()), mode: route.mode, stop: jobs[i].from }
+        bays.push(bay)
+        let pool = yard.slots.ensure(bay, yard.pools.len())
+        if pool == yard.pools.len() { yard.pools.push([]) }
+        yard.pools[pool].push(i)
+    }
+    for i in 0..jobs.len() {
+        let end = jobs[i].to
+        let ready = jobs[i].end.plus(terms.turnaround)
+        let found: Vec<Successors> = []
+        if successors(yard, jobs, i, Bay { stop: end, ..bays[i] }, ready) is .Some(here) { found.push(Successors { same_stop: true, ..here }) }
+        for onward in terms.moves.onward(bays[i].mode, end) {
+            let there = Bay { stop: onward.to, ..bays[i] }
+            if successors(yard, jobs, i, there, ready.plus(onward.seconds)) is .Some(range) { found.push(range) }
+        }
+        yard.choices.push(found)
+    }
+    yard
+}
+
+priv fn successors(yard: Yard, jobs: Vec<Job>, after: u64, bay: Bay, ready: clock.Time) -> Option<Successors> {
+    let pool = yard.slots.get_cloned(bay)?
+    let candidates = yard.pools[pool].view_of()
+    let first = candidates.partition_point { job => job <= after || jobs[job].start < ready }
+    if first == candidates.len() { .None } else { .Some(Successors { pool, first, same_stop: false }) }
+}
+
+priv fn pair_in_place(mut matching: Matching, yard: Yard, jobs: Vec<Job>) {
+    let order = [i for i in 0..jobs.len()]
+    order.sort_by_key { job => jobs[job].end }
+    let taken: Vec<u64> = Vec.filled(yard.pools.len(), 0)
+    for job in order {
+        let choice = yard.choices[job].get_cloned(0) ?? continue
+        let at = std.num.max(taken[choice.pool], choice.first)
+        if !choice.same_stop || at >= yard.pools[choice.pool].len() { continue }
+        matching.join(job, yard.pools[choice.pool][at])
+        taken[choice.pool] = at + 1
+    }
+}
+
+priv fn Matching.join(mut matching: Matching, job: u64, onward: u64) {
+    matching.next[job] = .Some(onward)
+    matching.previous[onward] = .Some(job)
+}
+
+@derive(Copy)
+priv struct Visit { job: u64, parent: Option<u64> }
+
+priv fn augment(mut matching: Matching, yard: Yard, root: u64) {
+    let visits: Vec<Visit> = [Visit { job: root, parent: .None }]
+    let unseen = [pool.len() for pool in yard.pools]
+    let head: u64 = 0
+    while head < visits.len() {
+        for choice in yard.choices[visits[head].job] {
+            for at in choice.first..std.num.max(choice.first, unseen[choice.pool]) {
+                let onward = yard.pools[choice.pool][at]
+                let .Some(rival) = matching.previous[onward] else {
+                    reroute(mut matching, visits, head, onward)
+                    return
+                }
+                visits.push(Visit { job: rival, parent: .Some(head) })
+            }
+            unseen[choice.pool] = std.num.min(unseen[choice.pool], choice.first)
+        }
+        head += 1
+    }
+}
+
+priv fn reroute(mut matching: Matching, visits: Vec<Visit>, last: u64, free: u64) {
+    let at = last
+    let target = free
+    loop {
+        let Visit { job, parent } = visits[at]
+        let displaced = matching.next[job]
+        matching.join(job, target)
+        at = parent ?? return
+        target = displaced ?? return
+    }
+}

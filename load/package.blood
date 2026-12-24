@@ -1,0 +1,5 @@
+Package {
+    name: "nightjar.load"
+    caps: [.Fs]
+    deps: [Dep { name: "nightjar.core", caps: [] }]
+}

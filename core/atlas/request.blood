@@ -1,0 +1,58 @@
+namespace atlas
+
+pub const MOST_VARIANTS: u64 = 8
+
+pub struct VariantFile {
+    pub name: str
+    pub description: str
+    pub updates: Option<str> = .None
+    pub scenario: Option<str> = .None
+    pub dispatch: Option<str> = .None
+}
+
+pub fn VariantFile.timetable() -> VariantFile { VariantFile { name: "Timetable", description: "Scheduled service" } }
+
+pub fn VariantFile.parse_all(file: str, move text: str) -> Vec<VariantFile> fails { input.Error } {
+    let rows = input.Rows.open(file, text, ["name", "updates", "scenario"])?
+    let variants: Vec<VariantFile> = [VariantFile.timetable()]
+    while rows.next()? {
+        if variants.len() == MOST_VARIANTS { fail rows.fault(.Broken("more than $MOST_VARIANTS variants with the timetable")) }
+        let name = rows.required("name")?
+        if variants.any({ other => other.name == name }) { fail rows.repeated("name", name) }
+        let variant = VariantFile {
+            name, description: rows.text("description"), updates: rows.optional("updates"), scenario: rows.optional("scenario"),
+            dispatch: rows.optional("dispatch"),
+        }
+        if variant.updates is .None && variant.scenario is .None && variant.dispatch is .None {
+            fail rows.fault(.Broken("a variant needs updates, a scenario or a dispatch policy"))
+        }
+        variants.push(variant)
+    }
+    if variants.len() == 1 { fail input.Error { file: file.clone(), problem: .NoRows } }
+    variants
+}
+
+pub fn VariantFile.beside(variant: VariantFile, file: str) -> VariantFile {
+    VariantFile {
+        name: variant.name.clone(), description: variant.description.clone(), updates: next_to(file, variant.updates),
+        scenario: next_to(file, variant.scenario), dispatch: next_to(file, variant.dispatch),
+    }
+}
+
+priv fn next_to(file: str, path: Option<str>) -> Option<str> { .Some(input.beside(file, path.clone()?)) }
+
+pub fn VariantFile.reference_in(variant: VariantFile, all: Vec<VariantFile>) -> Option<u64> {
+    if variant.dispatch is .None { return .None }
+    all.find_index { other => other.dispatch is .None && other.updates == variant.updates && other.scenario == variant.scenario }
+}
+
+pub fn parse_sites(file: str, move text: str, places: gtfs.Places) -> Vec<gtfs.StopId> fails { input.Error } {
+    let rows = input.Rows.open(file, text, ["stop_id"])?
+    let sites: Vec<gtfs.StopId> = []
+    while rows.next()? {
+        let site = rows.known("stop_id", places.by_id)?
+        if sites.contains(site) { fail rows.repeated("stop_id", places.stop(site).id) }
+        sites.push(site)
+    }
+    sites
+}

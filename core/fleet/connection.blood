@@ -1,0 +1,138 @@
+namespace fleet
+
+@derive(Copy, Eq)
+pub struct CallRef { pub trip: gtfs.TripId, pub index: u64 }
+
+pub fn CallRef.read(rows: input.Rows, lines: gtfs.Lines, trip_column: str, sequence_column: str) -> CallRef fails { input.Error } {
+    let id = rows.known(trip_column, lines.trip_ids)?
+    let trip = lines.trip(id)
+    if !trip.headways.is_empty() { fail rows.fault(.Broken("${trip.id} is a frequency template")) }
+    let sequence = rows.number(sequence_column, 4_294_967_295)?
+    let index = trip.calls.find_index { call => call.sequence == sequence }
+    CallRef { trip: id, index: index ?? fail rows.fault(.Broken("${trip.id} has no stop_sequence $sequence")) }
+}
+
+@derive(Copy)
+pub struct Protection {
+    pub inbound: CallRef
+    pub onward: CallRef
+    pub limit: u64
+    pub step_free: bool
+}
+
+pub fn Protection.parse_all(file: str, move text: str, lines: gtfs.Lines) -> Vec<Protection> fails { input.Error } {
+    let rows = input.Rows.open_closed(file, text,
+        ["from_trip_id", "from_sequence", "to_trip_id", "to_sequence", "max_hold_seconds", "step_free"], [])?
+    let found: Vec<Protection> = []
+    while rows.next()? {
+        let inbound = CallRef.read(rows, lines, "from_trip_id", "from_sequence")?
+        let onward = CallRef.read(rows, lines, "to_trip_id", "to_sequence")?
+        if inbound.index == 0 || !(lines.trip(inbound.trip).calls[inbound.index].dropoff is .Regular) {
+            fail rows.fault(.Broken("passengers cannot leave ${lines.trip(inbound.trip).id} at this call"))
+        }
+        let boarded = lines.trip(onward.trip)
+        if onward.index + 1 == boarded.calls.len() || !(boarded.calls[onward.index].pickup is .Regular) {
+            fail rows.fault(.Broken("passengers cannot board ${boarded.id} at this call"))
+        }
+        if inbound.trip == onward.trip { fail rows.fault(.Broken("a connection needs two different trips")) }
+        let limit = rows.number("max_hold_seconds", clock.DAY)?
+        for other in found {
+            if other.onward != onward { continue }
+            if other.inbound == inbound { fail rows.fault(.Broken("another record has the same connection")) }
+            if other.limit != limit { fail rows.fault(.Broken("one departure cannot have two different hold limits")) }
+        }
+        found.push(Protection { inbound, onward, limit, step_free: rows.code("step_free", 1)? == .Some(1) })
+    }
+    if found.is_empty() { fail input.Error { file: file.clone(), problem: .NoRows } }
+    found
+}
+
+pub enum CallState { Runs(gtfs.Call), Absent(Absence) }
+
+pub fn call_state(timetable: live.Timetable, day: clock.Day, at: CallRef, step_free: bool) -> CallState {
+    let trip = timetable.feed.trip(at.trip)
+    if !timetable.feed.lines.runs_on(at.trip, day) { return .Absent(.Inactive) }
+    if timetable.withdraws(at.trip) { return .Absent(.Withdrawn) }
+    let revision = timetable.changes.fixed(at.trip, day)
+    if revision is .Some(id) && timetable.changes.revision(id).is_canceled() { return .Absent(.Cancelled) }
+    let call = timetable.calls(at.trip, revision)[at.index]
+    if call.skipped { return .Absent(.Skipped) }
+    if timetable.closes(call.stop) { return .Absent(.Closed) }
+    if step_free && !(trip.wheelchair is .Yes && timetable.feed.places.access(call.stop) is .Yes) {
+        return .Absent(.AccessUnconfirmed)
+    }
+    .Runs(call)
+}
+
+@derive(std.Json)
+pub struct Review {
+    pub from_trip_id: str
+    pub from_sequence: u64
+    pub from_stop_id: str
+    pub to_trip_id: str
+    pub to_sequence: u64
+    pub to_stop_id: str
+    pub step_free: bool
+    pub max_hold_seconds: u64
+    pub estimated: bool = false
+    pub arrival: Option<clock.Time> = .None
+    pub departure: Option<clock.Time> = .None
+    pub minimum_seconds: Option<u64> = .None
+    pub margin_seconds: Option<i64> = .None
+    pub status: Status = .NoPath
+}
+
+pub fn review(timetable: live.Timetable, day: clock.Day, protections: Vec<Protection>) -> Vec<Review> {
+    [review_one(timetable, day, protection) for protection in protections]
+}
+
+priv fn review_one(timetable: live.Timetable, day: clock.Day, protection: Protection) -> Review {
+    let Protection { inbound, onward, limit, step_free } = protection
+    let feed = timetable.feed
+    let before = feed.trip(inbound.trip)
+    let after = feed.trip(onward.trip)
+    let from = before.calls[inbound.index]
+    let to = after.calls[onward.index]
+    let review = Review {
+        from_trip_id: before.id.clone(), from_sequence: from.sequence, from_stop_id: feed.stop(from.stop).id.clone(),
+        to_trip_id: after.id.clone(), to_sequence: to.sequence, to_stop_id: feed.stop(to.stop).id.clone(),
+        step_free, max_hold_seconds: limit,
+    }
+    let arriving = match call_state(timetable, day, inbound, step_free) {
+        .Runs(call) => call,
+        .Absent(absence) => return Review { status: .Inbound(absence), ..review },
+    }
+    let leaving = match call_state(timetable, day, onward, step_free) {
+        .Runs(call) => call,
+        .Absent(absence) => return Review { status: .Outbound(absence), ..review },
+    }
+    review.estimated = arriving.is_estimated() || leaving.is_estimated()
+    review.arrival = .Some(arriving.arrival)
+    review.departure = .Some(leaving.departure)
+    let rule = timetable.feed.transfers.between(
+        gtfs.Pair { from: from.stop, to: to.stop }, timetable.feed.lines, inbound.trip, onward.trip)
+    if rule is .Some(chosen) && chosen.change is .Forbidden { return Review { status: .Prohibited, ..review } }
+    for crossing in plan.crossings(timetable, from.stop, .Forward, step_free) {
+        if crossing.stop != to.stop { continue }
+        let passage = crossing.under(rule) ?? break
+        let margin = leaving.departure.seconds.to_i64() - (arriving.arrival.seconds + passage.change).to_i64()
+        review.minimum_seconds = .Some(passage.change)
+        review.margin_seconds = .Some(margin)
+        review.status = if margin >= 0 { .Ready } else if -margin <= limit.to_i64() { .WithinLimit } else { .TooLate }
+        break
+    }
+    review
+}
+
+@derive(std.Json)
+pub struct Connections {
+    pub version: u64 = 1
+    pub service_date: clock.Day
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    pub connections: Vec<Review>
+}
+
+pub fn connections(timetable: live.Timetable, day: clock.Day, protections: Vec<Protection>) -> Connections {
+    Connections { service_date: day, conditions: timetable.conditions(), connections: review(timetable, day, protections) }
+}

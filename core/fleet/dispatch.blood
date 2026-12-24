@@ -1,0 +1,122 @@
+namespace fleet
+
+@derive(std.Json)
+pub struct Hold {
+    pub stop_id: str
+    pub sequence: u64
+    pub before: clock.Time
+    pub after: clock.Time
+    pub extra_seconds: u64
+}
+
+@derive(std.Json)
+pub struct Shift {
+    pub predecessor: str
+    pub trip_id: str
+    pub block_id: str
+    pub from_stop_id: str
+    pub movement_seconds: u64
+    pub start_delay_seconds: u64
+    pub delay_seconds: u64
+    pub holds: Vec<Hold>
+    pub previously_from: clock.Time
+    pub occupied_from: clock.Time
+    pub occupied_until: clock.Time
+}
+
+@derive(std.Json)
+pub struct Decision {
+    pub connection: Review
+    pub status: Status
+    pub margin_before_seconds: Option<i64> = .None
+    pub margin_after_seconds: Option<i64> = .None
+    pub extra_seconds: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Dispatch {
+    pub version: u64 = 1
+    pub service_date: clock.Day
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    pub turnaround_seconds: u64
+    pub assigned_runs: u64
+    pub unassigned_runs: u64
+    pub excluded_estimates: u64
+    pub turns: u64
+    pub shifts: Vec<Shift>
+    pub decisions: Vec<Decision>
+    pub held_departures: u64
+    pub total_hold_seconds: u64
+    pub total_shift_seconds: u64
+    pub max_shift_seconds: u64
+}
+
+pub fn dispatch(timetable: live.Timetable, policy: Policy) -> Dispatch fails { Error } {
+    let protected: Set<gtfs.TripId> = Set.new()
+    for protection in policy.protections {
+        let _ = protected.insert(protection.inbound.trip)
+        let _ = protected.insert(protection.onward.trip)
+    }
+    let work = Work.of(timetable, policy.day, .Blocks, protected)
+    work.jobs.sort_by_key { job => job.run.start }
+    let reviews = review(timetable, policy.day, policy.protections)
+    let graph = HoldGraph.of(timetable.feed, policy, work.jobs, reviews)?
+    graph.solve(timetable.feed.lines, policy.terms.turnaround)?
+    let shifts: Vec<Shift> = []
+    for line in graph.lines {
+        let delay = graph.steps[line.steps[line.steps.len() - 1]].delay
+        if delay == 0 { continue }
+        if line.job.end.seconds + delay >= clock.SERVICE_DAY {
+            fail Error { problem: .BeyondClock(timetable.feed.trip(line.job.run.trip).id.clone()) }
+        }
+        shifts.push(graph.shift(timetable, line, delay))
+    }
+    let holds: u64 = 0
+    let held: u64 = 0
+    for shift in shifts {
+        holds += shift.holds.len()
+        held += shift.holds.fold(0) { total, hold => total + hold.extra_seconds }
+    }
+    Dispatch {
+        service_date: policy.day, conditions: timetable.conditions(), turnaround_seconds: policy.terms.turnaround,
+        assigned_runs: work.assigned, unassigned_runs: work.unassigned, excluded_estimates: work.excluded_estimates, turns: graph.turns,
+        total_shift_seconds: shifts.fold(0) { total, shift => total + shift.delay_seconds },
+        max_shift_seconds: shifts.fold(0) { most, shift => std.num.max(most, shift.delay_seconds) },
+        held_departures: holds, total_hold_seconds: held, shifts,
+        decisions: [graph.decide(reviews[i], i) for i in 0..reviews.len()],
+    }
+}
+
+pub fn Dispatch.projection(dispatch: Dispatch) -> live.Projection {
+    live.Projection {
+        service_date: dispatch.service_date, turnaround_seconds: dispatch.turnaround_seconds, shifted_runs: dispatch.shifts.len(),
+        total_shift_seconds: dispatch.total_shift_seconds, held_departures: dispatch.held_departures,
+        total_hold_seconds: dispatch.total_hold_seconds,
+    }
+}
+
+pub fn Dispatch.apply(dispatch: Dispatch, timetable: live.Timetable) -> live.Changes {
+    let changes = timetable.changes.clone()
+    let lines = timetable.feed.lines
+    for shift in dispatch.shifts {
+        let trip = lines.trip_ids.get(shift.trip_id) ?? continue
+        let id = changes.simulate(lines, trip, dispatch.service_date, "dispatch")
+        changes.revisions.update_at(id) { mut revision => delay_calls(mut revision.calls, shift) }
+    }
+    changes.projection = .Some(dispatch.projection())
+    changes
+}
+
+priv fn delay_calls(mut calls: Vec<gtfs.Call>, shift: Shift) {
+    let delay = shift.start_delay_seconds
+    for call in mut calls {
+        call.arrival = call.arrival.plus(delay)
+        delay += shift.held_at(call.sequence)
+        call.departure = call.departure.plus(delay)
+    }
+}
+
+pub fn Shift.held_at(shift: Shift, sequence: u64) -> u64 {
+    shift.holds.fold(0) { total, hold => if hold.sequence == sequence { total + hold.extra_seconds } else { total } }
+}

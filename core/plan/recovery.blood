@@ -1,0 +1,55 @@
+namespace plan
+
+@derive(Copy)
+pub struct Setback {
+    pub inbound: u64
+    pub onward: u64
+    pub spare: u64
+    pub extra: u64
+    pub handoff: Handoff
+}
+
+pub fn Setback.is_harmless(setback: Setback) -> bool { setback.extra <= setback.spare }
+
+pub fn Journey.setbacks(journey: Journey, late: Option<u64>) -> Vec<Setback> {
+    let setbacks: Vec<Setback> = []
+    let previous: Option<(u64, Ride)> = .None
+    let rides: u64 = 0
+    let walked: u64 = 0
+    let spent: u64 = 0
+    for i in 0..journey.legs.len() {
+        let leg = journey.legs[i]
+        let .Some(ride) = leg.ride() else {
+            walked += leg.seconds()
+            continue
+        }
+        if previous is .Some((inbound, before)) && leg.change() is .Some(change) {
+            let extra = late ?? change.spare_seconds + 1
+            setbacks.push(Setback {
+                inbound, onward: i, spare: change.spare_seconds, extra,
+                handoff: Handoff { stop: journey.legs[inbound].to, at: before.arrival.plus(extra), trip: before.run.trip, rides, walk: spent },
+            })
+        }
+        rides += 1
+        spent = walked
+        previous = .Some((i, ride))
+    }
+    setbacks
+}
+
+pub struct Recovery { pub setback: Setback, pub options: Vec<Journey> }
+
+pub fn recoveries(timetable: live.Timetable, journey: Journey, goals: Vec<gtfs.StopId>, query: Query,
+    cutoff: clock.Instant, late: Option<u64>) -> Vec<Recovery> {
+    let window = clock.Window { from: journey.start, to: cutoff }
+    let network = Network.of(timetable, Query { window, direction: .Forward, ..query })
+    let search = Search.on(network)
+    let recoveries: Vec<Recovery> = []
+    for setback in journey.setbacks(late) {
+        search.resume(window, setback.handoff)
+        let best = search.ranked(goals)
+        best.truncate(query.alternatives)
+        recoveries.push(Recovery { setback, options: [search.journey(label.trace) for label in best] })
+    }
+    recoveries
+}

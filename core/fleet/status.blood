@@ -1,0 +1,40 @@
+namespace fleet
+
+@derive(Copy, Eq, std.Name, std.FromName)
+pub enum Absence { Inactive, Withdrawn, Cancelled, Skipped, Closed, AccessUnconfirmed }
+
+@derive(Copy, Eq)
+pub enum Status { Ready, Held, WithinLimit, TooLate, NoPath, Prohibited, Inbound(Absence), Outbound(Absence) }
+
+pub fn Status.name(status: Status) -> str {
+    match status {
+        .Ready => "ready",
+        .Held => "held",
+        .WithinLimit => "within_limit",
+        .TooLate => "too_late",
+        .NoPath => "no_path",
+        .Prohibited => "prohibited",
+        .Inbound(absence) => "inbound_${absence.name()}",
+        .Outbound(absence) => "outbound_${absence.name()}",
+    }
+}
+
+priv fn status_named(name: str) -> Option<Status> {
+    for status in [Status.Ready, .Held, .WithinLimit, .TooLate, .NoPath, .Prohibited] {
+        if status.name() == name { return .Some(status) }
+    }
+    if name.starts_with("inbound_") { return .Some(.Inbound(Absence.from_name(name[8..].clone()) ?? return .None)) }
+    if name.starts_with("outbound_") { return .Some(.Outbound(Absence.from_name(name[9..].clone()) ?? return .None)) }
+    .None
+}
+
+impl std.Json for Status {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.name(), mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let start = at
+        let name: str = std.Json.from_json_at(bytes, mut at, depth)?
+        status_named(name) ?? fail std.json.Bad { at: start, expected: "connection status", found: .Str }
+    }
+    fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "connection status", found: .Missing } }
+}

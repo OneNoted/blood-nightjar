@@ -1,0 +1,178 @@
+namespace live
+
+priv struct Broken { rule: str }
+
+priv const LAST_TIMESTAMP: u64 = 253_402_300_799
+
+pub fn Changes.read_snapshot(mut changes: Changes, file: str, text: str, feed: gtfs.Feed) fails { input.Error } {
+    try { changes.apply(text, feed)? } catch {
+        Broken { rule } => fail input.Error { file: file.clone(), problem: .Broken(rule) }
+    }
+}
+
+priv fn Changes.apply(mut changes: Changes, text: str, feed: gtfs.Feed) fails { Broken } {
+    let message = decode(text)?
+    if message.header.gtfs_realtime_version != "2.0" || message.header.incrementality != "FULL_DATASET" {
+        fail Broken { rule: "expected a GTFS Realtime 2.0 FULL_DATASET snapshot" }
+    }
+    let published = timestamp(message.header.timestamp) ?? fail Broken { rule: "expected a Unix timestamp in the header" }
+    let entities: Set<str> = Set.new()
+    let revisions: Vec<Revision> = []
+    for entity in message.entity {
+        if entity.id.trim() == "" || std.bytes.of_str(entity.id).any({ byte => byte < ' ' }) { fail Broken { rule: "expected a printable entity ID" } }
+        if !entities.insert(entity.id.clone()) { fail Broken { rule: "duplicate entity '${entity.id}'" } }
+        let revision = try { revise(entity, published, feed)? } catch {
+            Broken { rule } => fail Broken { rule: "${entity.id}: $rule" }
+        }
+        if revisions.any({ other => other.trip == revision.trip && other.day == revision.day && other.start == revision.start }) {
+            fail Broken { rule: "${entity.id}: more than one update for the same trip instance" }
+        }
+        revisions.push(revision)
+    }
+    revisions.sort_by_key { revision => revision.start }
+    changes.timestamp = .Some(published)
+    for revision in move revisions { let _ = changes.add(revision) }
+}
+
+priv fn decode(text: str) -> Message fails { Broken } {
+    try { std.json.decode<Message>(text)? } catch {
+        std.json.Bad { at, field, expected, .. } => {
+            let place = if field is .Some(name) { "$name at byte $at" } else { "byte $at" }
+            fail Broken { rule: "update JSON, $place: expected $expected" }
+        }
+    }
+}
+
+priv fn timestamp(value: std.json.Value) -> Option<u64> {
+    let text = if value is .Str(raw) { raw.clone() } else { std.json.encode(value) }
+    let seconds = std.num.parse_u64(text) ?? return .None
+    if seconds > LAST_TIMESTAMP { .None } else { .Some(seconds) }
+}
+
+priv fn revise(entity: Entity, published: u64, feed: gtfs.Feed) -> Revision fails { Broken } {
+    if entity.is_deleted { fail Broken { rule: "deletion requires an incremental feed" } }
+    let update = entity.trip_update
+    if update.timestamp is .Some(value) {
+        let made = timestamp(value) ?? fail Broken { rule: "expected a Unix timestamp" }
+        if made > published { fail Broken { rule: "update newer than header" } }
+    }
+    let descriptor = update.trip
+    let id = feed.lines.trip_ids.get_cloned(descriptor.trip_id) ?? fail Broken { rule: "unknown tripId '${descriptor.trip_id}'" }
+    let trip = feed.trip(id)
+    let day = descriptor.start_date
+    if !feed.lines.runs_on(id, day) { fail Broken { rule: "trip inactive on ${day.compact()}" } }
+    if (descriptor.route_id.clone() ?? feed.route_of(id).id.clone()) != feed.route_of(id).id {
+        fail Broken { rule: "routeId does not match trip" }
+    }
+    if descriptor.direction_id is .Some(direction) && trip.direction != .Some(direction) {
+        fail Broken { rule: "directionId does not match trip" }
+    }
+    let start = scheduled_start(trip, descriptor.start_time)?
+    let retimed = update.delay is .Some(_) || !update.stop_time_update.is_empty()
+    let calls: Vec<gtfs.Call> = match descriptor.schedule_relationship {
+        .Canceled => {
+            if retimed { fail Broken { rule: "canceled trip also contains timing changes" } }
+            []
+        }
+        .Scheduled => {
+            if !retimed { fail Broken { rule: "scheduled trip update contains no changes" } }
+            predict(trip, start, stop_updates(feed.places, trip, update.stop_time_update)?, update.delay ?? 0)?
+        }
+    }
+    Revision { entity: entity.id.clone(), trip: id, day, start, calls }
+}
+
+priv fn scheduled_start(trip: gtfs.Trip, given: Option<str>) -> clock.Time fails { Broken } {
+    let planned = trip.departure()
+    let .Some(text) = given else {
+        if trip.headways.is_empty() { return planned }
+        fail Broken { rule: "frequency trip requires startTime" }
+    }
+    let time = try { clock.Time.parse(text)? } catch { clock.Invalid { expected, .. } => fail Broken { rule: "startTime: expected $expected" } }
+    if trip.headways.is_empty() {
+        if time != planned { fail Broken { rule: "startTime disagrees with scheduled departure ${planned.text()}" } }
+        return planned
+    }
+    for headway in trip.headways {
+        if headway.contains(time) && time.since(headway.start) % headway.step == 0 {
+            if !headway.exact { fail Broken { rule: "cannot address a non-exact frequency run" } }
+            return time
+        }
+    }
+    fail Broken { rule: "startTime is outside the scheduled headways" }
+}
+
+priv fn stop_updates(places: gtfs.Places, trip: gtfs.Trip, updates: Vec<StopUpdate>) -> Map<u64, StopUpdate> fails { Broken } {
+    let by_call: Map<u64, StopUpdate> = Map.new()
+    for update in updates {
+        let index = updated_call(places, trip, update)?
+        let timed = update.arrival is .Some(_) || update.departure is .Some(_)
+        if update.schedule_relationship is .Scheduled && !timed {
+            fail Broken { rule: "scheduled stop update requires an arrival or departure delay" }
+        }
+        if !(update.schedule_relationship is .Scheduled) && timed {
+            fail Broken { rule: "a skipped stop or one without data cannot also specify a delay" }
+        }
+        if by_call.contains(index) { fail Broken { rule: "multiple updates for stop_sequence ${trip.calls[index].sequence}" } }
+        by_call.insert(index, update.clone())
+    }
+    by_call
+}
+
+priv fn updated_call(places: gtfs.Places, trip: gtfs.Trip, update: StopUpdate) -> u64 fails { Broken } {
+    let at = [i for i in 0..trip.calls.len() if names(update, trip.calls[i], places)]
+    if at.len() == 1 { return at[0] }
+    if at.len() > 1 { fail Broken { rule: "repeated stop ${update.stop_id ?? ""} needs stopSequence" } }
+    let .Some(sequence) = update.stop_sequence else { fail Broken { rule: "expected a known stopId or stopSequence" } }
+    if trip.calls.any({ call => call.sequence == sequence }) {
+        fail Broken { rule: "stopId disagrees with stopSequence $sequence" }
+    }
+    fail Broken { rule: "unknown stopSequence $sequence" }
+}
+
+priv fn names(update: StopUpdate, call: gtfs.Call, places: gtfs.Places) -> bool {
+    if update.stop_sequence is .None && update.stop_id is .None { return false }
+    let right_sequence = (update.stop_sequence ?? call.sequence) == call.sequence
+    if update.stop_id is .Some(id) { right_sequence && places.stop(call.stop).id == id } else { right_sequence }
+}
+
+priv fn predict(trip: gtfs.Trip, start: clock.Time, updates: Map<u64, StopUpdate>, initial: i64) -> Vec<gtfs.Call> fails { Broken } {
+    let expected = Event { delay: initial }
+    let previous = clock.Time { seconds: 0 }
+    let calls = trip.calls.clone()
+    for i in 0..calls.len() {
+        let planned = trip.calls[i]
+        let call = planned
+        if updates.get_view(i) is .Some(update) {
+            match update.schedule_relationship {
+                .Scheduled => {}
+                .NoData => expected = Event { delay: 0 },
+                .Skipped => {
+                    call.skipped = true
+                    call.pickup = .Unavailable
+                    call.dropoff = .Unavailable
+                }
+            }
+            expected = update.arrival ?? expected
+        }
+        let uncertain = expected.uncertainty > 0
+        call.arrival = delayed(trip, start, planned.arrival, expected.delay, call.sequence)?
+        if updates.get_view(i) is .Some(update) { expected = update.departure ?? expected }
+        uncertain = uncertain || expected.uncertainty > 0
+        call.departure = delayed(trip, start, planned.departure, expected.delay, call.sequence)?
+        if uncertain && call.timing is .Exact { call.timing = .Approximate }
+        if call.arrival < previous || call.departure < call.arrival {
+            fail Broken { rule: "non-monotone prediction at stop_sequence ${call.sequence}" }
+        }
+        previous = call.departure
+        calls[i] = call
+    }
+    calls
+}
+
+priv fn delayed(trip: gtfs.Trip, start: clock.Time, planned: clock.Time, delay: i64, sequence: u64) -> clock.Time fails { Broken } {
+    let limit = clock.DAY.to_i64()
+    if delay < -limit || delay > limit { fail Broken { rule: "delay exceeds one day at sequence $sequence" } }
+    let time = clock.Time { seconds: start.seconds + planned.seconds - trip.departure().seconds }
+    time.shifted(delay) ?? fail Broken { rule: "sequence $sequence leaves the 48-hour service clock" }
+}

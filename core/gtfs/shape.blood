@@ -1,0 +1,97 @@
+namespace gtfs
+
+@derive(Copy)
+pub struct Vertex { pub sequence: u64, pub point: Point, pub distance: Option<f64>, pub line: u64 }
+
+pub struct Shapes { priv lines: Map<str, Vec<Vertex>> = Map.new() }
+
+pub fn Shapes.none() -> Shapes { Shapes {} }
+
+pub fn Shapes.len(shapes: Shapes) -> u64 { shapes.lines.len() }
+
+pub fn Shapes.parse(tables: Tables, trips: Lines) -> Shapes fails { input.Error } {
+    let shapes = Shapes {}
+    if tables.has(.Shapes) { shapes.read(tables)? }
+    for trip in trips.trips.values_view() {
+        let .Some(id) = trip.shape else { continue }
+        let vertices = shapes.lines.get_view(id) ?? fail input.Error {
+            file: Table.Trips.file(), problem: .Broken("unknown shape_id '$id' for trip ${trip.id}"),
+        }
+        cover(trip, id, vertices)?
+    }
+    shapes
+}
+
+priv fn Shapes.read(mut shapes: Shapes, tables: Tables) fails { input.Error } {
+    let rows = open(tables, .Shapes, ["shape_id", "shape_pt_sequence", "shape_pt_lat", "shape_pt_lon"])?
+    while rows.next()? {
+        let vertex = Vertex {
+            sequence: rows.number("shape_pt_sequence", LAST_SEQUENCE)?, distance: distance(rows)?, line: rows.line(),
+            point: point(rows, "shape_pt")? ?? fail rows.fault(.Blank("shape_pt_lat")),
+        }
+        shapes.lines.push_entry(rows.required("shape_id")?, vertex)
+    }
+    shapes.lines.for_each_mut { id, mut vertices => arrange(id, mut vertices)? }?
+}
+
+priv fn arrange(id: str, mut vertices: Vec<Vertex>) fails { input.Error } {
+    let file = Table.Shapes.file()
+    if vertices.len() < 2 { fail input.Error { file, problem: .Broken("shape $id needs two or more points") } }
+    vertices.sort_by_key { vertex => vertex.sequence }
+    let last: Option<f64> = .None
+    for i in 0..vertices.len() {
+        let vertex = vertices[i]
+        if i > 0 && vertex.sequence == vertices[i - 1].sequence {
+            fail input.Error.broken(file, vertex.line, "duplicate sequence ${vertex.sequence} in shape $id")
+        }
+        let .Some(distance) = vertex.distance else { continue }
+        if last is .Some(previous) && distance <= previous {
+            fail input.Error.broken(file, vertex.line, "distance must increase along shape $id")
+        }
+        last = .Some(distance)
+    }
+}
+
+priv fn is_measured(vertices: Vec<Vertex>) -> bool { vertices.all { vertex => vertex.distance is .Some(_) } }
+
+priv fn cover(trip: Trip, id: str, vertices: Vec<Vertex>) fails { input.Error } {
+    if !is_measured(vertices) { return }
+    let first = vertices[0].distance ?? 0.0
+    let last = vertices[vertices.len() - 1].distance ?? 0.0
+    for call in trip.calls {
+        let distance = call.distance ?? continue
+        if distance < first || distance > last {
+            fail input.Error.broken(Table.StopTimes.file(), call.line, "distance outside shape $id for trip ${trip.id}")
+        }
+    }
+}
+
+pub fn Shapes.between(shapes: Shapes, trip: Trip, board: u64, alight: u64) -> Option<Vec<Point>> {
+    let vertices = shapes.lines.get_view(trip.shape.clone()?)?
+    let start = trip.calls[board].distance?
+    let end = trip.calls[alight].distance?
+    if !is_measured(vertices) || end <= start { return .None }
+    let points: Vec<Point> = [locate(vertices, start)?]
+    for vertex in vertices.view_of() {
+        let distance = vertex.distance?
+        if distance > start && distance < end { points.push(vertex.point) }
+    }
+    points.push(locate(vertices, end)?)
+    .Some(points)
+}
+
+priv fn locate(vertices: Vec<Vertex>, distance: f64) -> Option<Point> {
+    let at = vertices.view_of().partition_point { vertex => (vertex.distance ?? 0.0) < distance }
+    if at == vertices.len() { return .None }
+    let right = vertices[at]
+    let end = right.distance?
+    if end == distance { return .Some(right.point) }
+    if at == 0 { return .None }
+    let left = vertices[at - 1]
+    let start = left.distance?
+    let weight = (distance - start) / (end - start)
+    .Some(Point {
+        lat: left.point.lat + weight * (right.point.lat - left.point.lat),
+        lon: left.point.lon + weight * (right.point.lon - left.point.lon),
+    })
+}

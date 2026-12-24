@@ -1,0 +1,185 @@
+namespace kit
+
+const STOPS: str = """
+stop_id,stop_name,location_type,parent_station,wheelchair_boarding,stop_lat,stop_lon,stop_code
+A,Hill,,,1,,,
+B,Train,0,S,1,,,
+C,Bus,0,S,1,,,
+D,Harbour,,,1,,,
+E,Steps,,,2,,,
+S,Exchange,1,,1,,,
+G,Gate,2,S,1,,,
+"""
+
+const TRIPS: str = "trip_id,route_id,service_id,wheelchair_accessible,bikes_allowed,block_id,direction_id,shape_id"
+const CALLS: str = "trip_id,stop_id,stop_sequence,arrival_time,departure_time,pickup_type,drop_off_type,timepoint,shape_dist_traveled"
+const PATHS: str = "pathway_id,from_stop_id,to_stop_id,pathway_mode,is_bidirectional,traversal_time"
+const TRANSFERS: str = "from_stop_id,to_stop_id,transfer_type,min_transfer_time,from_route_id,to_route_id,from_trip_id,to_trip_id"
+const HEADWAYS: str = "trip_id,start_time,end_time,headway_secs,exact_times"
+
+fn table(header: str, rows: str) -> str {
+    let columns = header.split(",").len()
+    let text = header.clone()
+    for row in rows.split("\n") {
+        if row == "" { continue }
+        text.push("\n$row")
+        for _ in row.split(",").len()..columns { text.push(",") }
+    }
+    text
+}
+
+struct Town {
+    stops: str = STOPS
+    routes: str = "R,B1,2,R,\nB,B1,3,B,"
+    trips: str
+    calls: str
+    paths: str = ""
+    transfers: str = ""
+    headways: str = ""
+}
+
+fn Town.tables(town: Town) -> gtfs.Tables {
+    let tables = gtfs.Tables.new().with(.Stops, town.stops).with(.CalendarDates, "service_id,date,exception_type\nD,20261225,1\nN,20261225,1\nN,20261226,1")
+        .with(.Agency, "agency_id,agency_name,agency_timezone\nB1,Bay,Europe/London\nB2,Boats,Europe/London")
+        .with(.Routes, table("route_id,agency_id,route_type,route_short_name,route_long_name", town.routes))
+        .with(.Trips, table(TRIPS, town.trips)).with(.StopTimes, table(CALLS, town.calls))
+        .with(.Pathways, table(PATHS, town.paths)).with(.Transfers, table(TRANSFERS, town.transfers))
+    if town.headways == "" { tables } else { tables.with(.Frequencies, table(HEADWAYS, town.headways)) }
+}
+
+fn Town.feed(town: Town) -> gtfs.Feed fails { input.Error } { gtfs.Feed.parse(town.tables())? }
+
+fn interchange(rules: str) -> gtfs.Feed fails { input.Error } {
+    Town {
+        trips: "SLOW,B,D,1\nT,R,D,1\nBUS,B,D,1",
+        calls: """
+        SLOW,A,1,8:00:00,8:00:00
+        SLOW,D,2,9:00:00,9:00:00
+        T,A,1,8:02:00,8:02:00
+        T,B,2,8:10:00,8:10:00
+        BUS,C,1,8:12:00,8:12:00
+        BUS,D,2,8:19:00,8:19:00
+        """,
+        paths: "P,B,C,1,1,60\nGate,G,B,6,0,45", transfers: rules.clone(),
+    }.feed()?
+}
+
+fn line(service: str = "D") -> gtfs.Feed fails { input.Error } {
+    Town {
+        trips: "T,R,$service,1,,rail", calls: "T,A,1,08:00:00,08:00:00\nT,B,4,08:05:00,08:07:00\nT,C,9,08:15:00,08:15:00",
+    }.feed()?
+}
+
+fn frequent(headways: str) -> gtfs.Feed fails { input.Error } {
+    Town {
+        trips: "T,R,D,1", calls: "T,A,1,00:00:00,00:00:00\nT,B,2,00:07:00,00:08:00\nT,C,3,00:13:00,00:13:00", headways: headways.clone(),
+    }.feed()?
+}
+
+fn choosy(paths: str, rules: str) -> gtfs.Feed fails { input.Error } {
+    Town {
+        trips: "BAD,R,D,1\nGOOD,R,D,1\nFIRST,B,D,1\nLAST,B,D,1",
+        calls: """
+        BAD,A,1,8:02:00,8:02:00
+        BAD,B,2,8:07:00,8:07:00
+        GOOD,A,1,8:00:00,8:00:00
+        GOOD,B,2,8:08:00,8:08:00
+        FIRST,C,1,8:10:00,8:10:00
+        FIRST,D,2,8:18:00,8:18:00
+        LAST,C,1,8:11:00,8:11:00
+        LAST,D,2,8:17:00,8:17:00
+        """,
+        paths: paths.clone(), transfers: rules.clone(),
+    }.feed()?
+}
+
+fn turning() -> gtfs.Feed fails { input.Error } {
+    Town {
+        trips: "U,R,D,1,1,rail\nT,R,D,1,1,rail",
+        calls: "T,A,1,8:00:00,8:01:00\nT,B,2,8:10:00,8:11:00\nU,B,1,8:15:00,8:16:00\nU,A,2,8:25:00,8:25:00",
+    }.feed()?
+}
+
+fn christmas() -> clock.Day { clock.Day.parse("20261225") ?? clock.Day { number: 0 } }
+
+fn time(text: str) -> clock.Time fails { clock.Invalid } { clock.Time.parse_short(text)? }
+
+fn at(text: str) -> clock.Instant fails { clock.Invalid } { christmas().at(time(text)?) }
+
+fn from(text: str, seconds: u64) -> clock.Window fails { clock.Invalid } { clock.Window.after(at(text)?, seconds) }
+
+fn morning() -> clock.Window fails { clock.Invalid } { from("08:00", 3600)? }
+
+fn due(text: str) -> plan.Query fails { clock.Invalid } {
+    plan.Query { window: clock.Window.before(at(text)?, 3600), direction: .Backward }
+}
+
+fn stop(feed: gtfs.Feed, id: str) -> gtfs.StopId fails { gtfs.Unknown } { feed.places.find(id)? }
+
+fn trip(feed: gtfs.Feed, id: str) -> gtfs.TripId fails { gtfs.Unknown } { feed.lines.find_trip(id)? }
+
+fn journeys(timetable: live.Timetable, from: str, to: str, query: plan.Query) -> Vec<plan.Journey> fails { gtfs.Unknown } {
+    plan.journeys(timetable, plan.Trip.between(timetable.feed.places, from, to)?, query)
+}
+
+struct Lost { from: str, to: str }
+
+fn journey(timetable: live.Timetable, from: str, to: str, query: plan.Query) -> plan.Journey fails { gtfs.Unknown, Lost } {
+    journeys(timetable, from, to, query)?.get_cloned(0) ?? fail Lost { from: from.clone(), to: to.clone() }
+}
+
+fn board(timetable: live.Timetable, stop: str, window: clock.Window, rider: plan.Rider = plan.Rider {}) -> Vec<plan.Departure> fails { gtfs.Unknown } {
+    plan.departures(timetable, timetable.feed.places.boarding(timetable.feed.places.find(stop)?)?, window, rider, 50)
+}
+
+fn closing(feed: gtfs.Feed, rows: str) -> live.Changes fails { input.Error } {
+    let changes = live.Changes.none()
+    changes.closures = live.Closures.parse("closures.csv", "kind,id,reason\n$rows", feed)?
+    changes
+}
+
+fn message(entities: str) -> str {
+    "{\"header\":{\"gtfsRealtimeVersion\":\"2.0\",\"timestamp\":\"1000\"},\"entity\":[$entities]}"
+}
+
+fn entity(id: str, descriptor: str, update: str, trip: str = "T") -> str {
+    "{\"id\":\"$id\",\"tripUpdate\":{\"trip\":{\"tripId\":\"$trip\",\"startDate\":\"20261225\"$descriptor}$update}}"
+}
+
+fn updating(feed: gtfs.Feed, entities: str) -> live.Changes fails { input.Error } {
+    let changes = live.Changes.none()
+    changes.read_snapshot("live.json", message(entities), feed)?
+    changes
+}
+
+fn late(feed: gtfs.Feed, seconds: i64) -> live.Changes fails { input.Error } {
+    updating(feed, entity("live", "", ",\"delay\":$seconds"))?
+}
+
+fn cancelled() -> str { entity("cut", ",\"scheduleRelationship\":\"CANCELED\"", "") }
+
+fn stop_update(fields: str) -> str { entity("live", "", ",\"stopTimeUpdate\":[$fields]") }
+
+fn policy(turnaround: u64, moves: fleet.Moves = fleet.Moves.none(), protections: Vec<fleet.Protection> = []) -> fleet.Policy {
+    fleet.Policy { day: christmas(), terms: fleet.Terms { turnaround, moves: moves.clone() }, protections: protections.clone() }
+}
+
+fn moves(feed: gtfs.Feed, rows: str) -> fleet.Moves fails { input.Error } {
+    fleet.Moves.parse("moves.csv", "mode,from_stop_id,to_stop_id,seconds\n$rows", feed)?
+}
+
+fn protect(feed: gtfs.Feed, rows: str) -> Vec<fleet.Protection> fails { input.Error } {
+    fleet.Protection.parse_all("connections.csv", table("from_trip_id,from_sequence,to_trip_id,to_sequence,max_hold_seconds,step_free", rows), feed.lines)?
+}
+
+fn groups(feed: gtfs.Feed, rows: str) -> demand.Demand fails { input.Error } {
+    demand.Demand.parse("demand.csv", "group_id,from_stop_id,to_stop_id,ready,minutes,passengers,step_free\n$rows", feed.places, christmas())?
+}
+
+fn capacity(feed: gtfs.Feed, rows: str) -> demand.Capacities fails { input.Error } {
+    demand.Capacities.parse("capacity.csv", "route_id,capacity\n$rows", feed.lines)?
+}
+
+fn delays(timetable: live.Timetable, rows: str) -> demand.Delays fails { input.Error } {
+    demand.Delays.parse("delays.csv", "trip_id,stop_sequence,extra_seconds,weight\n$rows", timetable, christmas())?
+}

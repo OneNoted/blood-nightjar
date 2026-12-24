@@ -1,0 +1,68 @@
+namespace demand
+
+pub const MOST_SAMPLES: u64 = 128
+pub const MOST_WEIGHT: u64 = 1000
+
+@derive(Copy)
+pub struct Sample { pub extra: u64, pub weight: u64 }
+
+pub struct Delays {
+    pub day: clock.Day
+    pub at: fleet.CallRef
+    pub arrival: clock.Time
+    pub samples: Vec<Sample> = []
+    pub total_weight: u64 = 0
+}
+
+pub fn Delays.parse(file: str, move text: str, timetable: live.Timetable, day: clock.Day) -> Delays fails { input.Error } {
+    let rows = input.Rows.open_closed(file, text, ["trip_id", "stop_sequence", "extra_seconds", "weight"], [])?
+    let lines = timetable.feed.lines
+    if !rows.next()? { fail input.Error { file: file.clone(), problem: .NoRows } }
+    let at = fleet.CallRef.read(rows, lines, "trip_id", "stop_sequence")?
+    if at.index == 0 { fail rows.fault(.Broken("choose an arrival after the first stop")) }
+    let id = lines.trip(at.trip).id.clone()
+    let call = match fleet.call_state(timetable, day, at, false) {
+        .Runs(call) => call,
+        .Absent(absence) => fail rows.fault(.Broken("$id does not arrive there: ${absence.name().replace("_", " ")}")),
+    }
+    let calls = timetable.calls(at.trip, timetable.changes.fixed(at.trip, day))
+    let room = clock.SERVICE_DAY - 1 - calls[calls.len() - 1].departure.seconds
+    let delays = Delays { day, at, arrival: call.arrival }
+    loop {
+        if fleet.CallRef.read(rows, lines, "trip_id", "stop_sequence")? != at {
+            fail rows.fault(.Broken("use one trip and stop sequence for every sample"))
+        }
+        delays.add(rows, room)?
+        if !rows.next()? { break }
+    }
+    if delays.samples.len() < 2 { fail input.Error { file: file.clone(), problem: .Broken("give at least two delay samples") } }
+    delays
+}
+
+priv fn Delays.add(mut delays: Delays, rows: input.Rows, room: u64) fails { input.Error } {
+    if delays.samples.len() == MOST_SAMPLES { fail rows.fault(.Broken("more than $MOST_SAMPLES delay samples")) }
+    let extra = rows.number("extra_seconds", room)?
+    let weight = rows.positive("weight", MOST_WEIGHT)?
+    if delays.total_weight + weight > MOST_WEIGHT { fail rows.fault(.Broken("the weights add up to more than $MOST_WEIGHT")) }
+    if delays.samples.is_empty() && extra != 0 { fail rows.fault(.Broken("the first sample must have zero extra seconds")) }
+    if !delays.samples.is_empty() && extra <= delays.last_extra() { fail rows.fault(.Broken("extra_seconds must increase")) }
+    delays.total_weight += weight
+    delays.samples.push(Sample { extra, weight })
+}
+
+pub fn Delays.last_extra(delays: Delays) -> u64 { delays.samples[delays.samples.len() - 1].extra }
+
+pub fn Delays.apply(delays: Delays, timetable: live.Timetable, extra: u64) -> live.Changes {
+    let changes = timetable.changes.clone()
+    if extra == 0 { return changes }
+    let id = changes.simulate(timetable.feed.lines, delays.at.trip, delays.day, "stress")
+    changes.revisions.update_at(id) { mut revision => postpone(mut revision.calls, delays.at.index, extra) }
+    changes
+}
+
+priv fn postpone(mut calls: Vec<gtfs.Call>, from: u64, seconds: u64) {
+    for i in from..calls.len() {
+        calls[i].arrival = calls[i].arrival.plus(seconds)
+        calls[i].departure = calls[i].departure.plus(seconds)
+    }
+}

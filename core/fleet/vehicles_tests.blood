@@ -1,0 +1,191 @@
+namespace fleet
+
+fn terms(turnaround: u64, moves: Moves = Moves.none()) -> Terms { Terms { turnaround, moves: moves.clone() } }
+
+fn turn(found: Blocks) -> Option<Turn> { found.blocks[0].runs[1].turn_before }
+
+test "a vehicle is busy from its first arrival to its last departure" {
+    let feed = kit.turning()?
+    let timetable = live.Timetable.of(feed)
+    let day = kit.christmas()
+    let found = blocks(timetable, day, terms(240), false)
+    let first = found.blocks[0].runs[0].clone()
+    assert found.block_count == 1 && found.assigned_runs == 2 && found.issues == 0
+    assert first.start_time.text() == "08:01:00" && first.occupied_from.text() == "08:00:00" && first.occupied_until.text() == "08:11:00"
+    assert turn(found).map({ move turn => (turn.status, turn.gap_seconds, turn.margin_seconds) }) == .Some((.Ready, 240, .Some(0)))
+    assert turn(blocks(timetable, day, terms(241), false)).map({ move turn => turn.status }) == .Some(.ShortTurn)
+}
+
+test "a long delay shows as an overlap in the planned order" {
+    let feed = kit.turning()?
+    let day = kit.christmas()
+    assert blocks(live.Timetable.of(feed), day, terms(0), true).blocks.is_empty()
+    let late = blocks(live.Timetable { feed, changes: kit.late(feed, 1800)? }, day, terms(0), true)
+    assert late.issues == 1 && late.blocks[0].runs[0].trip_id == "T" && late.blocks[0].runs[0].occupied_until.text() == "08:41:00"
+    assert turn(late).map({ move turn => (turn.status, turn.gap_seconds) }) == .Some((.Overlap, -1560))
+    let cut = blocks(live.Timetable { feed, changes: kit.updating(feed, kit.cancelled())? }, day, terms(0), true)
+    assert cut.block_count == 1 && cut.assigned_runs == 1 && cut.blocks.is_empty()
+}
+
+fn elsewhere(route: str) -> gtfs.Feed fails { input.Error } {
+    kit.Town {
+        trips: "U,$route,D,1,1,rail\nT,R,D,1,1,rail", paths: "p,B,C,1,0,1",
+        calls: "T,A,1,8:00:00,8:01:00\nT,B,2,8:10:00,8:11:00\nU,C,1,8:15:00,8:16:00\nU,A,2,8:25:00,8:25:00",
+    }.feed()?
+}
+
+test "a footpath does not carry a vehicle, and a bus does not become a train" {
+    let day = kit.christmas()
+    let feed = elsewhere("R")?
+    assert turn(blocks(live.Timetable.of(feed), day, terms(0), false)).map({ move turn => (turn.status, turn.movement_seconds) }) == .Some((.Unlinked, .None))
+    let other = elsewhere("B")?
+    assert turn(blocks(live.Timetable.of(other), day, terms(0), false)).map({ move turn => (turn.status, turn.compatible) }) == .Some((.Incompatible, false))
+}
+
+test "an empty move and the turnaround share the gap" {
+    let feed = elsewhere("R")?
+    let timetable = live.Timetable.of(feed)
+    let day = kit.christmas()
+    let out = kit.moves(feed, "rail,B,C,60")?
+    let ready = turn(blocks(timetable, day, terms(180, out), false))
+    assert ready.map({ move turn => (turn.status, turn.movement_seconds, turn.margin_seconds) }) == .Some((.Ready, .Some(60), .Some(0)))
+    assert turn(blocks(timetable, day, terms(181, out), false)).map({ move turn => turn.margin_seconds }) == .Some(.Some(-1))
+    assert turn(blocks(timetable, day, terms(180, kit.moves(feed, "rail,C,B,60")?), false)).map({ move turn => turn.status }) == .Some(.Unlinked)
+}
+
+test "moves have a direction and a mode and never form chains" {
+    let feed = kit.interchange("")?
+    let moves = kit.moves(feed, "rail,A,B,90\nrail,B,C,60\nrail,A,D,150\nbus,A,B,120")?
+    let a = kit.stop(feed, "A")?
+    let b = kit.stop(feed, "B")?
+    let c = kit.stop(feed, "C")?
+    assert moves.count == 4 && moves.seconds(.Rail, a, b) == .Some(90) && moves.seconds(.Bus, a, b) == .Some(120) && moves.seconds(.Bus, b, b) == .Some(0)
+    assert moves.seconds(.Rail, b, a) is .None && moves.seconds(.Rail, a, c) is .None && moves.seconds(.Bus, b, c) is .None
+    for rows in ["", "taxi,A,B,60", "bus,A,B,0", "rail,A,A,60", "rail,A,Z,40", "bus,A,B,86401", "rail,G,B,30", "rail,S,C,10", "rail,A,B,40\nrail,A,B,50"] {
+        assert (try kit.moves(feed, rows)) is .Err(_)
+    }
+    assert (try Moves.parse("moves.csv", "mode,from_stop_id,to_stop_id,seconds,weekday\nrail,A,B,30,1", feed)) is .Err(_)
+}
+
+test "frequency runs stay without a block and estimated ones are counted apart" {
+    let feed = kit.Town {
+        trips: "T,R,D,1,,template", headways: "T,08:00:00,09:00:00,600,1\nT,09:00:00,10:00:00,900,0",
+        calls: "T,A,1,00:00:00,00:00:00\nT,B,2,00:07:00,00:08:00\nT,C,3,00:13:00,00:13:00",
+    }.feed()?
+    let timetable = live.Timetable.of(feed)
+    let day = kit.christmas()
+    let work = Work.of(timetable, day, .Blocks, Set.new())
+    assert work.jobs.is_empty() && work.unassigned == 6 && work.excluded_estimates == 4 && work.ignored_blocks == 6
+    let all = Work.of(timetable, day, .Everything, Set.new())
+    assert all.jobs.len() == 6 && all.jobs[5].end.text() == "09:03:00" && Work.of(timetable, day.plus(1), .Everything, Set.new()).jobs.is_empty()
+}
+
+test "a night run belongs to the day it starts" {
+    let feed = kit.Town { trips: "T,R,D,1,,night", calls: "T,A,1,23:58:00,23:58:00\nT,B,2,24:12:00,24:13:00" }.feed()?
+    let day = kit.christmas()
+    assert blocks(live.Timetable.of(feed), day, terms(0), false).blocks[0].runs[0].occupied_until.text() == "24:13:00"
+    assert blocks(live.Timetable.of(feed), day.plus(1), terms(0), false).block_count == 0
+}
+
+test "an early choice is taken back when that saves a vehicle" {
+    let feed = kit.Town {
+        trips: "IN1,R,D\nIN2,R,D\nOUT1,R,D\nOUT2,R,D",
+        calls: """
+        IN1,A,1,8:00:00,8:00:00
+        IN1,B,2,8:05:00,8:05:00
+        IN2,A,1,8:00:00,8:00:00
+        IN2,C,2,8:05:00,8:05:00
+        OUT1,B,1,8:10:00,8:10:00
+        OUT1,A,2,8:15:00,8:15:00
+        OUT2,D,1,8:10:00,8:10:00
+        OUT2,A,2,8:15:00,8:15:00
+        """,
+    }.feed()?
+    let timetable = live.Timetable.of(feed)
+    let day = kit.christmas()
+    let moves = kit.moves(feed, "rail,B,D,180\nrail,C,B,180")?
+    let found = fleet(timetable, day, terms(120, moves))
+    assert fleet(timetable, day, terms(120)).vehicles == 3 && found.vehicles == 2 && found.runs == 4
+    assert [duty.runs[1].trip_id.clone() for duty in found.duties] == ["OUT2", "OUT1"]
+    assert found.classes[0].movement_seconds == 360 && found.classes[0].spare_seconds == 0 && found.classes[0].occupied_seconds == 1200
+    assert fleet(timetable, day, terms(121, moves)).vehicles == 3
+}
+
+test "a new fleet ignores old blocks but not modes" {
+    let day = kit.christmas()
+    let calls = "T,A,1,8:00:00,8:01:00\nT,B,2,8:10:00,8:11:00\nU,B,1,8:15:00,8:16:00\nU,A,2,8:25:00,8:25:00"
+    let feed = kit.Town { trips: "U,R,D,1,1,one\nT,R,D,1,1,two", calls: calls.clone() }.feed()?
+    assert blocks(live.Timetable.of(feed), day, terms(240), false).block_count == 2 && fleet(live.Timetable.of(feed), day, terms(240)).vehicles == 1
+    for routes in ["R,B1,2,R\nB,B1,3,B", "R,B1,2,R\nB,B2,2,B"] {
+        let mixed = kit.Town { routes: routes.clone(), trips: "U,B,D\nT,R,D", calls: calls.clone() }.feed()?
+        let found = fleet(live.Timetable.of(mixed), day, terms(240))
+        assert found.vehicles == 2 && found.classes.len() == 2
+    }
+}
+
+test "a cancelled frequency run leaves its vehicle more time" {
+    let feed = kit.frequent("T,08:00:00,09:00:00,1200,1\nT,09:00:00,10:00:00,900,0")?
+    let day = kit.christmas()
+    let terms = terms(60, kit.moves(feed, "rail,C,A,360")?)
+    let found = fleet(live.Timetable.of(feed), day, terms)
+    assert found.vehicles == 1 && found.runs == 3 && found.excluded_estimates == 4 && found.duties[0].runs[2].start_time.text() == "08:40:00"
+    let cut = kit.updating(feed, kit.entity("cut", ",\"startTime\":\"08:20:00\",\"scheduleRelationship\":\"CANCELED\"", ""))?
+    let fewer = fleet(live.Timetable { feed, changes: cut }, day, terms)
+    assert fewer.runs == 2 && fewer.classes[0].spare_seconds == 1200 && fleet(live.Timetable.of(feed), day.plus(1), terms).vehicles == 0
+}
+
+test "runs that take no time cannot follow each other in a circle" {
+    let feed = kit.Town {
+        trips: "A1,B,D\nB1,B,D", calls: "A1,A,1,8:00:00,8:00:00\nA1,B,2,8:00:00,8:00:00\nB1,B,1,8:00:00,8:00:00\nB1,A,2,8:00:00,8:00:00",
+    }.feed()?
+    assert fleet(live.Timetable.of(feed), kit.christmas(), terms(0)).vehicles == 1 && fleet(live.Timetable.of(feed), kit.christmas(), terms(1)).vehicles == 2
+}
+
+test "closing a route takes its work away, closing a platform does not" {
+    let feed = kit.turning()?
+    let day = kit.christmas()
+    assert fleet(live.Timetable { feed, changes: kit.closing(feed, "stop,B,Works")? }, day, terms(0)).runs == 2
+    assert fleet(live.Timetable { feed, changes: kit.closing(feed, "route,R,Works")? }, day, terms(0)).runs == 0
+}
+
+priv fn fewest(jobs: Vec<Job>, feed: gtfs.Feed, terms: Terms, next: u64, last: Vec<u64>) -> u64 {
+    if next == jobs.len() { return last.len() }
+    let grown = last.clone()
+    grown.push(next)
+    let best = fewest(jobs, feed, terms, next + 1, grown)
+    for i in 0..last.len() {
+        if !(Turn.between(feed, jobs[last[i]], jobs[next], terms).status is .Ready) { continue }
+        let changed = last.clone()
+        changed[i] = next
+        best = std.num.min(best, fewest(jobs, feed, terms, next + 1, changed))
+    }
+    best
+}
+
+test "no assignment of runs to vehicles needs fewer than the plan" {
+    verify.property(seed: 64, trials: 60) { mut t =>
+        let trips: Vec<str> = []
+        let calls: Vec<str> = []
+        for i in 0..t.uint_span(1, 7) {
+            let start = clock.Time { seconds: 28_800 + t.pick(12) * 300 }
+            let end = start.plus(t.pick(5) * 240)
+            let from = t.pick(3)
+            trips.push("T$i,${if t.pick(4) == 0 { "B" } else { "R" }},D")
+            calls.push("T$i,${STOPS[from]},1,${start.text()},${start.text()}")
+            calls.push("T$i,${STOPS[(from + 1 + t.pick(2)) % 3]},2,${end.text()},${end.text()}")
+        }
+        let feed = kit.Town { trips: std.text.join(trips, "\n"), calls: std.text.join(calls, "\n") }.feed()?
+        let moves = Moves.none()
+        if t.pick(3) > 0 {
+            let used = feed.lines.routes.values_view()[feed.lines.trips.values_view()[0].route.index].mode.name()
+            moves = kit.moves(feed, "$used,A,B,${t.uint_span(1, 900)}\n$used,B,D,${t.uint_span(1, 900)}")?
+        }
+        let terms = terms(t.pick(4) * 60, moves)
+        let timetable = live.Timetable.of(feed)
+        let jobs = Work.of(timetable, kit.christmas(), .Everything, Set.new()).jobs
+        jobs.sort_by_key { job => job.start }
+        fleet(timetable, kit.christmas(), terms).vehicles == fewest(jobs, feed, terms, 0, [])
+    }
+}
+
+const STOPS: [str; 3] = ["A", "B", "D"]

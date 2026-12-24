@@ -1,0 +1,45 @@
+namespace plan
+
+@derive(Copy)
+pub struct Reach {
+    pub stop: gtfs.StopId
+    pub time: clock.Instant
+    pub elapsed: u64
+    pub rides: u64
+    pub walk: u64
+    pub estimated: bool
+}
+
+pub fn reachable(timetable: live.Timetable, roots: Vec<gtfs.StopId>, query: Query) -> Vec<Reach> {
+    let network = Network.of(timetable, query)
+    let search = Search.on(network)
+    search.run(query.window, roots)
+    let found: Vec<Reach> = []
+    for stop in timetable.feed.places.stops.ids() {
+        if !(timetable.feed.stop(stop).kind is .Platform) { continue }
+        let best = search.best([stop]) ?? continue
+        found.push(Reach {
+            stop, time: best.at, rides: best.rides, walk: best.walk, estimated: search.is_estimated(best.trace),
+            elapsed: match query.direction {
+                .Forward => best.at.since(query.window.from),
+                .Backward => query.window.to.since(best.at),
+            },
+        })
+    }
+    found.sort_by_key { row => row.elapsed }
+    found
+}
+
+priv fn Search.is_estimated(search: Search, trace: TraceId) -> bool {
+    let at = search.traces.at(trace)
+    loop {
+        match at.origin {
+            .Start | .Resumed(_) => return false,
+            .Rode { previous, ride } => {
+                if ride.estimated { return true }
+                at = search.traces.at(previous)
+            }
+            .Walked { previous, .. } => at = search.traces.at(previous),
+        }
+    }
+}

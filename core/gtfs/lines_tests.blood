@@ -1,0 +1,105 @@
+namespace gtfs
+
+fn calendar(weekly: str, changes: str) -> Calendar fails { input.Error } {
+    let week = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n$weekly"
+    Calendar.parse(Tables.new().with(.Calendar, week).with(.CalendarDates, "service_id,date,exception_type\n$changes"))?
+}
+
+fn running(calendar: Calendar, day: str) -> str fails { clock.Invalid } {
+    let day = clock.Day.parse(day)?
+    std.text.join([service.id.clone() for service in calendar.services.values_view() if service.runs_on(day)], " ")
+}
+
+test "both ends of a calendar count and Sunday has its own flag" {
+    let calendar = calendar("R,1,0,0,0,0,0,1,20261221,20261227", "")?
+    let days = [day.clone() for day in ["20261220", "20261221", "20261222", "20261227", "20261228"] if running(calendar, day)? == "R"]
+    assert days == ["20261221", "20261227"]
+}
+
+test "exceptions beat the week and introduce services of their own" {
+    let holiday = calendar("R,1,1,1,1,1,0,0,20261221,20261227", "R,20261225,2\nR,20261228,1\nS,20261225,1")?
+    assert running(holiday, "20261225")? == "S" && running(holiday, "20261228")? == "R"
+    let extra = calendar("", "Z,20261228,1\nA,20261228,1")?
+    assert running(extra, "20261228")? == "Z A" && running(extra, "20261229")? == ""
+}
+
+test "ambiguous calendars are refused" {
+    for changes in ["R,20261225,1\nR,20261225,2", "R,20261325,2", "R,20261225,3", "R,20261225,0", ",20261225,1"] {
+        assert (try calendar("", changes)) is .Err(_)
+    }
+    let valid = "R,0,1,1,1,0,0,0,20261201,20261230"
+    for weekly in ["$valid\n$valid", "R,0,0,1,1,1,0,0,20261230,20261201", "R,0,0,x,0,1,0,0,20261201,20261230", ""] {
+        assert (try calendar(weekly, "")) is .Err(_)
+    }
+}
+
+fn lines(routes: str, trips: str, agencies: str = "B1,Bay,UTC") -> Lines fails { input.Error } {
+    let agency = "agency_id,agency_name,agency_timezone\n$agencies"
+    Lines.parse(kit.Town { routes: routes.clone(), trips: trips.clone(), calls: "" }.tables().with(.Agency, agency))?
+}
+
+test "a route runs as often as its trips whose service is on" {
+    let town = lines("RR,,2,R,Express\nF,,4,,Shuttle", "T,RR,D,1,,,1\nN,F,D\nX,F,D,2,,,0")?
+    let ferry = town.route_ids.get("F")?
+    assert town.route(ferry).label == "Shuttle" && town.route(ferry).mode == .Ferry
+    assert town.trip(town.find_trip("T")?).wheelchair == .Yes && town.trip(town.find_trip("T")?).direction == .Some(1)
+    assert town.trip(town.find_trip("N")?).direction == .None
+    let day = kit.christmas()
+    let runs = [id for id in town.trips.ids() if town.trip(id).route == ferry && town.runs_on(id, day)]
+    assert runs.len() == 2 && !town.runs_on(runs[0], day.plus(1))
+}
+
+test "keys of routes and trips are unique and references known" {
+    for routes in ["", "R,,3", "R,,10,T", "R,,3,T\nR,,4,U", "R,X,3,Rapid"] { assert (try lines(routes, "T,R,D")) is .Err(_) }
+    for trips in ["", "T,U,D", "T,R,Z", "T,R,D,3", "T,R,D,,,,2", "T,R,D\nT,R,D"] {
+        let found = try { let _ = lines("R,,3,T", trips)?; "" } catch { error => error.message() }
+        assert found.starts_with("trips.txt:")
+    }
+}
+
+test "agencies share one time zone and have distinct ids" {
+    for agencies in ["A,One,UTC\nB,Two,Europe/London", "A,One,UTC\nA,Two,UTC", ",One,UTC\nB,Two,UTC", ""] {
+        assert (try lines("R,A,3,T", "T,R,D", agencies)) is .Err(_)
+    }
+    assert lines("R,,3,T", "T,R,D")?.routes.values_view()[0].agency == "B1"
+}
+
+fn calls(rows: str) -> Vec<Call> fails { input.Error } {
+    kit.Town { trips: "T,R,D,1", calls: rows.clone() }.feed()?.lines.trips.values_view()[0].calls.clone()
+}
+
+test "unordered calls are sorted, and distance and dwell fill a gap" {
+    let calls = calls("T,C,70,24:12:00,24:12:00,1,,1,8\nT,A,2,23:50:00,23:56:00,,1,1,0\nT,B,11,,,2,,0,2")?
+    assert calls[0].sequence == 2 && calls[1].arrival.text() == "24:00:00" && calls[1].departure == calls[1].arrival
+    assert calls[1].timing == .Interpolated && calls[1].pickup == .ByPhone && calls[2].pickup == .Unavailable
+}
+
+test "equal spacing ignores gaps in the sequence and rounds to the nearest second" {
+    let calls = calls("T,A,1,08:00:00,08:00:00\nT,B,3\nT,A,4,,,,,0\nT,C,100,08:01:02,08:01:02,,,0")?
+    assert calls[1].arrival.text() == "08:00:21" && calls[2].arrival.text() == "08:00:41"
+    assert calls[3].timing == .Approximate && calls[2].is_estimated()
+}
+
+test "bad stop times cannot make impossible rides" {
+    let first = "T,A,1,08:00:00,08:01:00,,,1,2"
+    for bad in [
+        "T,B,1,8:02:00,8:02:00", "T,C,2,8:00:00,8:05:00", "T,C,2,9:00:00,8:55:00", "T,C,2,,,,,0", "T,C,2,8:05:00", "T,C,2,8:10:00,8:10:00,,,1,1",
+        "T,S,2,9:00:00,9:00:00", "X,C,2,9:00:00,9:00:00", "T,Z,2,9:00:00,9:00:00", "T,C,2,9:00:00,9:00:00,,,,-1", "T,C,2,49:00:00,49:00:00",
+        "T,C,2,9:00:00,9:00:00,,,,inf",
+    ] {
+        let found = try { let _ = calls("$first\n$bad")?; "" } catch { error => error.message() }
+        assert found.starts_with("stop_times.txt:3:")
+    }
+    for rows in [first.clone(), "T,C,0,,,,,0\n$first", "$first\nT,B,2,,,,,1\nT,C,3,8:30:00,8:30:00"] { assert (try calls(rows)) is .Err(_) }
+}
+
+test "headways end before their end time and never overlap" {
+    let trip = kit.frequent("T,09:00:00,09:36:00,1200,0\nT,08:00:00,09:00:00,900,1")?.lines.trips.values_view()[0].clone()
+    assert trip.runs() == 6 && trip.headways[0].exact && trip.headways[1].last_start().text() == "09:20:00"
+    for row in [
+        "T,08:00:00,08:00:00,30,1", "T,08:00:00,09:00:00,0,1", "T,08:00:00,09:00:00,60,2",
+        "T,08:00:00,08:30:00,60\nT,08:29:00,09:00:00,600,1", "X,08:00:00,09:00:00,60", "T,47:50:00,47:59:00,100,1",
+    ] {
+        assert (try kit.frequent(row)) is .Err(_)
+    }
+}

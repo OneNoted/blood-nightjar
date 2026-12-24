@@ -1,0 +1,25 @@
+namespace fleet
+
+pub struct PolicyFile {
+    pub day: clock.Day
+    pub turnaround: u64
+    pub moves: Option<str>
+    pub connections: Option<str>
+}
+
+pub fn PolicyFile.parse(file: str, move text: str) -> PolicyFile fails { input.Error } {
+    let rows = input.Rows.open_closed(file, text, ["service_date", "turnaround_seconds", "moves"], ["connections"])?
+    if !rows.next()? { fail input.Error { file: file.clone(), problem: .NoRows } }
+    let policy = PolicyFile {
+        day: rows.day("service_date")?, turnaround: rows.number("turnaround_seconds", clock.DAY)?,
+        moves: rows.optional("moves"), connections: rows.optional("connections"),
+    }
+    if rows.next()? { fail rows.fault(.Broken("a dispatch policy is a single record")) }
+    policy
+}
+
+pub struct Policy { pub day: clock.Day, pub terms: Terms, pub protections: Vec<Protection> = [] }
+
+pub fn Policy.require(policy: Policy, day: clock.Day) fails { Error } {
+    if policy.day != day { fail Error { problem: .OtherDay(policy.day) } }
+}

@@ -1,0 +1,82 @@
+namespace plan
+
+@derive(Copy, Eq, Hash)
+pub struct Line { pub stop: gtfs.StopId, pub route: gtfs.RouteId, pub direction: Option<u64> }
+
+pub struct LineService { pub line: Line, pub scheduled: u64 = 0, pub offerings: Vec<Offering> = [] }
+
+pub fn line_services(planned: live.Timetable, live_timetable: live.Timetable, stops: Vec<gtfs.StopId>, window: clock.Window,
+    rider: Rider) -> Vec<LineService> {
+    let stops = set_of(stops)
+    let services: Vec<LineService> = []
+    let slots: Map<Line, u64> = Map.new()
+    for offering in offerings(planned, stops, window, rider) {
+        let slot = slot_of(mut services, mut slots, planned.feed, offering)
+        services[slot].scheduled += offering.runs()
+    }
+    for offering in offerings(live_timetable, stops, window, rider) {
+        let slot = slot_of(mut services, mut slots, planned.feed, offering)
+        services[slot].offerings.push(offering)
+    }
+    services
+}
+
+priv fn slot_of(mut services: Vec<LineService>, mut slots: Map<Line, u64>, feed: gtfs.Feed, offering: Offering) -> u64 {
+    let trip = feed.trip(offering.series.trip)
+    let line = Line { stop: offering.stop, route: trip.route, direction: trip.direction }
+    let slot = slots.ensure(line, services.len())
+    if slot == services.len() { services.push(LineService { line }) }
+    slot
+}
+
+pub struct Headways {
+    pub departures: u64 = 0
+    pub estimated: u64 = 0
+    pub distinct: u64 = 0
+    pub first: Option<clock.Instant> = .None
+    pub last: Option<clock.Instant> = .None
+    pub gap: clock.Window
+    priv squares: u64 = 0
+}
+
+@derive(Copy, Eq, Ord)
+priv struct Upcoming { at: clock.Instant, offering: u64 }
+
+pub fn headways(offerings: Vec<Offering>, window: clock.Window) -> Headways {
+    let stats = Headways { gap: clock.Window { from: window.from, to: window.from } }
+    let queue: std.BinaryHeap<std.Reverse<Upcoming>> = std.BinaryHeap.new()
+    for i in 0..offerings.len() { queue.push(std.Reverse { value: Upcoming { at: offerings[i].first, offering: i } }) }
+    let previous = window.from
+    while queue.pop() is .Some(top) {
+        let Upcoming { at, offering } = top.value
+        stats.departures += 1
+        if offerings[offering].estimated { stats.estimated += 1 }
+        if stats.last != .Some(at) { stats.distinct += 1 }
+        stats.note_gap(previous, at)
+        stats.first = .Some(stats.first ?? at)
+        stats.last = .Some(at)
+        previous = at
+        if offerings[offering].next(at) is .Some(next) { queue.push(std.Reverse { value: Upcoming { at: next, offering } }) }
+    }
+    stats.widen(previous, window.to)
+    stats
+}
+
+priv fn Headways.note_gap(mut stats: Headways, from: clock.Instant, to: clock.Instant) {
+    stats.squares += to.since(from) * to.since(from)
+    stats.widen(from, to)
+}
+
+priv fn Headways.widen(mut stats: Headways, from: clock.Instant, to: clock.Instant) {
+    if to.since(from) > stats.gap.seconds() { stats.gap = clock.Window { from, to } }
+}
+
+pub fn Headways.mean_headway(stats: Headways) -> Option<f64> {
+    if stats.distinct < 2 { return .None }
+    .Some(stats.last?.since(stats.first?).to_f64() / (stats.distinct - 1).to_f64())
+}
+
+pub fn Headways.mean_wait(stats: Headways, window: clock.Window) -> Option<f64> {
+    let covered = stats.last?.since(window.from)
+    if covered == 0 { .None } else { .Some(stats.squares.to_f64() / (2.0 * covered.to_f64())) }
+}

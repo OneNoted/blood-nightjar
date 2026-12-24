@@ -1,0 +1,207 @@
+namespace demand
+
+pub const MOST_SEARCHES: u64 = 5000
+pub const MOST_PAIRS: u64 = 20_000
+
+pub struct Error { pub problem: Problem }
+
+pub enum Problem {
+    TooManySearches(u64)
+    TooManyGroups
+    TooManyTransfers
+    Sample { trip: str, sequence: u64, extra: u64, cause: fleet.Problem }
+}
+
+pub fn Problem.text(problem: Problem) -> str {
+    match problem {
+        .TooManySearches(count) => "$count searches exceed the limit of $MOST_SEARCHES, use fewer delay samples or groups",
+        .TooManyGroups => "more than $MOST_PAIRS pairs of groups and delay samples",
+        .TooManyTransfers => "more than $MOST_PAIRS pairs of connections and delay samples",
+        .Sample { trip, sequence, extra, cause } => "$trip #$sequence +${extra}s: ${cause.text()}",
+    }
+}
+
+@derive(Copy, std.Json)
+pub struct SampleLoads {
+    pub checked_runs: u64
+    pub unchecked_runs: u64
+    pub overloaded_runs: u64
+    pub peak_excess: u64
+    pub excess_passenger_seconds: u64
+}
+
+@derive(Copy, std.Json)
+pub struct SampleCase {
+    pub dispatch: Option<live.Projection>
+    pub served: u64
+    pub step_free_served: u64
+    pub estimated_passengers: u64
+    pub loads: Option<SampleLoads>
+}
+
+@derive(std.Json)
+pub struct SampleConnection {
+    pub from_trip_id: str
+    pub from_sequence: u64
+    pub to_trip_id: str
+    pub to_sequence: u64
+    pub status: fleet.Status
+    pub extra_seconds: u64
+    pub max_hold_seconds: u64
+    pub departure: Option<clock.Time>
+    pub margin_after_seconds: Option<i64>
+}
+
+@derive(std.Json)
+pub struct SampleResult {
+    pub extra_seconds: u64
+    pub weight: u64
+    pub input_arrival: clock.Time
+    pub baseline: SampleCase
+    pub proposed: SampleCase
+    pub change: Change
+    pub connections: Vec<SampleConnection>
+}
+
+@derive(Copy, std.Json)
+pub struct Arrivals { pub before: Option<clock.Instant>, pub after: Option<clock.Instant> }
+
+@derive(std.Json)
+pub struct GroupReliability {
+    pub group_id: str
+    pub passengers: u64
+    pub step_free: bool
+    pub latest: clock.Instant
+    pub baseline_weight: u64 = 0
+    pub proposed_weight: u64 = 0
+    pub arrivals: Vec<Arrivals> = []
+}
+
+@derive(Copy, std.Json)
+pub struct Reliability {
+    pub served_weight: u64 = 0
+    pub step_free_served_weight: u64 = 0
+    pub worst_served: u64 = 0
+    pub worst_extra_seconds: u64 = 0
+    pub overload_weight: u64 = 0
+    pub unchecked_weight: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Stress {
+    pub version: u64 = 1
+    pub service_date: clock.Day
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    pub trip_id: str
+    pub stop_id: str
+    pub stop_sequence: u64
+    pub passengers: u64
+    pub step_free_passengers: u64
+    pub total_weight: u64
+    pub searches: u64
+    pub with_capacity: bool
+    pub baseline: Reliability = Reliability {}
+    pub proposed: Reliability = Reliability {}
+    pub samples: Vec<SampleResult> = []
+    pub groups: Vec<GroupReliability>
+}
+
+pub struct Tested { pub stress: Stress, pub undelayed: Study }
+
+pub fn stress(timetable: live.Timetable, plan: StudyPlan, delays: Delays) -> Tested fails { Error } {
+    let searches = check_size(plan, delays)?
+    let call = timetable.feed.trip(delays.at.trip).calls[delays.at.index]
+    let groups = plan.demand.groups
+    let stress = Stress {
+        service_date: delays.day, conditions: timetable.conditions(), trip_id: timetable.feed.trip(delays.at.trip).id.clone(),
+        stop_id: timetable.feed.stop(call.stop).id.clone(), stop_sequence: call.sequence,
+        passengers: groups.fold(0) { total, group => total + group.passengers },
+        step_free_passengers: groups.fold(0) { total, group => if group.step_free { total + group.passengers } else { total } },
+        total_weight: delays.total_weight, searches, with_capacity: plan.capacities.are_known(),
+        groups: [GroupReliability {
+            group_id: group.id.clone(), passengers: group.passengers, step_free: group.step_free, latest: group.latest,
+        } for group in groups],
+    }
+    let undelayed = stress.test(timetable, plan, delays, delays.samples[0])?
+    for i in 1..delays.samples.len() { let _ = stress.test(timetable, plan, delays, delays.samples[i])? }
+    Tested { stress, undelayed }
+}
+
+priv fn check_size(plan: StudyPlan, delays: Delays) -> u64 fails { Error } {
+    let samples = delays.samples.len()
+    let searches = 2 * samples * plan.demand.batches.len()
+    if searches > MOST_SEARCHES { fail Error { problem: .TooManySearches(searches) } }
+    if samples * plan.demand.groups.len() > MOST_PAIRS { fail Error { problem: .TooManyGroups } }
+    let links = plan.proposed.protections.len() + if plan.baseline is .Some(policy) { policy.protections.len() } else { 0 }
+    if samples * links > MOST_PAIRS { fail Error { problem: .TooManyTransfers } }
+    searches
+}
+
+priv fn Stress.test(mut stress: Stress, timetable: live.Timetable, plan: StudyPlan, delays: Delays, sample: Sample) -> Study fails { Error } {
+    try { stress.try_sample(timetable, plan, delays, sample)? } catch {
+        fleet.Error { problem } => fail Error { problem: .Sample {
+            trip: stress.trip_id.clone(), sequence: stress.stop_sequence, extra: sample.extra, cause: problem,
+        } }
+    }
+}
+
+priv fn Stress.try_sample(mut stress: Stress, timetable: live.Timetable, plan: StudyPlan, delays: Delays, sample: Sample) -> Study fails { fleet.Error } {
+    let delayed = live.Timetable { feed: timetable.feed, changes: delays.apply(timetable, sample.extra) }
+    let before = live.Timetable { feed: timetable.feed, changes: plan.baseline_changes(delayed)? }
+    let dispatch = fleet.dispatch(delayed, plan.proposed)?
+    let after = live.Timetable { feed: timetable.feed, changes: dispatch.apply(delayed) }
+    let study = compare(timetable.conditions(), before, after, plan.demand, plan.capacities)
+    let baseline = SampleCase.of(study.baseline)
+    let proposed = SampleCase.of(study.proposed)
+    stress.baseline.add(baseline, sample)
+    stress.proposed.add(proposed, sample)
+    for i in 0..study.groups.len() { stress.groups[i].add(study.groups[i], sample.weight) }
+    stress.samples.push(SampleResult {
+        extra_seconds: sample.extra, weight: sample.weight, input_arrival: delays.arrival.plus(sample.extra), baseline, proposed,
+        change: study.change,
+        connections: [sample_connection(after, delays.day, plan.proposed.protections[i], dispatch.decisions[i]) for i in 0..dispatch.decisions.len()],
+    })
+    study
+}
+
+priv fn SampleCase.of(case: Case) -> SampleCase {
+    let loads: Option<SampleLoads> = if case.loads is .Some(loads) {
+        .Some(SampleLoads {
+            checked_runs: loads.checked_runs, unchecked_runs: loads.peaks.len() - loads.checked_runs, overloaded_runs: loads.overloaded_runs,
+            peak_excess: loads.peak_excess, excess_passenger_seconds: loads.excess_passenger_seconds,
+        })
+    } else { .None }
+    SampleCase {
+        dispatch: case.dispatch, served: case.totals.served, step_free_served: case.totals.step_free_served,
+        estimated_passengers: case.totals.estimated_passengers, loads,
+    }
+}
+
+priv fn sample_connection(timetable: live.Timetable, day: clock.Day, protection: fleet.Protection, decision: fleet.Decision) -> SampleConnection {
+    let review = decision.connection
+    SampleConnection {
+        from_trip_id: review.from_trip_id.clone(), from_sequence: review.from_sequence, to_trip_id: review.to_trip_id.clone(),
+        to_sequence: review.to_sequence, status: decision.status, extra_seconds: decision.extra_seconds,
+        max_hold_seconds: review.max_hold_seconds, margin_after_seconds: decision.margin_after_seconds,
+        departure: match fleet.call_state(timetable, day, protection.onward, false) { .Runs(call) => .Some(call.departure), .Absent(_) => .None },
+    }
+}
+
+priv fn Reliability.add(mut reliability: Reliability, case: SampleCase, sample: Sample) {
+    reliability.served_weight += sample.weight * case.served
+    reliability.step_free_served_weight += sample.weight * case.step_free_served
+    if sample.extra == 0 || case.served < reliability.worst_served {
+        reliability.worst_served = case.served
+        reliability.worst_extra_seconds = sample.extra
+    }
+    let loads = case.loads ?? return
+    if loads.overloaded_runs > 0 { reliability.overload_weight += sample.weight }
+    if loads.unchecked_runs > 0 { reliability.unchecked_weight += sample.weight }
+}
+
+priv fn GroupReliability.add(mut group: GroupReliability, row: GroupChange, weight: u64) {
+    if row.before is .Some(_) { group.baseline_weight += weight }
+    if row.after is .Some(_) { group.proposed_weight += weight }
+    group.arrivals.push(Arrivals { before: row.before, after: row.after })
+}

@@ -1,0 +1,39 @@
+namespace clock
+
+pub const LAST: Instant = Instant { second: (LAST_DAY + 1) * DAY - 1 }
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct Instant { pub second: u64 }
+
+pub fn Instant.from_unix(seconds: u64) -> Instant { Day { number: UNIX_EPOCH.to_u64() }.midnight().plus(seconds) }
+
+pub fn Instant.plus(at: Instant, seconds: u64) -> Instant { Instant { second: at.second + seconds } }
+
+pub fn Instant.minus(at: Instant, seconds: u64) -> Instant { Instant { second: at.second - seconds } }
+
+pub fn Instant.since(later: Instant, earlier: Instant) -> u64 { later.second - earlier.second }
+
+pub fn Instant.difference(at: Instant, other: Instant) -> i64 { at.second.to_i64() - other.second.to_i64() }
+
+pub fn Instant.day(at: Instant) -> Day { Day { number: at.second / DAY } }
+
+pub fn Instant.time(at: Instant) -> Time { Time { seconds: at.second % DAY } }
+
+pub fn Instant.on(at: Instant, service: Day) -> Time { Time { seconds: at.since(service.midnight()) } }
+
+pub fn Instant.iso(at: Instant) -> str { "${at.day().iso()}T${at.time().text()}" }
+
+@derive(Copy, Eq)
+pub struct Window { pub from: Instant, pub to: Instant }
+
+pub fn Window.after(at: Instant, seconds: u64) -> Window {
+    Window { from: at, to: at.plus(std.num.min(seconds, LAST.since(at))) }
+}
+
+pub fn Window.before(at: Instant, seconds: u64) -> Window {
+    Window { from: at.minus(std.num.min(seconds, at.second)), to: at }
+}
+
+pub fn Window.contains(window: Window, at: Instant) -> bool { at >= window.from && at <= window.to }
+
+pub fn Window.seconds(window: Window) -> u64 { window.to.since(window.from) }

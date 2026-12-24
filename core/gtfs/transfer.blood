@@ -1,0 +1,186 @@
+namespace gtfs
+
+@derive(Copy, Eq)
+pub enum Change { Allowed, Timed, Minimum(u64), Forbidden }
+
+@derive(Copy, Eq)
+pub enum Selector { Any, Route(RouteId), Trip { trip: TripId, route: RouteId } }
+
+@derive(Copy)
+pub struct Rule { pub before: Selector, pub after: Selector, pub change: Change, pub rank: u64 }
+
+@derive(Copy, Eq, Hash)
+pub struct Pair { pub from: StopId, pub to: StopId }
+
+pub struct Rules { pub all: Vec<Rule> = [] }
+
+priv struct Named { trips: Set<TripId> = Set.new(), routes: Set<RouteId> = Set.new() }
+
+pub struct Transfers {
+    priv rules: Map<Pair, Vec<Rule>> = Map.new()
+    priv onward: Map<StopId, Vec<StopId>> = Map.new()
+    priv inbound: Map<StopId, Vec<StopId>> = Map.new()
+    priv alighting: Map<StopId, Named> = Map.new()
+    priv boarding: Map<StopId, Named> = Map.new()
+}
+
+@derive(Copy, Eq)
+pub enum ServiceClass { Plain, Unnamed, Route(RouteId), Trip(TripId) }
+
+pub fn Selector.matches(selector: Selector, trip: TripId, route: RouteId) -> bool {
+    match selector {
+        .Any => true,
+        .Route(wanted) => wanted == route,
+        .Trip { trip: wanted, .. } => wanted == trip,
+    }
+}
+
+priv fn Selector.weight(selector: Selector) -> u64 {
+    match selector { .Any => 0, .Route(_) => 1, .Trip { .. } => 3 }
+}
+
+priv fn Selector.route(selector: Selector) -> Option<RouteId> {
+    match selector { .Any => .None, .Route(route) => .Some(route), .Trip { route, .. } => .Some(route) }
+}
+
+priv fn Selector.overlaps(a: Selector, b: Selector) -> bool {
+    if a is .Trip { trip: first, .. } && b is .Trip { trip: second, .. } { return first == second }
+    let .Some(first) = a.route() else { return true }
+    let .Some(second) = b.route() else { return true }
+    first == second
+}
+
+priv fn Rule.is_general(rule: Rule) -> bool { rule.before is .Any && rule.after is .Any }
+
+priv fn Rule.applies(rule: Rule, lines: Lines, before: TripId, after: TripId) -> bool {
+    rule.before.matches(before, lines.trip(before).route) && rule.after.matches(after, lines.trip(after).route)
+}
+
+priv fn Rule.collides(rule: Rule, other: Rule) -> bool {
+    rule.rank == other.rank && rule.before.overlaps(other.before) && rule.after.overlaps(other.after)
+}
+
+pub fn Transfers.covers(transfers: Transfers, pair: Pair) -> bool { transfers.rules.contains(pair) }
+
+pub fn Transfers.is_scoped(transfers: Transfers, pair: Pair) -> bool {
+    let .Some(rules) = transfers.rules.get_view(pair) else { return false }
+    rules.any { rule => !rule.is_general() }
+}
+
+pub fn Transfers.has_minimum(transfers: Transfers, pair: Pair) -> bool {
+    let .Some(rules) = transfers.rules.get_view(pair) else { return false }
+    rules.any { rule => rule.change is .Minimum(_) }
+}
+
+pub fn Transfers.general(transfers: Transfers, pair: Pair) -> Change {
+    let .Some(rules) = transfers.rules.get_view(pair) else { return .Allowed }
+    let best: Option<Rule> = .None
+    for rule in rules.view_of() {
+        if rule.is_general() && rule.outranks(best) { best = .Some(rule) }
+    }
+    best.map_or(.Allowed) { move rule => rule.change }
+}
+
+pub fn Transfers.between(transfers: Transfers, pair: Pair, lines: Lines, before: TripId, after: TripId) -> Option<Rule> {
+    let rules = transfers.rules.get_view(pair)?
+    let best: Option<Rule> = .None
+    for rule in rules.view_of() {
+        if rule.outranks(best) && rule.applies(lines, before, after) { best = .Some(rule) }
+    }
+    best
+}
+
+priv fn Rule.outranks(rule: Rule, best: Option<Rule>) -> bool {
+    if best is .Some(other) { rule.rank > other.rank } else { true }
+}
+
+pub fn Transfers.onward_from(transfers: Transfers, stop: StopId) -> Vec<StopId> { transfers.onward.get(stop) ?? [] }
+
+pub fn Transfers.inbound_to(transfers: Transfers, stop: StopId) -> Vec<StopId> { transfers.inbound.get(stop) ?? [] }
+
+pub fn Transfers.alighting_class(transfers: Transfers, stop: StopId, trip: TripId, route: RouteId) -> ServiceClass {
+    class_of(transfers.alighting, stop, trip, route)
+}
+
+pub fn Transfers.boarding_class(transfers: Transfers, stop: StopId, trip: TripId, route: RouteId) -> ServiceClass {
+    class_of(transfers.boarding, stop, trip, route)
+}
+
+priv fn class_of(names: Map<StopId, Named>, stop: StopId, trip: TripId, route: RouteId) -> ServiceClass {
+    let .Some(named) = names.get_view(stop) else { return .Plain }
+    if named.trips.contains(trip) { return .Trip(trip) }
+    if named.routes.contains(route) { .Route(route) } else { .Unnamed }
+}
+
+pub fn Transfers.parse(tables: Tables, places: Places, lines: Lines) -> Transfers fails { input.Error } {
+    let transfers = Transfers {}
+    if !tables.has(.Transfers) { return transfers }
+    let rows = open(tables, .Transfers, ["from_stop_id", "to_stop_id", "transfer_type"])?
+    while rows.next()? {
+        let before = selector(rows, lines, "from")?
+        let after = selector(rows, lines, "to")?
+        let from = rows.known("from_stop_id", places.by_id)?
+        let to = rows.known("to_stop_id", places.by_id)?
+        let change = change(rows)?
+        let rank = 3 * (before.weight() + after.weight()) + precision(places, from) + precision(places, to)
+        for a in platforms(rows, places, from)? {
+            for b in platforms(rows, places, to)? {
+                if !transfers.add(Pair { from: a, to: b }, Rule { before, after, change, rank }) {
+                    fail rows.fault(.Broken("another rule of equal priority covers ${places.stop(a).id} to ${places.stop(b).id}"))
+                }
+            }
+        }
+    }
+    transfers
+}
+
+priv fn platforms(rows: input.Rows, places: Places, stop: StopId) -> Vec<StopId> fails { input.Error } {
+    places.boarding(stop) ?? fail rows.fault(.Broken("${places.stop(stop).id} has no boarding platforms"))
+}
+
+priv fn change(rows: input.Rows) -> Change fails { input.Error } {
+    let kind = rows.number("transfer_type", 3)?
+    if kind == 2 { return .Minimum(rows.number("min_transfer_time", clock.DAY)?) }
+    if rows.optional("min_transfer_time") is .Some(_) { fail rows.fault(.Broken("min_transfer_time needs transfer_type 2")) }
+    match kind { 0 => .Allowed, 1 => .Timed, _ => .Forbidden }
+}
+
+priv fn precision(places: Places, stop: StopId) -> u64 { if places.stop(stop).kind is .Station { 0 } else { 1 } }
+
+priv fn selector(rows: input.Rows, lines: Lines, side: str) -> Selector fails { input.Error } {
+    let route: Option<RouteId> = if rows.optional("${side}_route_id") is .None { .None } else {
+        .Some(rows.known("${side}_route_id", lines.route_ids)?)
+    }
+    if rows.optional("${side}_trip_id") is .None {
+        return if route is .Some(route) { .Route(route) } else { .Any }
+    }
+    let trip = rows.known("${side}_trip_id", lines.trip_ids)?
+    let own = lines.trip(trip).route
+    if (route ?? own) != own { fail rows.fault(.Broken("${side}_trip_id is not on ${side}_route_id")) }
+    .Trip { trip, route: own }
+}
+
+priv fn Transfers.add(mut transfers: Transfers, pair: Pair, rule: Rule) -> bool {
+    if transfers.rules.get_view(pair) is .Some(known) {
+        if known.any({ old => old.collides(rule) }) { return false }
+    } else {
+        transfers.onward.push_entry(pair.from, pair.to)
+        transfers.inbound.push_entry(pair.to, pair.from)
+    }
+    transfers.rules.push_entry(pair, rule)
+    if !rule.is_general() {
+        name(mut transfers.alighting, pair.from, rule.before)
+        name(mut transfers.boarding, pair.to, rule.after)
+    }
+    true
+}
+
+priv fn name(mut names: Map<StopId, Named>, stop: StopId, selector: Selector) {
+    let named = names.take_or(stop, Named {})
+    match selector {
+        .Any => {}
+        .Route(route) => { let _ = named.routes.insert(route) }
+        .Trip { trip, .. } => { let _ = named.trips.insert(trip) }
+    }
+    names.insert(stop, named)
+}

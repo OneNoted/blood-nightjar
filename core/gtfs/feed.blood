@@ -1,0 +1,33 @@
+namespace gtfs
+
+pub struct Feed { pub places: Places, pub lines: Lines, pub transfers: Transfers }
+
+pub enum Missing { Stop, Trip, Platforms }
+
+pub struct Unknown { pub id: str, pub missing: Missing }
+
+pub fn Unknown.message(error: Unknown) -> str {
+    match error.missing {
+        .Stop => "unknown stop_id '${error.id}'",
+        .Trip => "unknown trip_id '${error.id}'",
+        .Platforms => "${error.id} has no boarding platforms",
+    }
+}
+
+pub fn Feed.parse(tables: Tables) -> Feed fails { input.Error } {
+    let lines = Lines.parse(tables)?
+    let places = Places.parse(tables)?
+    let transfers = Transfers.parse(tables, places, lines)?
+    read_calls(mut lines, places, tables)?
+    Feed { places, lines, transfers }
+}
+
+pub fn Feed.stop(feed: Feed, id: StopId) -> view Stop { feed.places.stop(id) }
+
+pub fn Feed.path(feed: Feed, id: PathId) -> view Path { feed.places.path(id) }
+
+pub fn Feed.trip(feed: Feed, id: TripId) -> view Trip { feed.lines.trip(id) }
+
+pub fn Feed.route(feed: Feed, id: RouteId) -> view Route { feed.lines.route(id) }
+
+pub fn Feed.route_of(feed: Feed, id: TripId) -> view Route { feed.lines.route_of(id) }

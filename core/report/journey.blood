@@ -1,0 +1,123 @@
+namespace report
+
+@derive(std.Json)
+pub struct Stop {
+    pub stop_id: str
+    pub name: str
+    pub wheelchair_boarding: gtfs.Access
+    pub point: Option<gtfs.Point>
+}
+
+pub fn Stop.of(places: gtfs.Places, id: gtfs.StopId) -> Stop {
+    let stop = places.stop(id)
+    Stop { stop_id: stop.id.clone(), name: stop.name.clone(), wheelchair_boarding: places.access(id), point: stop.point }
+}
+
+@derive(std.Json)
+pub struct Run {
+    pub trip_id: str
+    pub route_id: str
+    pub label: str
+    pub mode: gtfs.Mode
+    pub headsign: str
+    pub destination: str
+    pub service_date: clock.Day
+    pub start_time: clock.Time
+    pub board_sequence: u64
+    pub alight_sequence: Option<u64>
+    pub estimated: bool
+    pub wheelchair_accessible: gtfs.Access
+    pub bikes_allowed: gtfs.Access
+    pub update: Option<live.Prediction>
+}
+
+pub fn Run.of(timetable: live.Timetable, run: live.Run, board: u64, alight: Option<u64>, estimated: bool) -> Run {
+    let trip = timetable.feed.trip(run.trip)
+    let route = timetable.feed.route(trip.route)
+    let terminus = timetable.feed.stop(trip.calls[trip.calls.len() - 1].stop)
+    Run {
+        trip_id: trip.id.clone(), route_id: route.id.clone(), label: route.label.clone(), mode: route.mode,
+        headsign: trip.headsign.clone(), destination: if trip.headsign == "" { terminus.name.clone() } else { trip.headsign.clone() },
+        service_date: run.day, start_time: run.start, board_sequence: trip.calls[board].sequence,
+        alight_sequence: if alight is .Some(index) { .Some(trip.calls[index].sequence) } else { .None },
+        estimated, wheelchair_accessible: trip.wheelchair, bikes_allowed: trip.bikes,
+        update: timetable.prediction(run, board, alight),
+    }
+}
+
+@derive(std.Json)
+pub struct Path {
+    pub pathway_id: str
+    pub from_stop_id: str
+    pub to_stop_id: str
+    pub mode: gtfs.PathMode
+    pub seconds: u64
+}
+
+pub fn Path.of(places: gtfs.Places, id: gtfs.PathId) -> Path {
+    let path = places.path(id)
+    Path {
+        pathway_id: path.id.clone(), from_stop_id: places.stop(path.from).id.clone(), to_stop_id: places.stop(path.to).id.clone(),
+        mode: path.mode, seconds: path.seconds,
+    }
+}
+
+@derive(Copy, Eq, std.Name, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum LegKind { Ride, Walk, Transfer }
+
+@derive(std.Json)
+pub struct Leg {
+    pub kind: LegKind
+    pub from: Stop
+    pub to: Stop
+    pub departure: clock.Instant
+    pub arrival: clock.Instant
+    pub wait_before_seconds: u64
+    pub connection_before: Option<plan.Connection>
+    pub run: Option<Run>
+    pub pathways: Vec<Path>
+}
+
+priv fn Leg.of(timetable: live.Timetable, leg: plan.Leg, wait: u64) -> Leg {
+    let places = timetable.feed.places
+    Leg {
+        kind: match leg.way { .Ride { .. } => .Ride, .Walk(_) => .Walk, .Transfer => .Transfer },
+        from: Stop.of(places, leg.from), to: Stop.of(places, leg.to), departure: leg.start, arrival: leg.end,
+        wait_before_seconds: wait, connection_before: leg.change(),
+        run: if leg.ride() is .Some(ride) {
+            .Some(Run.of(timetable, ride.run, ride.board, .Some(ride.alight), ride.estimated))
+        } else { .None },
+        pathways: if leg.way is .Walk(paths) { [Path.of(places, id) for id in paths] } else { [] },
+    }
+}
+
+@derive(std.Json)
+pub struct Journey {
+    pub from_stop_id: str
+    pub to_stop_id: str
+    pub departure: clock.Instant
+    pub arrival: clock.Instant
+    pub duration_seconds: u64
+    pub rides: u64
+    pub walk_seconds: u64
+    pub wait_seconds: u64
+    pub legs: Vec<Leg>
+}
+
+pub fn Journey.of(timetable: live.Timetable, journey: plan.Journey) -> Journey {
+    let legs: Vec<Leg> = []
+    let at = journey.start
+    let waited: u64 = 0
+    for leg in journey.legs {
+        let wait = leg.start.since(at)
+        waited += wait
+        legs.push(Leg.of(timetable, leg, wait))
+        at = leg.end
+    }
+    Journey {
+        from_stop_id: timetable.feed.stop(journey.from).id.clone(), to_stop_id: timetable.feed.stop(journey.to).id.clone(),
+        departure: journey.start, arrival: journey.end, duration_seconds: journey.seconds(), rides: journey.rides,
+        walk_seconds: journey.walk, wait_seconds: waited, legs,
+    }
+}

@@ -1,0 +1,65 @@
+namespace live
+
+@derive(Copy, Eq, Ord, Hash, std.arena.Ordinal)
+pub struct RevisionId { pub index: u64 }
+
+pub struct Revision {
+    pub entity: str
+    pub trip: gtfs.TripId
+    pub day: clock.Day
+    pub start: clock.Time
+    pub simulated: bool = false
+    pub calls: Vec<gtfs.Call> = []
+}
+
+pub fn Revision.is_canceled(revision: Revision) -> bool { revision.calls.is_empty() }
+
+@derive(Copy, std.Json)
+pub struct Projection {
+    pub service_date: clock.Day
+    pub turnaround_seconds: u64
+    pub shifted_runs: u64
+    pub total_shift_seconds: u64
+    pub held_departures: u64
+    pub total_hold_seconds: u64
+}
+
+pub struct Changes {
+    pub timestamp: Option<u64> = .None
+    pub revisions: std.arena.Arena<RevisionId, Revision> = std.arena.Arena.new()
+    priv by_trip: Map<gtfs.TripId, Vec<RevisionId>> = Map.new()
+    pub closures: Closures = Closures {}
+    pub projection: Option<Projection> = .None
+}
+
+pub fn Changes.none() -> Changes { Changes {} }
+
+pub fn Changes.is_empty(changes: Changes) -> bool { changes.revisions.is_empty() && changes.closures.notices.is_empty() }
+
+pub fn Changes.revision(changes: Changes, id: RevisionId) -> view Revision { changes.revisions.at_view(id) }
+
+pub fn Changes.add(mut changes: Changes, move revision: Revision) -> RevisionId {
+    changes.by_trip.push_entry(revision.trip, changes.revisions.next_id())
+    changes.revisions.alloc(revision)
+}
+
+pub fn Changes.for_trip(changes: Changes, trip: gtfs.TripId) -> Vec<RevisionId> { changes.by_trip.get(trip) ?? [] }
+
+pub fn Changes.fixed(changes: Changes, trip: gtfs.TripId, day: clock.Day) -> Option<RevisionId> {
+    let ids = changes.by_trip.get_view(trip)?
+    for id in ids.view_of() {
+        if changes.revision(id).day == day { return .Some(id) }
+    }
+    .None
+}
+
+pub fn Changes.simulate(mut changes: Changes, lines: gtfs.Lines, trip: gtfs.TripId, day: clock.Day, source: str) -> RevisionId {
+    let id = changes.fixed(trip, day) ?? {
+        let planned = lines.trip(trip)
+        changes.add(Revision {
+            entity: "$source/${day.compact()}/${planned.id}", trip, day, start: planned.departure(), calls: planned.calls.clone(),
+        })
+    }
+    changes.revisions.update_at(id) { mut revision => revision.simulated = true }
+    id
+}

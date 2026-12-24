@@ -1,0 +1,21 @@
+namespace fleet
+
+pub struct Error { pub problem: Problem }
+
+pub enum Problem {
+    ChangesVehicle { block: str, before: str, after: str }
+    NeedsMove { block: str, before: str, after: str, from: str, to: str }
+    Cycle(str)
+    BeyondClock(str)
+    OtherDay(clock.Day)
+}
+
+pub fn Problem.text(problem: Problem) -> str {
+    match problem {
+        .ChangesVehicle { block, before, after } => "block $block: $before to $after changes agency or vehicle mode",
+        .NeedsMove { block, before, after, from, to } => "block $block: $before to $after needs a vehicle movement from $from to $to",
+        .Cycle(trip) => "the holds and turns around $trip wait for each other in a circle",
+        .BeyondClock(trip) => "the delay pushes $trip outside the 48-hour service clock",
+        .OtherDay(day) => "the dispatch policy is for service on ${day.compact()}",
+    }
+}

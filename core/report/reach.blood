@@ -1,0 +1,128 @@
+namespace report
+
+@derive(std.Json)
+pub struct Reach {
+    pub version: u64 = 1
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    pub stop_id: str
+    @std.Json(flatten: true)
+    pub span: Span
+    pub stops: Vec<Reached>
+}
+
+@derive(std.Json)
+pub struct Reached {
+    pub stop: Stop
+    pub time: clock.Instant
+    pub elapsed_seconds: u64
+    pub rides: u64
+    pub walk_seconds: u64
+    pub estimated: bool
+}
+
+pub fn reach(timetable: live.Timetable, stop: str, query: plan.Query) -> Reach fails { gtfs.Unknown } {
+    let places = timetable.feed.places
+    let found = plan.reachable(timetable, places.endpoint(places.find(stop)?)?, query)
+    Reach {
+        conditions: timetable.conditions(), stop_id: stop.clone(), span: Span.of(query),
+        stops: [Reached {
+            stop: Stop.of(places, row.stop), time: row.time, elapsed_seconds: row.elapsed, rides: row.rides,
+            walk_seconds: row.walk, estimated: row.estimated,
+        } for row in found],
+    }
+}
+
+@derive(Copy, Eq, std.Name, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Shift { Lost, Gained, Slower, Faster, Unchanged }
+
+@derive(Copy, std.Json)
+pub struct Totals {
+    pub scheduled: u64
+    pub revised: u64
+    pub lost: u64 = 0
+    pub gained: u64 = 0
+    pub slower: u64 = 0
+    pub faster: u64 = 0
+    pub unchanged: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Covered {
+    pub stop_id: str
+    pub name: str
+    pub outcome: Shift
+    pub scheduled_seconds: Option<u64>
+    pub revised_seconds: Option<u64>
+    pub change_seconds: Option<i64>
+    pub scheduled_estimated: Option<bool>
+    pub revised_estimated: Option<bool>
+}
+
+@derive(std.Json)
+pub struct Context {
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    @std.Json(flatten: true)
+    pub span: Span
+}
+
+pub fn Context.of(timetable: live.Timetable, query: plan.Query) -> Context {
+    Context { conditions: timetable.conditions(), span: Span.of(query) }
+}
+
+@derive(std.Json)
+pub struct Coverage {
+    pub version: u64 = 1
+    pub context: Context
+    pub stop_id: str
+    pub totals: Totals
+    pub stops: Vec<Covered>
+}
+
+pub fn coverage(timetable: live.Timetable, stop: str, query: plan.Query) -> Coverage fails { gtfs.Unknown } {
+    let places = timetable.feed.places
+    let roots = places.endpoint(places.find(stop)?)?
+    let before = by_stop(plan.reachable(live.Timetable.of(timetable.feed), roots, query))
+    let after = by_stop(plan.reachable(timetable, roots, query))
+    let totals = Totals { scheduled: before.len(), revised: after.len() }
+    let rows: Vec<Covered> = []
+    for id in places.stops.ids() {
+        let old = before.get_cloned(id)
+        let new = after.get_cloned(id)
+        let outcome = compare(old, new) ?? continue
+        totals.count(outcome)
+        rows.push(Covered {
+            stop_id: places.stop(id).id.clone(), name: places.stop(id).name.clone(), outcome,
+            scheduled_seconds: old.map { move row => row.elapsed }, revised_seconds: new.map { move row => row.elapsed },
+            change_seconds: gap(old, new),
+            scheduled_estimated: old.map { move row => row.estimated }, revised_estimated: new.map { move row => row.estimated },
+        })
+    }
+    Coverage { context: Context.of(timetable, query), stop_id: stop.clone(), totals, stops: rows }
+}
+
+priv fn by_stop(rows: Vec<plan.Reach>) -> Map<gtfs.StopId, plan.Reach> {
+    let map: Map<gtfs.StopId, plan.Reach> = Map.new()
+    for row in rows { map.insert(row.stop, row) }
+    map
+}
+
+priv fn gap(old: Option<plan.Reach>, new: Option<plan.Reach>) -> Option<i64> { .Some(new?.elapsed.to_i64() - old?.elapsed.to_i64()) }
+
+priv fn compare(old: Option<plan.Reach>, new: Option<plan.Reach>) -> Option<Shift> {
+    if old is .None && new is .None { return .None }
+    let .Some(change) = gap(old, new) else { return if old is .None { .Some(.Gained) } else { .Some(.Lost) } }
+    if change > 0 { .Some(.Slower) } else if change < 0 { .Some(.Faster) } else { .Some(.Unchanged) }
+}
+
+priv fn Totals.count(mut totals: Totals, outcome: Shift) {
+    match outcome {
+        .Lost => totals.lost += 1,
+        .Gained => totals.gained += 1,
+        .Slower => totals.slower += 1,
+        .Faster => totals.faster += 1,
+        .Unchanged => totals.unchanged += 1,
+    }
+}

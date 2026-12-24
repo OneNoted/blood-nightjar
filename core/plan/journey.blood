@@ -1,0 +1,194 @@
+namespace plan
+
+@derive(Copy, Eq, Hash, std.Json)
+pub struct Connection {
+    pub interval_seconds: u64
+    pub walk_seconds: u64
+    pub minimum_seconds: u64
+    pub buffer_seconds: u64
+    pub spare_seconds: u64
+}
+
+@derive(Eq, Hash)
+pub enum Way {
+    Ride { ride: Ride, change: Option<Connection> }
+    Walk(Vec<gtfs.PathId>)
+    Transfer
+}
+
+@derive(Eq, Hash)
+pub struct Leg {
+    pub from: gtfs.StopId
+    pub to: gtfs.StopId
+    pub start: clock.Instant
+    pub end: clock.Instant
+    pub way: Way
+}
+
+pub fn Leg.ride(leg: Leg) -> Option<Ride> { if leg.way is .Ride { ride, .. } { .Some(ride) } else { .None } }
+
+pub fn Leg.change(leg: Leg) -> Option<Connection> { if leg.way is .Ride { change, .. } { change } else { .None } }
+
+pub fn Leg.seconds(leg: Leg) -> u64 { leg.end.since(leg.start) }
+
+pub struct Journey {
+    pub from: gtfs.StopId
+    pub to: gtfs.StopId
+    pub start: clock.Instant
+    pub end: clock.Instant
+    pub rides: u64 = 0
+    pub walk: u64 = 0
+    pub legs: Vec<Leg> = []
+}
+
+pub fn Journey.seconds(journey: Journey) -> u64 { journey.end.since(journey.start) }
+
+pub fn Journey.is_estimated(journey: Journey) -> bool {
+    journey.legs.any { leg => leg.way.is_estimated() }
+}
+
+priv fn Way.is_estimated(way: Way) -> bool { if way is .Ride { ride, .. } { ride.estimated } else { false } }
+
+pub fn Journey.same_path(a: Journey, b: Journey) -> bool {
+    if a.from != b.from || a.to != b.to || a.legs.len() != b.legs.len() { return false }
+    for i in 0..a.legs.len() {
+        if a.legs[i].from != b.legs[i].from || a.legs[i].to != b.legs[i].to || !a.legs[i].way.same(b.legs[i].way) { return false }
+    }
+    true
+}
+
+priv fn Way.same(a: Way, b: Way) -> bool {
+    match a {
+        .Ride { ride: x, .. } => if b is .Ride { ride: y, .. } {
+            x.board == y.board && x.alight == y.alight && x.run.trip == y.run.trip && x.run.day == y.run.day && x.run.start == y.run.start
+        } else { false },
+        .Walk(paths) => if b is .Walk(others) { paths == others } else { false },
+        .Transfer => b is .Transfer,
+    }
+}
+
+pub fn Search.journey(search: Search, trace: TraceId) -> Journey {
+    let end = search.traces.at(trace)
+    let legs: Vec<Leg> = []
+    let at = end
+    loop {
+        let previous = match at.origin {
+            .Start | .Resumed(_) => break,
+            .Rode { previous, .. } | .Walked { previous, .. } => previous,
+        }
+        let before = search.traces.at(previous)
+        legs.push(search.leg(before, at))
+        at = before
+    }
+    if search.network.query.direction is .Forward { legs.reverse() }
+    if legs.is_empty() { return Journey { from: end.stop, to: end.stop, start: end.at, end: end.at } }
+    if at.origin is .Start { hug_rides(mut legs) }
+    search.note_changes(at, mut legs)
+    let last = legs.len() - 1
+    Journey {
+        from: legs[0].from, to: legs[last].to, start: if at.origin is .Start { legs[0].start } else { at.at }, end: legs[last].end,
+        rides: end.rides - at.rides, walk: end.walk - at.walk, legs,
+    }
+}
+
+priv fn Search.leg(search: Search, before: Trace, after: Trace) -> Leg {
+    let (first, second) = match search.network.query.direction { .Forward => (before, after), .Backward => (after, before) }
+    match after.origin {
+        .Rode { ride, .. } => Leg {
+            from: first.stop, to: second.stop, start: ride.departure, end: ride.arrival, way: .Ride { ride, change: .None },
+        },
+        .Walked { link, .. } => {
+            let paths = search.crossings[link.group][link.index].paths.clone()
+            Leg {
+                from: first.stop, to: second.stop, start: first.at, end: second.at,
+                way: if paths.is_empty() { .Transfer } else { .Walk(paths) },
+            }
+        }
+        _ => Leg { from: first.stop, to: second.stop, start: first.at, end: second.at, way: .Transfer },
+    }
+}
+
+priv fn hug_rides(mut legs: Vec<Leg>) {
+    if legs.len() < 2 { return }
+    if legs[0].ride() is .None {
+        let seconds = legs[0].seconds()
+        legs[0].end = legs[1].start
+        legs[0].start = legs[0].end.minus(seconds)
+    }
+    let last = legs.len() - 1
+    if legs[last].ride() is .None {
+        let seconds = legs[last].seconds()
+        legs[last].start = legs[last - 1].end
+        legs[last].end = legs[last].start.plus(seconds)
+    }
+}
+
+priv fn Search.note_changes(search: Search, root: Trace, mut legs: Vec<Leg>) {
+    let limits = search.network.query.limits
+    let known: Option<gtfs.TripId> = if root.origin is .Resumed(trip) { .Some(trip) } else { .None }
+    let stop = root.stop
+    let arrival = root.at
+    let walk: u64 = 0
+    for i in 0..legs.len() {
+        let .Some(ride) = legs[i].ride() else {
+            walk += legs[i].seconds()
+            continue
+        }
+        if known is .Some(before) {
+            let transfers = search.network.timetable.feed.transfers
+            let lines = search.network.timetable.feed.lines
+            let rule = transfers.between(gtfs.Pair { from: stop, to: legs[i].from }, lines, before, ride.run.trip)
+            let change: gtfs.Change = if rule is .Some(chosen) { chosen.change } else { .Allowed }
+            let minimum = std.num.max(minimum_change(walk, change) ?? walk, limits.change)
+            let interval = legs[i].start.since(arrival)
+            legs[i].way = .Ride { ride, change: .Some(Connection {
+                interval_seconds: interval, walk_seconds: walk, minimum_seconds: minimum,
+                buffer_seconds: limits.buffer, spare_seconds: interval - minimum - limits.buffer,
+            }) }
+        }
+        known = .Some(ride.run.trip)
+        stop = legs[i].to
+        arrival = legs[i].end
+        walk = 0
+    }
+}
+
+pub fn Search.ranked(search: Search, goals: Vec<gtfs.StopId>) -> Vec<Label> {
+    let query = search.network.query
+    let best: Vec<Label> = []
+    for stop in goals {
+        let labels = search.arrivals.at(stop) ?? continue
+        for label in labels.view_of() { let _ = keep(mut best, label, query.direction) }
+    }
+    best.sort_by { a, b => query.compare(a, b) }
+    best
+}
+
+pub fn Query.compare(query: Query, a: Label, b: Label) -> Ordering {
+    let time = match query.direction { .Forward => a.at.cmp(b.at), .Backward => b.at.cmp(a.at) }
+    let rides = a.rides.cmp(b.rides)
+    let walk = a.walk.cmp(b.walk)
+    match query.prefer {
+        .Time => time.then(rides).then(walk),
+        .Rides => rides.then(time).then(walk),
+        .Walk => walk.then(time).then(rides),
+    }
+}
+
+pub fn Search.best(search: Search, goals: Vec<gtfs.StopId>) -> Option<Label> { search.ranked(goals).get_cloned(0) }
+
+pub struct Trip { pub from: Vec<gtfs.StopId>, pub to: Vec<gtfs.StopId> }
+
+pub fn Trip.between(places: gtfs.Places, from: str, to: str) -> Trip fails { gtfs.Unknown } {
+    Trip { from: places.endpoint(places.find(from)?)?, to: places.endpoint(places.find(to)?)? }
+}
+
+pub fn journeys(timetable: live.Timetable, trip: Trip, query: Query) -> Vec<Journey> {
+    let network = Network.of(timetable, query)
+    let search = Search.on(network)
+    let (roots, goals) = match query.direction { .Forward => (trip.from.clone(), trip.to.clone()), .Backward => (trip.to.clone(), trip.from.clone()) }
+    search.run(query.window, roots)
+    let found = search.ranked(goals)
+    found.truncate(query.alternatives)
+    [search.journey(label.trace) for label in found]
+}

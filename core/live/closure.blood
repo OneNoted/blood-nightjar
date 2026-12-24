@@ -1,0 +1,54 @@
+namespace live
+
+@derive(Copy, Eq, std.Name, std.FromName, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum ClosureKind { Route, Trip, Stop, Pathway }
+
+@derive(std.Json)
+pub struct Closure { pub kind: ClosureKind, pub id: str, pub reason: str }
+
+pub struct Closures {
+    pub notices: Vec<Closure> = []
+    pub routes: Set<gtfs.RouteId> = Set.new()
+    pub trips: Set<gtfs.TripId> = Set.new()
+    pub stops: Set<gtfs.StopId> = Set.new()
+    pub paths: Set<str> = Set.new()
+}
+
+pub fn Closures.none() -> Closures { Closures {} }
+
+pub fn Closures.parse(file: str, move text: str, feed: gtfs.Feed) -> Closures fails { input.Error } {
+    let closures = Closures {}
+    let rows = input.Rows.open_closed(file, text, ["kind", "id", "reason"], [])?
+    while rows.next()? {
+        let word = rows.required("kind")?
+        let kind = ClosureKind.from_name(word) ?? fail rows.malformed("kind", word, "route, trip, stop or pathway")
+        let id = rows.required("id")?
+        let fresh = closures.close(kind, id, feed) ?? fail rows.fault(.Unknown { column: kind.name(), id })
+        if !fresh { fail rows.repeated(kind.name(), id) }
+        closures.notices.push(Closure { kind, id, reason: rows.required("reason")? })
+    }
+    if closures.notices.is_empty() { fail input.Error { file: file.clone(), problem: .NoRows } }
+    closures
+}
+
+priv fn Closures.close(mut closures: Closures, kind: ClosureKind, id: str, feed: gtfs.Feed) -> bool fails { NotFound } {
+    match kind {
+        .Route => closures.routes.insert(feed.lines.route_ids.get(id)?),
+        .Trip => closures.trips.insert(feed.lines.trip_ids.get(id)?),
+        .Stop => closures.stops.insert(feed.places.by_id.get(id)?),
+        .Pathway => {
+            if !feed.places.path_ids.contains(id) { fail NotFound {} }
+            closures.paths.insert(id.clone())
+        }
+    }
+}
+
+pub fn Closures.closes_stop(closures: Closures, places: gtfs.Places, id: gtfs.StopId) -> bool {
+    if closures.stops.is_empty() { return false }
+    let stop = id
+    while !closures.stops.contains(stop) { stop = places.stop(stop).parent ?? return false }
+    true
+}
+
+pub fn Closures.closes_a_walk(closures: Closures) -> bool { !closures.stops.is_empty() || !closures.paths.is_empty() }

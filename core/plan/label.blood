@@ -1,0 +1,49 @@
+namespace plan
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub struct TraceId { pub index: u64 }
+
+@derive(Copy, Eq)
+pub struct Link { pub group: u64, pub index: u64 }
+
+@derive(Copy)
+pub struct Label {
+    pub at: clock.Instant
+    pub rides: u64
+    pub walk: u64
+    pub trace: TraceId
+    pub call: u64 = 0
+    pub service: gtfs.ServiceClass = .Plain
+    pub undecided: Option<Link> = .None
+}
+
+priv fn Label.beats(a: Label, b: Label, direction: Direction) -> bool {
+    a.service == b.service && a.undecided == b.undecided
+        && !direction.prefers(b.at, a.at) && a.rides <= b.rides && a.walk <= b.walk
+}
+
+pub fn keep(mut labels: Vec<Label>, candidate: Label, direction: Direction) -> bool {
+    if labels.any({ old => old.beats(candidate, direction) }) { return false }
+    labels.retain { old => !candidate.beats(old, direction) }
+    labels.push(candidate)
+    true
+}
+
+pub struct Frontier { priv slots: Map<gtfs.StopId, u64> = Map.new(), priv labels: Vec<Vec<Label>> = [] }
+
+pub fn Frontier.new() -> Frontier { Frontier {} }
+
+pub fn Frontier.is_empty(frontier: Frontier) -> bool { frontier.labels.is_empty() }
+
+pub fn Frontier.stops(frontier: Frontier) -> [gtfs.StopId] { frontier.slots.keys_view() }
+
+pub fn Frontier.at(frontier: Frontier, stop: gtfs.StopId) -> Option<view Vec<Label>> {
+    let slot = frontier.slots.get_cloned(stop)?
+    frontier.labels.get_view(slot)
+}
+
+pub fn Frontier.improve(mut frontier: Frontier, stop: gtfs.StopId, candidate: Label, direction: Direction) -> bool {
+    let slot = frontier.slots.ensure(stop, frontier.labels.len())
+    if slot == frontier.labels.len() { frontier.labels.push([]) }
+    keep(mut frontier.labels[slot], candidate, direction)
+}

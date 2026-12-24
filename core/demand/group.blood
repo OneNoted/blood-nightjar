@@ -1,0 +1,162 @@
+namespace demand
+
+pub const MOST_GROUPS: u64 = 10_000
+
+pub struct Group {
+    pub id: str
+    pub from: gtfs.StopId
+    pub to: gtfs.StopId
+    pub ready: clock.Instant
+    pub latest: clock.Instant
+    pub passengers: u64
+    pub step_free: bool
+}
+
+@derive(Copy, Eq, Hash)
+priv struct Request { from: gtfs.StopId, ready: clock.Instant, step_free: bool }
+
+pub struct Batch { pub from: gtfs.StopId, pub window: clock.Window, pub step_free: bool, pub members: Vec<u64> = [] }
+
+pub struct Demand { pub day: clock.Day, pub groups: Vec<Group> = [], pub batches: Vec<Batch> = [] }
+
+pub fn Demand.parse(file: str, move text: str, places: gtfs.Places, day: clock.Day) -> Demand fails { input.Error } {
+    let rows = input.Rows.open_closed(file, text,
+        ["group_id", "from_stop_id", "to_stop_id", "ready", "minutes", "passengers", "step_free"], [])?
+    let demand = Demand { day }
+    let ids: Set<str> = Set.new()
+    let slots: Map<Request, u64> = Map.new()
+    while rows.next()? {
+        if demand.groups.len() == MOST_GROUPS { fail rows.fault(.Broken("more than $MOST_GROUPS groups")) }
+        let group = read_group(rows, places, day)?
+        if !ids.insert(group.id.clone()) { fail rows.repeated("group_id", group.id) }
+        let slot = slots.ensure(Request { from: group.from, ready: group.ready, step_free: group.step_free }, demand.batches.len())
+        let window = clock.Window { from: group.ready, to: group.latest }
+        if slot == demand.batches.len() { demand.batches.push(Batch { from: group.from, window, step_free: group.step_free }) }
+        demand.batches[slot].window.to = std.num.max(demand.batches[slot].window.to, group.latest)
+        demand.batches[slot].members.push(demand.groups.len())
+        demand.groups.push(group)
+    }
+    if demand.groups.is_empty() { fail input.Error { file: file.clone(), problem: .NoRows } }
+    demand
+}
+
+priv fn read_group(rows: input.Rows, places: gtfs.Places, day: clock.Day) -> Group fails { input.Error } {
+    let id = rows.required("group_id")?
+    let from = rows.known("from_stop_id", places.by_id)?
+    let to = rows.known("to_stop_id", places.by_id)?
+    if from == to { fail rows.fault(.Broken("$id starts where it ends")) }
+    for stop in [from, to] {
+        if (try places.endpoint(stop)) is .Err(_) { fail rows.fault(.Broken("${places.stop(stop).id} has no boarding platforms")) }
+    }
+    let text = rows.required("ready")?
+    let ready = try { clock.Time.parse_short(text)? } catch {
+        clock.Invalid { expected, .. } => fail rows.malformed("ready", text, expected)
+    }
+    let at = day.at(ready)
+    let window = clock.Window.after(at, rows.positive("minutes", 10_080)? * clock.MINUTE)
+    let passengers = rows.positive("passengers", 1_000_000)?
+    Group { id, from, to, ready: at, latest: window.to, passengers, step_free: rows.code("step_free", 1)? == .Some(1) }
+}
+
+@derive(Copy, std.Json)
+pub struct Totals {
+    pub searches: u64 = 0
+    pub passengers: u64 = 0
+    pub served: u64 = 0
+    pub unserved: u64 = 0
+    pub step_free_passengers: u64 = 0
+    pub step_free_served: u64 = 0
+    pub estimated_passengers: u64 = 0
+    pub boardings: u64 = 0
+    pub walk_seconds: u64 = 0
+    pub ride_seconds: u64 = 0
+    pub wait_seconds: u64 = 0
+}
+
+pub struct Assignment { pub totals: Totals = Totals {}, pub journeys: Vec<Option<plan.Journey>> }
+
+pub fn assign(timetable: live.Timetable, demand: Demand) -> Assignment {
+    let places = timetable.feed.places
+    let assignment = Assignment { journeys: Vec.filled(demand.groups.len(), .None) }
+    for batch in demand.batches {
+        let network = plan.Network.of(timetable, plan.Query { window: batch.window, rider: plan.Rider { step_free: batch.step_free } })
+        let search = plan.Search.on(network)
+        search.run(batch.window, places.endpoint(batch.from) ?? [])
+        assignment.totals.searches += 1
+        for member in batch.members {
+            let group = demand.groups[member]
+            if search.best(places.endpoint(group.to) ?? []) is .Some(best) && best.at <= group.latest {
+                assignment.journeys[member] = .Some(search.journey(best.trace))
+            }
+            assignment.totals.add(group, assignment.journeys[member])
+        }
+    }
+    assignment
+}
+
+priv fn Totals.add(mut totals: Totals, group: Group, journey: Option<plan.Journey>) {
+    let size = group.passengers
+    totals.passengers += size
+    if group.step_free { totals.step_free_passengers += size }
+    let .Some(trip) = journey else {
+        totals.unserved += size
+        return
+    }
+    let aboard: u64 = 0
+    for leg in trip.legs {
+        if leg.ride() is .Some(_) { aboard += leg.seconds() }
+    }
+    totals.served += size
+    if group.step_free { totals.step_free_served += size }
+    if trip.is_estimated() { totals.estimated_passengers += size }
+    totals.boardings += size * trip.rides
+    totals.walk_seconds += size * trip.walk
+    totals.ride_seconds += size * aboard
+    totals.wait_seconds += size * (trip.end.since(group.ready) - aboard - trip.walk)
+}
+
+@derive(std.Json)
+pub struct DemandReport {
+    pub version: u64 = 1
+    pub service_date: clock.Day
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    pub totals: Totals
+    pub groups: Vec<GroupJourney>
+    pub loads: Option<Loads>
+}
+
+@derive(std.Json)
+pub struct GroupJourney {
+    pub group_id: str
+    pub from_stop_id: str
+    pub to_stop_id: str
+    pub ready: clock.Instant
+    pub latest: clock.Instant
+    pub passengers: u64
+    pub step_free: bool
+    pub origin_wait_seconds: Option<u64>
+    pub journey: Option<report.Journey>
+}
+
+pub fn serve(timetable: live.Timetable, demand: Demand, limits: Option<Capacities>) -> DemandReport {
+    let assignment = assign(timetable, demand)
+    let groups: Vec<GroupJourney> = []
+    for i in 0..demand.groups.len() {
+        let group = demand.groups[i]
+        let entry = GroupJourney {
+            group_id: group.id.clone(), from_stop_id: timetable.feed.stop(group.from).id.clone(),
+            to_stop_id: timetable.feed.stop(group.to).id.clone(), ready: group.ready, latest: group.latest,
+            passengers: group.passengers, step_free: group.step_free, origin_wait_seconds: .None, journey: .None,
+        }
+        if assignment.journeys[i] is .Some(journey) {
+            entry.origin_wait_seconds = .Some(journey.start.since(group.ready))
+            entry.journey = .Some(report.Journey.of(timetable, journey))
+        }
+        groups.push(entry)
+    }
+    DemandReport {
+        service_date: demand.day, conditions: timetable.conditions(), totals: assignment.totals, groups,
+        loads: if limits is .Some(capacities) { .Some(Loads.of(timetable, demand, assignment, capacities)) } else { .None },
+    }
+}

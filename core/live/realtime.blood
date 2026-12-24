@@ -1,0 +1,70 @@
+namespace live
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct Message { header: Header, entity: Vec<Entity> }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct Header {
+    gtfs_realtime_version: str
+    incrementality: str = "FULL_DATASET"
+    timestamp: std.json.Value
+    feed_version: Option<str>
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct Entity { id: str, is_deleted: bool = false, trip_update: TripUpdate }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct TripUpdate {
+    trip: Descriptor
+    timestamp: Option<std.json.Value>
+    delay: Option<i64>
+    stop_time_update: Vec<StopUpdate> = []
+    vehicle: Option<Vehicle>
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct Vehicle {
+    id: Option<str>
+    label: Option<str>
+    license_plate: Option<str>
+    wheelchair_accessible: Option<std.json.Value>
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct Descriptor {
+    trip_id: str
+    start_date: clock.Day
+    start_time: Option<str>
+    route_id: Option<str>
+    direction_id: Option<u64>
+    schedule_relationship: TripState = .Scheduled
+}
+
+@derive(Copy, Eq, std.Json)
+@std.Json(rename_all: "SCREAMING_SNAKE_CASE")
+priv enum TripState { Scheduled, Canceled }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct StopUpdate {
+    stop_sequence: Option<u64>
+    stop_id: Option<str>
+    schedule_relationship: StopState = .Scheduled
+    arrival: Option<Event>
+    departure: Option<Event>
+}
+
+@derive(Copy, Eq, std.Json, std.Show)
+@std.Json(rename_all: "SCREAMING_SNAKE_CASE")
+priv enum StopState { Scheduled, Skipped, NoData }
+
+@derive(Copy, std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Event { delay: i64, uncertainty: u64 = 0 }

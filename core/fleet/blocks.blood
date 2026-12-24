@@ -1,0 +1,50 @@
+namespace fleet
+
+@derive(std.Json)
+pub struct Block { pub id: str, pub runs: Vec<DutyRun> = [], pub issues: u64 = 0 }
+
+@derive(std.Json)
+pub struct Blocks {
+    pub version: u64 = 1
+    pub service_date: clock.Day
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    pub turnaround_seconds: u64
+    pub movement_count: u64
+    pub assigned_runs: u64
+    pub unassigned_runs: u64
+    pub excluded_estimates: u64
+    pub ignored_frequency_blocks: u64
+    pub block_count: u64
+    pub issues: u64
+    pub blocks: Vec<Block>
+}
+
+pub fn blocks(timetable: live.Timetable, day: clock.Day, terms: Terms, issues_only: bool) -> Blocks {
+    let work = Work.of(timetable, day, .Blocks, Set.new())
+    work.jobs.sort_by_key { job => job.run.start }
+    let blocks: Vec<Block> = []
+    let slots: Map<str, u64> = Map.new()
+    let latest: Vec<Job> = []
+    for job in work.jobs {
+        let id = timetable.feed.trip(job.run.trip).block.clone() ?? continue
+        let slot = slots.ensure(id.clone(), blocks.len())
+        if slot == blocks.len() {
+            blocks.push(Block { id, runs: [DutyRun.of(timetable, job, .None)] })
+            latest.push(job)
+            continue
+        }
+        let turn = Turn.between(timetable.feed, latest[slot], job, terms)
+        if !(turn.status is .Ready) { blocks[slot].issues += 1 }
+        blocks[slot].runs.push(DutyRun.of(timetable, job, .Some(turn)))
+        latest[slot] = job
+    }
+    let count = blocks.len()
+    let issues = blocks.fold(0) { total, block => total + block.issues }
+    if issues_only { blocks.retain { block => block.issues > 0 } }
+    Blocks {
+        service_date: day, conditions: timetable.conditions(), turnaround_seconds: terms.turnaround, movement_count: terms.moves.count,
+        assigned_runs: work.jobs.len(), unassigned_runs: work.unassigned, excluded_estimates: work.excluded_estimates,
+        ignored_frequency_blocks: work.ignored_blocks, block_count: count, issues, blocks,
+    }
+}

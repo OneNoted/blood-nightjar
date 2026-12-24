@@ -1,0 +1,45 @@
+namespace gtfs
+
+const COLUMNS: str = "stop_id,stop_name,location_type,parent_station,wheelchair_boarding,stop_lat,stop_lon,stop_code"
+
+fn places(stops: str, paths: str = "") -> Places fails { input.Error } {
+    Places.parse(Tables.new().with(.Stops, kit.table(COLUMNS, stops)).with(.Pathways, kit.table(kit.PATHS, paths)))?
+}
+
+fn port(paths: str) -> Places fails { input.Error } {
+    places("A,Rail,,S,1\nB,Hall,3,S\nC,Ferry,,S,1\nS,Port,1,,1\nD,Gate,2,S,0", paths)?
+}
+
+test "platforms may precede the station and override its access" {
+    let port = places("P,Ås East,,S,,1.5,-12.1,0102\nQ,West,0,S,2\nS,Exchange,1,,1\nN,,4,P")?
+    assert port.stop(port.find("S")?).platforms.len() == 2
+    assert port.access(port.find("P")?) == .Yes && port.access(port.find("Q")?) == .No && port.access(port.find("N")?) == .Yes
+    assert port.boarding(port.find("S")?)?.len() == 2 && (try port.find("Z")) is .Err(_)
+    assert port.stop(port.find("P")?).point == .Some(Point { lat: 1.5, lon: -12.1 })
+}
+
+test "coordinates are a complete finite pair on the globe" {
+    for point in ["91,0", "-90.01,0", "0,181", "0,", ",0", "x,4", "0,NaN", "1e9999,0", "inf,0"] {
+        assert (try places("P,Quay,0,,,$point")) is .Err(_)
+    }
+    assert places("P,Quay,0,,,-90,180")?.stops.len() == 1
+}
+
+test "impossible hierarchies and repeated ids are refused" {
+    for rows in ["P,Q,0,S", "P,Q,0,P", "P,Q,2", "P,Q,1,P", "P,Q,5", "P,Q\nP,R", "", "P,Q,4,S\nS,T,1"] {
+        assert (try places(rows)) is .Err(_)
+    }
+}
+
+test "a two-way path becomes two and an exit gate opens in one direction" {
+    let port = port("stairs,A,B,2,1,20\nexit,B,D,7,0,10")?
+    assert port.paths.len() == 3 && port.stop(port.find("B")?).outgoing.len() == 2
+    assert port.stop(port.find("D")?).incoming.len() == 1 && port.stop(port.find("D")?).outgoing.is_empty()
+}
+
+test "incomplete and ambiguous pathways name their line" {
+    for row in ["x,A,A,1,1,1", "x,A,S,1,1,1", "x,A,X,1,1,1", "x,A,C,7,1,20", "x,A,C,1,1,", "x,A,C,1,1,-1", "x,A,C,8,1,1", "x,A,C,1,1,1\nx,B,C,1,0,1"] {
+        let found = try { let _ = port(row)?; "" } catch { error => error.message() }
+        assert found.starts_with("pathways.txt:")
+    }
+}

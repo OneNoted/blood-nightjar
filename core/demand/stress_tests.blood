@@ -1,0 +1,97 @@
+namespace demand
+
+test "a delay starts on the way to a stop and leaves the input alone" {
+    let feed = kit.turning()?
+    let source = live.Timetable { feed, changes: kit.late(feed, 60)? }
+    let delays = kit.delays(source, "T,2,0,9\nT,2,61,1")?
+    assert delays.total_weight == 10 && delays.arrival.text() == "08:11:00" && delays.last_extra() == 61
+    let delayed = live.Timetable { feed, changes: delays.apply(source, 61) }
+    let run = delayed.changes.revisions.values_view()[0].clone()
+    assert run.simulated && run.entity == "live" && run.start.text() == "08:01:00"
+    assert run.calls[0].departure.text() == "08:02:00" && run.calls[1].arrival.text() == "08:12:01" && run.calls[1].departure.text() == "08:13:01"
+    assert source.changes.revisions.values_view()[0].calls[1].arrival.text() == "08:11:00"
+    assert !delays.apply(source, 0).revisions.values_view()[0].simulated
+    let found = fleet.dispatch(delayed, kit.policy(240))?
+    assert found.shifts.len() == 1 && found.shifts[0].start_delay_seconds == 121
+}
+
+test "extra time moves all later calls of a planned run" {
+    let feed = kit.Town { trips: "T,R,D", calls: "T,A,1,8:00:00,8:00:00\nT,B,4,8:11:00,8:12:00\nT,A,8,8:45:00,8:45:00" }.feed()?
+    let source = live.Timetable.of(feed)
+    let changes = kit.delays(source, "T,4,0,1\nT,4,300,1")?.apply(source, 300)
+    let run = changes.revisions.values_view()[0].clone()
+    assert run.entity == "stress/20261225/T" && [call.departure.text() for call in run.calls] == ["08:00:00", "08:17:00", "08:50:00"]
+    assert kit.board(live.Timetable { feed, changes }, "B", kit.from("08:14", 300)?)?[0].at == kit.at("08:17")?
+}
+
+test "samples need one running arrival, growing delays and sane weights" {
+    let feed = kit.turning()?
+    let source = live.Timetable.of(feed)
+    let many = "T,2,0,1"
+    for i in 1..129u64 { many.push("\nT,2,$i,1") }
+    for rows in [
+        "", "T,2,0,1", "T,2,1,1\nT,2,2,1", "T,2,0,1\nT,2,0,1", "T,2,0,1\nT,2,10,1\nT,2,3,1", "T,2,0,1\nU,2,20,1", "T,2,0,1\nT,2,10,0",
+        "T,2,0,999\nT,2,10,2", "T,2,0,10\nT,2,150000,5", "T,1,0,1\nT,1,10,1", "T,3,0,1\nT,3,50,1", "X,2,0,1\nX,2,10,1", many,
+    ] {
+        assert (try kit.delays(source, rows)) is .Err(_)
+    }
+    for entity in [kit.cancelled(), kit.stop_update("{\"stopSequence\":2,\"scheduleRelationship\":\"SKIPPED\"}")] {
+        assert (try kit.delays(live.Timetable { feed, changes: kit.updating(feed, entity)? }, "T,2,0,1\nT,2,60,1")) is .Err(_)
+    }
+}
+
+test "one second beyond the hold limit turns around who arrives in time" {
+    let feed = kit.interchange("B,C,2,181")?
+    let source = live.Timetable.of(feed)
+    let plan = StudyPlan {
+        proposed: kit.policy(0, fleet.Moves.none(), kit.protect(feed, "T,2,BUS,1,71,1")?),
+        demand: kit.groups(feed, "shift,A,D,08:00,30,9,1\nclub,C,D,08:10,9,2,0")?, capacities: kit.capacity(feed, "B,8")?,
+    }
+    let tested = stress(source, plan, kit.delays(source, "T,2,0,5\nT,2,10,2\nT,2,11,3")?)?
+    let risk = tested.stress
+    assert risk.total_weight == 10 && risk.passengers == 11 && risk.searches == 12 && tested.undelayed.proposed.totals.served == 9
+    let held = risk.samples[1].connections[0].clone()
+    assert held.status == .Held && held.extra_seconds == 71 && held.departure.map({ move time => time.text() }) == .Some("08:13:11")
+    assert risk.samples[2].connections[0].status == .TooLate && risk.samples[2].change.same == 2
+    assert risk.baseline.served_weight == 20 && risk.proposed.served_weight == 69 && risk.proposed.step_free_served_weight == 63
+    assert risk.proposed.overload_weight == 7 && risk.proposed.unchecked_weight == 7 && risk.baseline.overload_weight == 0
+    assert risk.proposed.worst_served == 2 && risk.proposed.worst_extra_seconds == 11 && risk.baseline.worst_extra_seconds == 0
+    assert [(group.baseline_weight, group.proposed_weight) for group in risk.groups] == [(0, 7), (10, 3)]
+    assert risk.groups[0].arrivals[1].after == .Some(kit.at("08:20:11")?) && risk.groups[0].arrivals[2].after is .None
+}
+
+test "two policies see the same delays" {
+    let feed = kit.turning()?
+    let source = live.Timetable.of(feed)
+    let policy = kit.policy(240)
+    let plan = StudyPlan {
+        proposed: policy.clone(), baseline: .Some(policy), capacities: Capacities.unknown(),
+        demand: kit.groups(feed, "early,A,B,08:00,12,10,0\nback,B,A,08:15,10,3,0")?,
+    }
+    let risk = stress(source, plan, kit.delays(source, "T,2,0,1\nT,2,1,1\nT,2,121,1")?)?.stress
+    assert risk.passengers == 13 && risk.proposed.served_weight == 23 && risk.baseline.served_weight == 23 && !risk.with_capacity
+    assert risk.samples[1].change.same == 10 && risk.samples[2].change.unavailable == 13 && risk.samples[2].input_arrival.text() == "08:12:01"
+}
+
+test "work that would take too long is refused before the first search" {
+    let feed = kit.turning()?
+    let source = live.Timetable.of(feed)
+    let samples = "T,2,0,1"
+    for i in 1..128u64 { samples.push("\nT,2,$i,1") }
+    let delays = kit.delays(source, samples)?
+    let rows: Vec<str> = ["g$i,A,B,08:${10 + i},20,1,0" for i in 0..20u64]
+    let plan = StudyPlan { proposed: kit.policy(0), demand: kit.groups(feed, std.text.join(rows, "\n"))?, capacities: Capacities.unknown() }
+    assert (try stress(source, plan, delays)) is .Err(Error { problem: .TooManySearches(5120) })
+    let same: Vec<str> = ["g$i,A,B,08:00,20,1,0" for i in 0..157u64]
+    plan.demand = kit.groups(feed, std.text.join(same, "\n"))?
+    assert (try stress(source, plan, delays)) is .Err(Error { problem: .TooManyGroups })
+}
+
+test "a turn that no clock can hold names the delay that caused it" {
+    let feed = kit.turning()?
+    let source = live.Timetable.of(feed)
+    let plan = StudyPlan { proposed: kit.policy(240), demand: kit.groups(feed, "shift,A,B,08:00,20,5,0")?, capacities: Capacities.unknown() }
+    let delays = kit.delays(source, "T,2,0,1\nT,2,143300,1")?
+    let refused = try { let _ = stress(source, plan, delays)?; "" } catch { Error { problem } => problem.text() }
+    assert refused.contains("T #2 +143300s") && refused.contains("48-hour")
+}

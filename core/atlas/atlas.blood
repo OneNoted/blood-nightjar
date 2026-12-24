@@ -1,0 +1,157 @@
+namespace atlas
+
+@derive(std.Json)
+pub struct Trip {
+    pub id: str
+    pub route: gtfs.RouteId
+    pub headsign: str
+    pub wheelchair: gtfs.Access
+    pub bikes: gtfs.Access
+    pub stops: Vec<gtfs.StopId>
+}
+
+@derive(std.Json)
+pub struct Path { pub id: str, pub from: gtfs.StopId, pub to: gtfs.StopId, pub seconds: u64, pub mode: gtfs.PathMode }
+
+@derive(std.Json)
+pub struct Layer {
+    pub name: str
+    pub description: str
+    pub dispatch: Option<live.Projection>
+    pub reference_layer: Option<u64>
+    pub operations: Vec<Operation> = []
+    pub study: Option<demand.Study> = .None
+    pub stress: Option<demand.Stress> = .None
+    pub snapshot_timestamp: Option<u64>
+    pub closures: Vec<live.Closure>
+    pub standard: Panel
+    pub step_free: Option<Panel> = .None
+}
+
+@derive(std.Json)
+pub struct Atlas {
+    pub version: u64 = 1
+    pub start: clock.Instant
+    pub end: clock.Instant
+    pub duration: u64
+    pub timezone: str
+    pub sites: Vec<gtfs.StopId>
+    pub stops: Vec<report.Stop>
+    pub routes: Vec<gtfs.Route>
+    pub trips: Vec<Trip>
+    pub paths: Vec<Path>
+    pub layers: Vec<Layer> = []
+}
+
+pub struct Variant {
+    pub name: str
+    pub description: str
+    pub changes: live.Changes
+    pub policy: Option<Trial> = .None
+    pub reference: Option<u64> = .None
+}
+
+pub struct Trial { pub policy: fleet.Policy, pub demand: Option<demand.Demand> = .None, pub delays: Option<demand.Delays> = .None }
+
+pub struct Options {
+    pub window: clock.Window
+    pub sites: Vec<gtfs.StopId>
+    pub step_free: bool = false
+    pub recovery: bool = false
+    pub capacities: demand.Capacities
+}
+
+pub fn every_site(places: gtfs.Places) -> Vec<gtfs.StopId> {
+    [id for id in places.stops.ids() if places.stop(id).kind is .Platform | .Entrance]
+}
+
+pub fn build(feed: gtfs.Feed, options: Options, variants: Vec<Variant>) -> Atlas fails { Error } {
+    if options.sites.len() < 2 { fail Error { problem: .Few } }
+    if options.sites.len() > MOST_SITES { fail Error { problem: .Many } }
+    for site in options.sites {
+        if feed.stop(site).kind is .Station { fail Error { problem: .Station(feed.stop(site).id.clone()) } }
+    }
+    let atlas = network(feed, options)
+    let budget = Budget {}
+    for variant in variants { atlas.layers.push(build_layer(feed, options, variant, mut budget)?) }
+    atlas
+}
+
+priv fn network(feed: gtfs.Feed, options: Options) -> Atlas {
+    Atlas {
+        start: options.window.from, end: options.window.to, duration: options.window.seconds(), timezone: feed.lines.timezone.clone(),
+        sites: options.sites.clone(), stops: [report.Stop.of(feed.places, id) for id in feed.places.stops.ids()],
+        routes: feed.lines.routes.values(),
+        trips: [Trip {
+            id: trip.id.clone(), route: trip.route, headsign: trip.headsign.clone(), wheelchair: trip.wheelchair, bikes: trip.bikes,
+            stops: [call.stop for call in trip.calls],
+        } for trip in feed.lines.trips.values_view()],
+        paths: [Path { id: path.id.clone(), from: path.from, to: path.to, seconds: path.seconds, mode: path.mode }
+            for path in feed.places.paths.values_view()],
+    }
+}
+
+priv fn build_layer(feed: gtfs.Feed, options: Options, variant: Variant, mut budget: Budget) -> Layer fails { Error } {
+    let source = live.Timetable { feed, changes: variant.changes.clone() }
+    let .Some(trial) = variant.policy else { return panels(source, options, variant, mut budget)? }
+    let dispatch = try { fleet.dispatch(source, trial.policy)? } catch { fleet.Error { problem } => fail Error { problem: .Fleet(problem) } }
+    let projected = live.Timetable { feed, changes: dispatch.apply(source) }
+    let layer = panels(projected, options, variant, mut budget)?
+    layer.reference_layer = variant.reference
+    layer.operations = operations(projected, dispatch, options.window)
+    layer.examine(source, projected, trial, options, mut budget)?
+    layer
+}
+
+priv fn panels(timetable: live.Timetable, options: Options, variant: Variant, mut budget: Budget) -> Layer fails { Error } {
+    let conditions = timetable.conditions()
+    let standard = build_panel(timetable, options.sites, options.window, plan.Rider {}, options.recovery, mut budget)?
+    let step_free: Option<Panel> = if options.step_free {
+        .Some(build_panel(timetable, options.sites, options.window, plan.Rider { step_free: true }, options.recovery, mut budget)?)
+    } else { .None }
+    Layer {
+        name: variant.name.clone(), description: variant.description.clone(), dispatch: conditions.dispatch, reference_layer: .None,
+        snapshot_timestamp: conditions.snapshot_timestamp, closures: conditions.closures, standard, step_free,
+    }
+}
+
+priv fn Layer.examine(mut layer: Layer, source: live.Timetable, projected: live.Timetable, trial: Trial, options: Options,
+    mut budget: Budget) fails { Error } {
+    let riders = trial.demand.clone() ?? return
+    for group in riders.groups {
+        if group.ready < options.window.from || group.latest > options.window.to {
+            fail Error { problem: .OutsideWindow("passenger group '${group.id}'") }
+        }
+    }
+    let .Some(delays) = trial.delays else {
+        spend(mut budget.searches, 2 * riders.batches.len(), .TooManySearches)?
+        layer.study = .Some(demand.compare(source.conditions(), source, projected, riders, options.capacities))
+        return
+    }
+    let arrival = delays.day.at(delays.arrival)
+    if !options.window.contains(arrival) || !options.window.contains(arrival.plus(delays.last_extra())) {
+        fail Error { problem: .OutsideWindow("a sampled arrival") }
+    }
+    spend(mut budget.searches, 2 * riders.batches.len() * delays.samples.len(), .TooManySearches)?
+    let study = demand.StudyPlan { proposed: trial.policy.clone(), demand: riders, capacities: options.capacities.clone() }
+    let tested = try { demand.stress(source, study, delays)? } catch { demand.Error { problem } => fail Error { problem: .Stress(problem) } }
+    layer.study = .Some(tested.undelayed)
+    layer.stress = .Some(tested.stress)
+}
+
+pub fn Atlas.searches(atlas: Atlas) -> u64 {
+    atlas.layers.fold(0) { total, layer => total + layer.searches() }
+}
+
+priv fn Layer.searches(layer: Layer) -> u64 {
+    let trials = if layer.stress is .Some(stress) { stress.searches } else if layer.study is .Some(study) {
+        study.baseline.totals.searches + study.proposed.totals.searches
+    } else { 0 }
+    trials + layer.standard.searches + if layer.step_free is .Some(panel) { panel.searches } else { 0 }
+}
+
+pub fn Atlas.journeys(atlas: Atlas) -> u64 { atlas.layers.fold(0) { total, layer => total + layer.journeys() } }
+
+priv fn Layer.journeys(layer: Layer) -> u64 {
+    layer.standard.journeys.len() + if layer.step_free is .Some(panel) { panel.journeys.len() } else { 0 }
+}

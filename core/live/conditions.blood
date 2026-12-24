@@ -1,0 +1,16 @@
+namespace live
+
+@derive(std.Json)
+pub struct Conditions {
+    pub timezone: str
+    pub snapshot_timestamp: Option<u64>
+    pub closures: Vec<Closure>
+    pub dispatch: Option<Projection>
+}
+
+pub fn Timetable.conditions(timetable: Timetable) -> Conditions {
+    Conditions {
+        timezone: timetable.feed.lines.timezone.clone(), snapshot_timestamp: timetable.changes.timestamp,
+        closures: timetable.changes.closures.notices.clone(), dispatch: timetable.changes.projection,
+    }
+}

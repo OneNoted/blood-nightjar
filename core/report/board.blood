@@ -1,0 +1,116 @@
+namespace report
+
+@derive(std.Json)
+pub struct Board {
+    pub version: u64 = 1
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    pub stop_id: str
+    pub earliest: clock.Instant
+    pub latest: clock.Instant
+    pub departures: Vec<Departure>
+}
+
+@derive(std.Json)
+pub struct Departure {
+    pub stop: Stop
+    pub departure: clock.Instant
+    pub run: Run
+    pub calls: Option<Vec<OnwardCall>>
+}
+
+@derive(std.Json)
+pub struct OnwardCall {
+    pub stop: Stop
+    pub sequence: u64
+    pub arrival: Option<clock.Instant>
+    pub departure: Option<clock.Instant>
+    pub estimated: bool
+    pub status: plan.Dropoff
+}
+
+pub fn board(timetable: live.Timetable, stop: str, window: clock.Window, rider: plan.Rider, limit: u64, calls: bool) -> Board fails { gtfs.Unknown } {
+    let places = timetable.feed.places
+    let found = plan.departures(timetable, places.boarding(places.find(stop)?)?, window, rider, limit)
+    Board {
+        conditions: timetable.conditions(), stop_id: stop.clone(), earliest: window.from, latest: window.to,
+        departures: [Departure {
+            stop: Stop.of(places, row.stop), departure: row.at, run: Run.of(timetable, row.run, row.call, .None, row.estimated),
+            calls: if calls { .Some(onward(timetable, row, rider)) } else { .None },
+        } for row in found],
+    }
+}
+
+priv fn onward(timetable: live.Timetable, departure: plan.Departure, rider: plan.Rider) -> Vec<OnwardCall> {
+    let pattern = plan.pattern(timetable, departure.run, rider)
+    let start = departure.at.minus(pattern[departure.call].departure)
+    [onward_call(timetable.feed.places, pattern[i], start) for i in departure.call + 1..pattern.len()]
+}
+
+priv fn onward_call(places: gtfs.Places, call: plan.Arrival, start: clock.Instant) -> OnwardCall {
+    let arrival = shown(call, start.plus(call.arrival))
+    let departure = shown(call, start.plus(call.departure))
+    let beyond = arrival is .None && !(call.dropoff is .Skipped)
+    OnwardCall {
+        stop: Stop.of(places, call.stop), sequence: call.sequence, arrival, departure, estimated: call.estimated,
+        status: if beyond { .OutsideCalendar } else { call.dropoff },
+    }
+}
+
+priv fn shown(call: plan.Arrival, at: clock.Instant) -> Option<clock.Instant> {
+    if call.dropoff is .Skipped || at > clock.LAST { .None } else { .Some(at) }
+}
+
+@derive(std.Json)
+pub struct Headways {
+    pub version: u64 = 1
+    pub stop_id: str
+    pub earliest: clock.Instant
+    pub latest: clock.Instant
+    @std.Json(flatten: true)
+    pub conditions: live.Conditions
+    pub groups: Vec<LineHeadways>
+}
+
+@derive(std.Json)
+pub struct LineHeadways {
+    pub stop_id: str
+    pub route_id: str
+    pub label: str
+    pub direction_id: Option<u64>
+    pub scheduled_departures: u64
+    pub departures: u64
+    pub estimated_departures: u64
+    pub distinct_times: u64
+    pub first: Option<clock.Instant>
+    pub last: Option<clock.Instant>
+    pub mean_headway_seconds: Option<f64>
+    pub mean_wait_seconds: Option<f64>
+    pub longest_gap_seconds: u64
+    pub gap_start: clock.Instant
+    pub gap_end: clock.Instant
+    pub unserved_tail_seconds: u64
+}
+
+pub fn headways(timetable: live.Timetable, stop: str, window: clock.Window, rider: plan.Rider) -> Headways fails { gtfs.Unknown } {
+    let feed = timetable.feed
+    let stops = feed.places.boarding(feed.places.find(stop)?)?
+    let services = plan.line_services(live.Timetable.of(feed), timetable, stops, window, rider)
+    Headways {
+        stop_id: stop.clone(), earliest: window.from, latest: window.to, conditions: timetable.conditions(),
+        groups: [LineHeadways.of(feed, service, window) for service in services],
+    }
+}
+
+priv fn LineHeadways.of(feed: gtfs.Feed, service: plan.LineService, window: clock.Window) -> LineHeadways {
+    let stats = plan.headways(service.offerings, window)
+    let route = feed.route(service.line.route)
+    LineHeadways {
+        stop_id: feed.stop(service.line.stop).id.clone(), route_id: route.id.clone(), label: route.label.clone(),
+        direction_id: service.line.direction, scheduled_departures: service.scheduled, departures: stats.departures,
+        estimated_departures: stats.estimated, distinct_times: stats.distinct, first: stats.first, last: stats.last,
+        mean_headway_seconds: stats.mean_headway(), mean_wait_seconds: stats.mean_wait(window),
+        longest_gap_seconds: stats.gap.seconds(), gap_start: stats.gap.from, gap_end: stats.gap.to,
+        unserved_tail_seconds: window.to.since(stats.last ?? window.from),
+    }
+}

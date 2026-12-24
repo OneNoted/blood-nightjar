@@ -1,0 +1,145 @@
+namespace input
+
+priv const DIALECT: csv.Options = csv.Options { strict_quotes: true }
+
+pub struct Rows {
+    pub file: str
+    priv text: str
+    priv cursor: csv.Cursor
+    priv record: csv.OwnedRecord
+    priv columns: Map<str, u64>
+    priv line: u64
+}
+
+pub fn Rows.open(file: str, move text: str, required: [str]) -> Rows fails { Error } {
+    let rows = Rows {
+        file: file.clone(), cursor: csv.Cursor.new(csv.bom_len(text), 1), record: csv.OwnedRecord.new(),
+        columns: Map.new(), line: 0, text: move text,
+    }
+    if !rows.advance()? { fail Error { file: file.clone(), problem: .NoHeader } }
+    for i in 0..rows.record.len() {
+        let name = rows.field(i).trim()
+        if name == "" || rows.columns.contains(name) { fail rows.fault(.BadHeader(name)) }
+        rows.columns.insert(move name, i)
+    }
+    for name in required {
+        if !rows.columns.contains(name) { fail Error { file: file.clone(), problem: .MissingColumn(name.clone()) } }
+    }
+    rows
+}
+
+pub fn Rows.open_closed(file: str, move text: str, required: [str], optional: [str]) -> Rows fails { Error } {
+    let rows = Rows.open(file, move text, required)?
+    for name in rows.columns.keys_view() {
+        if !required.any({ known => known == name }) && !optional.any({ known => known == name }) {
+            fail Error { file: file.clone(), problem: .ExtraColumn(name.clone()) }
+        }
+    }
+    rows
+}
+
+pub fn Rows.next(mut rows: Rows) -> bool fails { Error } {
+    if !rows.advance()? { return false }
+    let expected = rows.columns.len()
+    let found = rows.record.len()
+    if found != expected { fail rows.fault(.Fields { expected, found }) }
+    true
+}
+
+priv fn Rows.advance(mut rows: Rows) -> bool fails { Error } {
+    loop {
+        let line = rows.cursor.line
+        let row = try { rows.cursor.next_record(rows.text, DIALECT, mut rows.record)? } catch {
+            csv.Error.UnclosedQuote { line, .. } | csv.Error.BareQuote { line, .. } | csv.Error.TrailingAfterQuote { line, .. }
+                => fail Error { file: rows.file.clone(), line: .Some(line), problem: .Quoting },
+            csv.Error.FieldTooLarge { line, .. } | csv.Error.TooManyFields { line, .. }
+                => fail Error { file: rows.file.clone(), line: .Some(line), problem: .Broken("a record is too large") },
+        }
+        if row is .None { return false }
+        rows.line = line
+        if rows.record.len() == 0 { continue }
+        for i in 0..rows.record.len() {
+            if rows.record.field(i).any({ byte => byte < ' ' }) { fail rows.fault(.ControlCharacter) }
+        }
+        return true
+    }
+}
+
+priv fn Rows.field(rows: Rows, index: u64) -> str { std.text.from_utf8_lossy(rows.record.field(index)) }
+
+pub fn Rows.fault(rows: Rows, move problem: Problem) -> Error {
+    Error { file: rows.file.clone(), line: .Some(rows.line), problem: move problem }
+}
+
+pub fn Rows.line(rows: Rows) -> u64 { rows.line }
+
+pub fn Rows.has(rows: Rows, column: str) -> bool { rows.columns.contains(column) }
+
+pub fn Rows.text(rows: Rows, column: str) -> str {
+    let .Some(index) = rows.columns.get_cloned(column) else { return "" }
+    rows.field(index)
+}
+
+pub fn Rows.optional(rows: Rows, column: str) -> Option<str> {
+    let text = rows.text(column)
+    if text == "" { .None } else { .Some(text) }
+}
+
+pub fn Rows.required(rows: Rows, column: str) -> str fails { Error } {
+    let text = rows.text(column)
+    if text.trim() == "" { fail rows.fault(.Blank(column.clone())) }
+    text
+}
+
+pub fn Rows.number(rows: Rows, column: str, limit: u64) -> u64 fails { Error } {
+    rows.whole(column, rows.required(column)?, limit)?
+}
+
+pub fn Rows.positive(rows: Rows, column: str, limit: u64) -> u64 fails { Error } {
+    let value = rows.number(column, limit)?
+    if value == 0 { fail rows.fault(.Broken("$column must be positive")) }
+    value
+}
+
+pub fn Rows.code(rows: Rows, column: str, limit: u64) -> Option<u64> fails { Error } {
+    let .Some(text) = rows.optional(column) else { return .None }
+    .Some(rows.whole(column, text, limit)?)
+}
+
+priv fn Rows.whole(rows: Rows, column: str, text: str, limit: u64) -> u64 fails { Error } {
+    let value = std.num.parse_u64(text) ?? fail rows.fault(.NotANumber { column: column.clone(), text: text.clone() })
+    if value > limit { fail rows.fault(.TooLarge { column: column.clone(), value, limit }) }
+    value
+}
+
+pub fn Rows.flag(rows: Rows, column: str) -> bool fails { Error } { rows.number(column, 1)? == 1 }
+
+pub fn Rows.decimal(rows: Rows, column: str) -> Option<f64> fails { Error } {
+    let .Some(text) = rows.optional(column) else { return .None }
+    let value = std.num.parse_f64(text) ?? fail rows.malformed(column, text, "a number")
+    if !value.is_finite() { fail rows.malformed(column, text, "a finite number") }
+    .Some(value)
+}
+
+pub fn Rows.time(rows: Rows, column: str) -> clock.Time fails { Error } {
+    let text = rows.required(column)?
+    try { clock.Time.parse(text)? } catch { clock.Invalid { expected, .. } => fail rows.malformed(column, text, expected) }
+}
+
+pub fn Rows.day(rows: Rows, column: str) -> clock.Day fails { Error } {
+    let text = rows.required(column)?
+    try { clock.Day.parse(text)? } catch { clock.Invalid { expected, .. } => fail rows.malformed(column, text, expected) }
+}
+
+pub fn Rows.malformed(rows: Rows, column: str, text: str, expected: str) -> Error {
+    rows.fault(.Malformed { column: column.clone(), text: text.clone(), expected: expected.clone() })
+}
+
+pub fn Rows.known<Id: Copy>(rows: Rows, column: str, ids: Map<str, Id>) -> Id fails { Error } {
+    let id = rows.required(column)?
+    ids.get_cloned(id) ?? fail rows.fault(.Unknown { column: column.clone(), id })
+}
+
+pub fn Rows.repeated(rows: Rows, column: str, id: str) -> Error {
+    rows.fault(.Repeated { column: column.clone(), id: id.clone() })
+}

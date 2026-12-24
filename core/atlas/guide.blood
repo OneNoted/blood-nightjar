@@ -1,0 +1,80 @@
+namespace atlas
+
+pub struct Template { pub page: str, pub style: str, pub client: str }
+
+pub struct Contents { pub data: Option<str> = .None, pub inputs: Option<str> = .None, pub engine: Option<str> = .None }
+
+@derive(Copy, Eq, Hash, std.Name)
+pub enum Slot {
+    @std.Name(text: "{{guide.css}}")
+    Style
+    @std.Name(text: "{{atlas.json}}")
+    Data
+    @std.Name(text: "{{inputs.json}}")
+    Inputs
+    @std.Name(text: "{{nightjar.wasm}}")
+    Engine
+    @std.Name(text: "{{guide.js}}")
+    Client
+}
+
+priv const SLOTS: [Slot; 5] = [.Style, .Data, .Inputs, .Engine, .Client]
+
+pub enum TemplateError { Missing(Slot), Repeated(Slot), NoContent(Slot), ClosesElement(Slot) }
+
+pub fn TemplateError.message(error: TemplateError) -> str {
+    match error {
+        .Missing(slot) => "index.html has no ${slot.name()}",
+        .Repeated(slot) => "index.html has ${slot.name()} more than once",
+        .NoContent(.Engine) => "index.html has a place for {{nightjar.wasm}}, name the library with --engine",
+        .NoContent(slot) => "there is nothing to put at ${slot.name()}",
+        .ClosesElement(slot) => "the file for ${slot.name()} closes its own element",
+    }
+}
+
+pub fn Template.uses(template: Template, slot: Slot) -> bool { template.page.contains(slot.name()) }
+
+pub fn Template.fill(template: Template, contents: Contents) -> str fails { TemplateError } {
+    if std.text.ascii_lower_str(template.style).contains("</style") { fail .ClosesElement(.Style) }
+    if std.text.ascii_lower_str(template.client).contains("</script") { fail .ClosesElement(.Client) }
+    let page = template.page
+    let filled: Set<Slot> = Set.new()
+    let html = ""
+    let from: u64 = 0
+    while next_slot(page, from) is .Some((at, slot)) {
+        if !filled.insert(slot) { fail .Repeated(slot) }
+        html.push(page[from..at])
+        html.push(template.element(slot, contents)?)
+        from = at + slot.name().len()
+    }
+    for slot in [Slot.Style, .Client] {
+        if !filled.contains(slot) { fail .Missing(slot) }
+    }
+    if !filled.contains(.Data) && !filled.contains(.Engine) { fail .Missing(.Data) }
+    html.push(page[from..])
+    html
+}
+
+priv fn next_slot(page: str, from: u64) -> Option<(u64, Slot)> {
+    let nearest: Option<(u64, Slot)> = .None
+    for slot in SLOTS {
+        let at = page.find_from(slot.name(), from) ?? continue
+        if nearest is .Some((other, _)) && other < at { continue }
+        nearest = .Some((at, slot))
+    }
+    nearest
+}
+
+priv fn Template.element(template: Template, slot: Slot, contents: Contents) -> str fails { TemplateError } {
+    match slot {
+        .Style => "<style>${template.style}</style>",
+        .Client => "<script>${template.client}</script>",
+        .Data => data_element("atlas-data", contents.data ?? fail .NoContent(slot)),
+        .Inputs => data_element("inputs", contents.inputs ?? fail .NoContent(slot)),
+        .Engine => "<script type=\"application/octet-stream\" id=\"engine\">${contents.engine ?? fail .NoContent(slot)}</script>",
+    }
+}
+
+priv fn data_element(id: str, json: str) -> str {
+    "<script type=\"application/json\" id=\"$id\">${json.replace("<", "\\u003c")}</script>"
+}

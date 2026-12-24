@@ -1,0 +1,42 @@
+namespace load
+
+pub struct Library { pub texts: Map<str, str> }
+
+pub fn Library.new() -> Library { Library { texts: Map.new() } }
+
+pub fn Library.read(mut library: Library, path: str) -> str needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    if library.texts.get_cloned(path) is .Some(text) { return text }
+    if !(std.sys.Fs.stat(path)?.kind is .File) { fail unusable(path, "this is not a regular file") }
+    let bytes = std.sys.Fs.read(path)?
+    let text = bytes.into_str() ?? fail unusable(path, "this is not UTF-8 text")
+    library.texts.insert(path.clone(), text.clone())
+    text
+}
+
+priv fn Library.has(library: Library, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    library.texts.contains(path) || std.sys.Fs.exists(path)?
+}
+
+priv fn unusable(path: str, rule: str) -> input.Error { input.Error { file: path.clone(), problem: .Broken(rule.clone()) } }
+
+priv const FEED: [gtfs.Table; 10] = [
+    .Stops, .Routes, .Trips, .StopTimes, .Calendar, .CalendarDates, .Agency, .Frequencies, .Pathways, .Transfers,
+]
+
+pub fn Library.tables(mut library: Library, folder: str, wanted: [gtfs.Table]) -> gtfs.Tables needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    let tables = gtfs.Tables.new()
+    for table in wanted {
+        let path = std.path.join(folder, table.file())
+        if library.has(path)? { tables.texts.insert(table.file(), library.read(path)?) }
+    }
+    if tables.texts.is_empty() { fail unusable(folder, "no GTFS tables here, such as ${wanted[0].file()}") }
+    tables
+}
+
+pub fn Library.feed(mut library: Library, folder: str) -> gtfs.Feed needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    gtfs.Feed.parse(library.tables(folder, FEED)?)?
+}
+
+pub fn Library.shapes(mut library: Library, folder: str, lines: gtfs.Lines) -> gtfs.Shapes needs { std.sys.Fs } fails { input.Error, std.sys.IoError } {
+    gtfs.Shapes.parse(library.tables(folder, [.Stops, .Shapes])?, lines)?
+}

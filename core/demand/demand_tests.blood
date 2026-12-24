@@ -1,0 +1,100 @@
+namespace demand
+
+test "groups share a search but keep their own budget" {
+    let feed = kit.interchange("B,C,2,120")?
+    let rows = "short,A,D,08:00,18,5,0\nregular,A,D,08:00,19,10,0\ntrain,A,B,08:00,11,2,0\naccess,A,D,08:00,19,3,1\nwalk,G,C,08:02,2,4,0"
+    let found = serve(live.Timetable.of(feed), kit.groups(feed, rows)?, .None)
+    let totals = found.totals
+    assert totals.searches == 3 && totals.passengers == 24 && totals.served == 19 && totals.unserved == 5
+    assert totals.step_free_passengers == 3 && totals.step_free_served == 3 && totals.boardings == 28
+    assert totals.walk_seconds == 13 * 60 + 4 * 105 && totals.wait_seconds == 15 * 120 + 13 * 60 && totals.ride_seconds == 15 * 480 + 13 * 420
+    assert found.groups[0].journey is .None && found.groups[1].origin_wait_seconds == .Some(120)
+    assert found.groups[1].journey.clone().map({ move journey => (journey.arrival.time().text(), journey.wait_seconds) }) == .Some(("08:19:00", 60))
+    assert found.groups[4].journey.clone().map({ move journey => journey.rides }) == .Some(0)
+}
+
+test "a station stands for its platforms and a closure strands only those it concerns" {
+    let feed = kit.interchange("B,C,2,120")?
+    let changes = kit.closing(feed, "trip,BUS,Cancelled")?
+    let found = serve(live.Timetable { feed, changes }, kit.groups(feed, "platform,A,S,08:00,10,1,0\nclinic,S,D,08:05,20,8,1")?, .None)
+    assert found.totals.served == 1 && found.totals.step_free_served == 0 && found.groups[1].journey is .None
+}
+
+test "groups may travel past midnight on estimated runs" {
+    let feed = kit.frequent("T,24:00:00,25:00:00,900,0")?
+    let found = serve(live.Timetable.of(feed), kit.groups(feed, "night,A,C,24:01,27,6,0")?, .None)
+    assert found.totals.estimated_passengers == 6 && found.totals.wait_seconds == 6 * 14 * 60
+    assert found.groups[0].ready.iso() == "2026-12-26T00:01:00" && found.groups[0].latest.iso() == "2026-12-26T00:28:00"
+}
+
+test "groups without a name, a budget or a possible trip are refused" {
+    let feed = kit.turning()?
+    for rows in [
+        "", "g,A,A,08:01,10,1,0", "bad,A,Z,08:00,10,1,0", "x,A,B,48:00,10,1,0", "x,A,B,08:00,,1,1", "x,A,B,08:00,0,1,1", "x,A,B,08:00,5,0,1",
+        "x,A,B,08:00,5,1,2", "x,A,B,08:00,5,1000001,1", "x,A,B,08:00,5,1,1\nx,A,B,09:00,5,2,0", ",A,B,08:00,5,1,1",
+    ] {
+        let found = try { let _ = kit.groups(feed, rows)?; "" } catch { input.Error { file, .. } => file }
+        assert found == "demand.csv"
+    }
+}
+
+fn loaded(feed: gtfs.Feed, changes: live.Changes, rows: str, capacities: Capacities) -> Loads fails { input.Error, NotFound } {
+    serve(live.Timetable { feed, changes: changes.clone() }, kit.groups(feed, rows)?, .Some(capacities.clone())).loads.get()?
+}
+
+test "people leave before others board, and only those who stay sit through the stop" {
+    let feed = kit.frequent("T,08:00:00,09:00:00,900,1")?
+    let rows = "full,A,C,08:00,20,7,0\nfirst,A,B,08:00,20,5,0\nsecond,B,C,08:06,10,6,0"
+    let found = loaded(feed, live.Changes.none(), rows, kit.capacity(feed, "R,10")?)?
+    let run = found.runs[0].clone()
+    assert found.runs.len() == 1 && found.checked_runs == 1 && found.overloaded_runs == 1 && found.peak_excess == 3
+    assert run.peak == 13 && run.boardings == 18 && run.peak_sequence == 2 && run.passenger_seconds == 9360
+    assert [(call.boardings, call.alightings, call.onward) for call in run.calls] == [(12, 0, 12), (6, 5, 13), (0, 13, 0)]
+    assert found.excess_passenger_seconds == 1740
+    assert loaded(feed, live.Changes.none(), rows, kit.capacity(feed, "R,5")?)?.excess_passenger_seconds == 7 * 420 + 2 * 60 + 8 * 300
+}
+
+test "every run of a frequency has its own load and its real times" {
+    let feed = kit.frequent("T,24:00:00,24:30:00,900,1\nT,24:30:00,25:00:00,900,0")?
+    let changes = kit.updating(feed, kit.entity("later", ",\"startTime\":\"24:15:00\"", ",\"delay\":120"))?
+    let rows = "early,A,C,24:00,30,6,0\nlate,A,C,24:05,30,4,0\napprox,A,C,24:25,30,2,0"
+    let found = loaded(feed, changes, rows, Capacities.unknown())?
+    assert found.checked_runs == 0 && [run.peak for run in found.runs] == [6, 4, 2] && found.runs[2].estimated
+    assert found.runs[1].start_time.text() == "24:15:00" && found.runs[1].calls[0].departure.text() == "24:17:00"
+    assert found.runs[1].calls[2].arrival.text() == "24:30:00" && found.runs[1].service_date == kit.christmas()
+}
+
+test "nobody gets off at a skipped stop" {
+    let feed = kit.line()?
+    let changes = kit.updating(feed, kit.stop_update("{\"stopSequence\":4,\"scheduleRelationship\":\"SKIPPED\"}"))?
+    let found = loaded(feed, changes, "pass,A,C,08:00,20,8,0\nskip,A,B,08:00,20,3,0", kit.capacity(feed, "R,8")?)?
+    let middle = found.runs[0].calls[1].clone()
+    assert middle.skipped && middle.onward == 8 && middle.alightings == 0 && found.overloaded_runs == 0
+    for rows in ["", "R,", "R,0", "R,10\nR,20", "Z,20", "R,-1", "R,1000001"] { assert (try kit.capacity(feed, rows)) is .Err(_) }
+}
+
+test "holding a bus helps some, costs others and fills the bus" {
+    let feed = kit.interchange("B,C,2,181")?
+    let rows = "long,A,D,08:00,60,4,0\ngain,A,D,08:00,30,9,1\nlost,C,D,08:10,9,2,0\nlater,C,D,08:10,15,3,1\nsame,A,B,08:00,10,5,0\nneither,D,A,08:00,30,2,0"
+    let found = study(live.Timetable.of(feed), StudyPlan {
+        proposed: kit.policy(0, fleet.Moves.none(), kit.protect(feed, "T,2,BUS,1,61,1")?), demand: kit.groups(feed, rows)?,
+        capacities: kit.capacity(feed, "B,10")?,
+    })?
+    let change = found.change
+    assert found.baseline.totals.served == 14 && found.proposed.totals.served == 21 && change.comparable == 12
+    assert change.earlier == 4 && change.later == 3 && change.same == 5 && change.gained == 9 && change.lost == 2 && change.unavailable == 2
+    assert change.saved_seconds == 4 * 2399 && change.added_seconds == 3 * 61 && change.net_saved_seconds == 9413
+    assert found.step_free.gained == 9 && found.step_free.later == 3 && found.step_free.comparable == 3
+    assert [row.outcome for row in found.groups] == [.Earlier, .Gained, .Lost, .Later, .Same, .Unavailable]
+    assert found.groups[0].arrival_change_seconds == .Some(-2399) && found.groups[1].before is .None && found.groups[2].after is .None
+    let loads = found.proposed.loads.clone().get()?
+    assert loads.overloaded_runs == 1 && loads.excess_passenger_seconds == 6 * 420 && loads.peak_excess == 6 && loads.peaks.len() == 2 && loads.checked_runs == 1
+}
+
+test "a policy that changes nothing gains nothing" {
+    let feed = kit.turning()?
+    let same = kit.policy(0)
+    let groups = kit.groups(feed, "arrives,A,B,08:00,30,12,0\nmisses,A,B,08:30,1,3,0")?
+    let found = study(live.Timetable.of(feed), StudyPlan { proposed: same.clone(), baseline: .Some(same), demand: groups, capacities: Capacities.unknown() })?
+    assert found.change.same == 12 && found.change.unavailable == 3 && found.change.net_saved_seconds == 0 && found.baseline.loads is .None
+}

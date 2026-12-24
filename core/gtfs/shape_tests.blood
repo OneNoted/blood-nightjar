@@ -1,0 +1,36 @@
+namespace gtfs
+
+fn measured(vertices: str, distances: (str, str)) -> (Shapes, Trip) fails { input.Error } {
+    let town = kit.Town {
+        trips: "T,R,D,1,,,,X", calls: "T,A,1,8:00:00,8:00:00,,,,${distances.0}\nT,B,2,8:05:00,8:05:00,,,,${distances.1}",
+    }
+    let tables = town.tables().with(.Shapes, kit.table("shape_id,shape_pt_sequence,shape_pt_lat,shape_pt_lon,shape_dist_traveled", vertices))
+    let feed = Feed.parse(tables)?
+    (Shapes.parse(tables, feed.lines)?, feed.lines.trips.values_view()[0].clone())
+}
+
+fn ride(distances: (str, str)) -> Option<Vec<Point>> fails { input.Error } {
+    let (shapes, trip) = measured("X,40,4,0,20\nY,1,1,2\nX,5,0,0,0\nY,2,2,3\nX,22,0,4,10", distances)?
+    shapes.between(trip, 0, 1)
+}
+
+test "a ride follows its shape between recorded distances" {
+    let line = ride(("2.5", "15"))? ?? []
+    assert line == [Point { lat: 0.0, lon: 1.0 }, Point { lat: 0.0, lon: 4.0 }, Point { lat: 2.0, lon: 2.0 }]
+    assert (ride(("2.5", "7.5"))? ?? []) == [Point { lat: 0.0, lon: 1.0 }, Point { lat: 0.0, lon: 3.0 }]
+    assert (ride(("10", "20"))? ?? []) == [Point { lat: 0.0, lon: 4.0 }, Point { lat: 4.0, lon: 0.0 }]
+}
+
+test "a ride without two distinct distances has no line of its own" {
+    assert ride(("10", "10"))? is .None && ride(("", "10"))? is .None
+    let (shapes, trip) = measured("X,1,1,2,0\nX,2,2,3\nX,3,3,4,5", ("0", "5"))?
+    assert shapes.between(trip, 0, 1) is .None
+}
+
+test "damaged shapes and rides beyond them are refused" {
+    assert (try measured("X,1,1,2,0", ("0", "1"))) is .Err(_)
+    for bad in ["X,1,2,3,4", "X,2,0,181,4", "X,2,0,0,-1", "X,2,0,0,0", "X,2,90,0,1", "X,2,0,0,nan"] {
+        assert (try measured("X,1,1,2,1\n$bad", ("1", "1"))) is .Err(_)
+    }
+    assert (try ride(("0", "22"))) is .Err(_) && (try measured("Z,1,0,0,0\nZ,2,1,1,1", ("0", "1"))) is .Err(_)
+}

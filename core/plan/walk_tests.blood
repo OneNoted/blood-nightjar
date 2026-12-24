@@ -1,0 +1,69 @@
+namespace plan
+
+fn walk(feed: gtfs.Feed, from: str, to: str, step_free: bool = false, direction: Direction = .Forward) -> Option<(u64, str)> fails { gtfs.Unknown } {
+    let places = feed.places
+    let goals = places.endpoint(places.find(to)?)?
+    let walks = Walks.from(places, live.Closures.none(), places.endpoint(places.find(from)?)?, direction, step_free)
+    for step in walks.order {
+        if goals.contains(step.stop) {
+            return .Some((step.seconds, std.text.join([places.path(id).id.clone() for id in walks.paths_to(places, step)], " ")))
+        }
+    }
+    .None
+}
+
+test "walks take the fastest chain, avoid circles and respect one-way exits" {
+    let feed = kit.choosy("long,B,C,1,1,200\nstairs,B,G,2,1,20\nlift,B,G,5,1,70\npier,G,C,1,1,50\nexit,G,A,7,0,10", "")?
+    assert walk(feed, "B", "C")? == .Some((70, "stairs pier")) && walk(feed, "B", "C", true)? == .Some((120, "lift pier"))
+    assert walk(feed, "S", "A")? == .Some((30, "stairs exit")) && walk(feed, "A", "G")? is .None && walk(feed, "G", "G")? == .Some((0, ""))
+}
+
+test "a walk found backwards lists its paths forwards, also when they take no time" {
+    let feed = kit.choosy("gate,A,B,6,0,0\npier,B,C,1,0,60", "")?
+    assert walk(feed, "C", "A", false, .Backward)? == .Some((60, "gate pier")) && walk(feed, "C", "A")? is .None
+}
+
+fn changes(feed: gtfs.Feed, stop: str, step_free: bool = false) -> Vec<(str, u64, Option<u64>, bool)> fails { gtfs.Unknown } {
+    [(feed.stop(way.stop).id.clone(), way.walk, way.change, way.transfer_only)
+        for way in crossings(live.Timetable.of(feed), kit.stop(feed, stop)?, .Forward, step_free)]
+}
+
+test "a minimum includes the walk instead of adding to it" {
+    let feed = kit.choosy("P,B,C,1,1,60", "B,C,2,90\nS,S,2,120\nC,B,2,30")?
+    assert changes(feed, "B")? == [("B", 0, .Some(120), false), ("C", 60, .Some(90), false)]
+    assert changes(feed, "C")? == [("C", 0, .Some(120), false), ("B", 60, .Some(60), false)]
+}
+
+test "a ban stops the change, not the walk" {
+    let feed = kit.choosy("P,B,C,1,1,60", "S,S,3\nC,B,1")?
+    assert changes(feed, "B")? == [("B", 0, .None, false), ("C", 60, .None, false)] && walk(feed, "B", "C")? == .Some((60, "P"))
+    assert changes(feed, "C")?[1] == ("B", 60, .Some(60), false)
+}
+
+test "a transfer time without a path is no walk and never step-free" {
+    let feed = kit.choosy("", "B,C,2,45")?
+    assert changes(feed, "B")? == [("B", 0, .Some(0), false), ("C", 45, .Some(45), true)]
+    assert changes(feed, "B", true)?.len() == 1 && walk(feed, "B", "C")? is .None
+}
+
+test "a closed path does not turn its transfer time into a shortcut" {
+    let feed = kit.interchange("B,C,2,60")?
+    let closed = live.Timetable { feed, changes: kit.closing(feed, "pathway,P,Bridge replacement")? }
+    assert crossings(closed, kit.stop(feed, "B")?, .Forward, false).len() == 1
+}
+
+fn rules(feed: gtfs.Feed, at: str, before: str, after: str, step_free: bool = false) -> Vec<(str, Option<Passage>)> fails { gtfs.Unknown } {
+    let stops = feed.places.boarding(kit.stop(feed, at)?)?
+    [(feed.stop(rule.to).id.clone(), rule.passage) for rule in change_rules(feed, stops, kit.trip(feed, before)?, kit.trip(feed, after)?, step_free)]
+}
+
+test "the rule for two trips is the one the planner uses" {
+    let feed = kit.choosy("P,B,C,1,1,60", "S,S,3\nB,C,2,210,R,B\nB,C,2,30,,,GOOD,FIRST\nB,C,3,,,,BAD,FIRST")?
+    assert rules(feed, "S", "GOOD", "FIRST")? == [("C", .Some(Passage { walk: 60, change: 60 }))]
+    assert rules(feed, "B", "GOOD", "LAST", true)? == [("C", .Some(Passage { walk: 60, change: 210 }))]
+    assert rules(feed, "S", "BAD", "FIRST")? == [("C", .None)]
+    assert rules(feed, "A", "BAD", "FIRST")?.is_empty() && rules(feed, "D", "FIRST", "GOOD")?.is_empty()
+    let bare = kit.choosy("", "B,C,2,70,,,GOOD,FIRST")?
+    assert rules(bare, "S", "GOOD", "FIRST")? == [("C", .Some(Passage { walk: 70, change: 70 }))]
+    assert rules(bare, "S", "GOOD", "FIRST", true)? == [("C", .None)] && rules(bare, "S", "BAD", "FIRST")? == [("C", .None)]
+}

@@ -1,0 +1,124 @@
+namespace gtfs
+
+@derive(Copy, Eq, Ord, Hash, std.arena.Ordinal, std.Json)
+@std.Json(transparent)
+pub struct StopId { pub index: u64 }
+
+@derive(Copy, Eq, std.Json)
+pub struct Point { pub lat: f64, pub lon: f64 }
+
+@derive(Copy, Eq, std.Name, std.arena.Ordinal)
+pub enum StopKind {
+    @std.Name(text: "stop")
+    Platform
+    Station
+    Entrance
+    Node
+    @std.Name(text: "boarding area")
+    BoardingArea
+}
+
+pub struct Stop {
+    pub id: str
+    pub name: str
+    pub code: Option<str> = .None
+    pub kind: StopKind = .Platform
+    pub wheelchair: Access = .Unknown
+    pub point: Option<Point> = .None
+    pub parent: Option<StopId> = .None
+    pub platforms: Vec<StopId> = []
+    pub outgoing: Vec<PathId> = []
+    pub incoming: Vec<PathId> = []
+}
+
+pub struct Places {
+    pub stops: std.arena.Arena<StopId, Stop> = std.arena.Arena.new()
+    pub paths: std.arena.Arena<PathId, Path> = std.arena.Arena.new()
+    pub by_id: Map<str, StopId> = Map.new()
+    pub path_ids: Set<str> = Set.new()
+}
+
+pub fn Places.stop(places: Places, id: StopId) -> view Stop { places.stops.at_view(id) }
+
+pub fn Places.path(places: Places, id: PathId) -> view Path { places.paths.at_view(id) }
+
+pub fn Places.find(places: Places, id: str) -> StopId fails { Unknown } {
+    places.by_id.get_cloned(id) ?? fail Unknown { id: id.clone(), missing: .Stop }
+}
+
+pub fn Places.boarding(places: Places, id: StopId) -> Vec<StopId> fails { Unknown } {
+    let stop = places.stop(id)
+    if stop.kind is .Platform { return [id] }
+    if stop.kind is .Station && !stop.platforms.is_empty() { return stop.platforms.clone() }
+    fail Unknown { id: stop.id.clone(), missing: .Platforms }
+}
+
+pub fn Places.endpoint(places: Places, id: StopId) -> Vec<StopId> fails { Unknown } {
+    if places.stop(id).kind is .Station { places.boarding(id)? } else { [id] }
+}
+
+pub fn Places.access(places: Places, id: StopId) -> Access {
+    let stop = places.stop(id)
+    while stop.wheelchair is .Unknown { stop = places.stop(stop.parent ?? return .Unknown) }
+    stop.wheelchair
+}
+
+priv struct ParentLink { child: StopId, parent: str, line: u64 }
+
+pub fn Places.parse(tables: Tables) -> Places fails { input.Error } {
+    let places = Places {}
+    let links: Vec<ParentLink> = []
+    let rows = open(tables, .Stops, ["stop_id", "stop_name"])?
+    while rows.next()? {
+        let id = rows.required("stop_id")?
+        if places.by_id.contains(id) { fail rows.repeated("stop_id", id) }
+        let kind: StopKind = std.arena.Ordinal.of(rows.code("location_type", 4)? ?? 0)
+        let child = places.stops.next_id()
+        if rows.optional("parent_station") is .Some(parent) {
+            links.push(ParentLink { child, parent, line: rows.line() })
+        } else if !(kind is .Platform | .Station) {
+            fail rows.fault(.Broken("a location of type ${std.arena.Ordinal.index(kind)} needs a parent_station"))
+        }
+        let named = kind is .Platform | .Station | .Entrance
+        places.by_id.insert(id.clone(), child)
+        let _ = places.stops.alloc(Stop {
+            id, name: if named { rows.required("stop_name")? } else { rows.text("stop_name") },
+            code: rows.optional("stop_code"), kind, wheelchair: access(rows, "wheelchair_boarding")?, point: point(rows, "stop")?,
+        })
+    }
+    if places.stops.is_empty() { fail input.Error { file: rows.file.clone(), problem: .NoRows } }
+    for link in links { places.adopt(link)? }
+    if tables.has(.Pathways) { read_paths(mut places, tables)? }
+    places
+}
+
+priv fn point(rows: input.Rows, prefix: str) -> Option<Point> fails { input.Error } {
+    let lat = coordinate(rows, "${prefix}_lat", 90.0)?
+    let lon = coordinate(rows, "${prefix}_lon", 180.0)?
+    if lat is .None && lon is .None { return .None }
+    if lat is .Some(lat) && lon is .Some(lon) { return .Some(Point { lat, lon }) }
+    fail rows.fault(.Broken("latitude and longitude go together"))
+}
+
+priv fn coordinate(rows: input.Rows, column: str, limit: f64) -> Option<f64> fails { input.Error } {
+    let .Some(value) = rows.decimal(column)? else { return .None }
+    if value < -limit || value > limit { fail rows.malformed(column, rows.text(column), "at most $limit either way") }
+    .Some(value)
+}
+
+priv fn Places.adopt(mut places: Places, link: ParentLink) fails { input.Error } {
+    let file = Table.Stops.file()
+    let parent = places.by_id.get_cloned(link.parent) ?? fail input.Error {
+        file, line: .Some(link.line), problem: .Unknown { column: "parent_station", id: link.parent.clone() },
+    }
+    let kind = places.stop(link.child).kind
+    let holder = places.stop(parent).kind
+    let fits = if kind is .BoardingArea { holder is .Platform } else { holder is .Station }
+    if kind is .Station || !fits {
+        fail input.Error {
+            file, line: .Some(link.line), problem: .Broken("${link.parent} cannot be the parent_station of a ${kind.name()}"),
+        }
+    }
+    places.stops.update_at(link.child) { mut stop => stop.parent = .Some(parent) }
+    if kind is .Platform { places.stops.update_at(parent) { mut stop => stop.platforms.push(link.child) } }
+}

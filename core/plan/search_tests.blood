@@ -1,0 +1,286 @@
+namespace plan
+
+const BOTH: [Direction; 2] = [.Forward, .Backward]
+
+fn best(feed: gtfs.Feed, from: str, to: str, query: Query) -> Option<Journey> fails { gtfs.Unknown } {
+    kit.journeys(live.Timetable.of(feed), from, to, query)?.get_cloned(0)
+}
+
+fn must(feed: gtfs.Feed, from: str, to: str, query: Query) -> Journey fails { gtfs.Unknown, kit.Lost } {
+    kit.journey(live.Timetable.of(feed), from, to, query)?
+}
+
+test "a change can beat a direct trip and waits after the walk" {
+    let feed = kit.interchange("B,C,2,120")?
+    let query = Query { window: kit.morning()? }
+    let journey = must(feed, "A", "D", query)?
+    assert journey.end == kit.at("08:19")? && journey.rides == 2 && journey.walk == 60 && journey.legs.len() == 3
+    let gate = must(feed, "G", "D", query)?
+    assert gate.walk == 105 && gate.rides == 1 && gate.start == kit.at("08:10:15")? && gate.legs[0].end == gate.legs[1].start
+    let station = must(feed, "A", "S", query)?
+    assert feed.stop(station.to).id == "B" && station.end == kit.at("08:10")?
+}
+
+test "missing by one second or a banned change leaves the direct ride" {
+    for rule in ["B,C,2,121", "B,C,3"] {
+        let feed = kit.interchange(rule)?
+        let query = Query { window: kit.morning()? }
+        assert must(feed, "A", "D", query)?.rides == 1 && must(feed, "A", "C", query)?.walk == 60
+        assert best(feed, "A", "D", Query { window: kit.from("08:00", 3599)? })? is .None
+        assert (try best(feed, "A", "Z", query)) is .Err(_)
+    }
+}
+
+test "boarding rules apply where a passenger gets on or off, never on the way" {
+    let feed = kit.Town {
+        trips: "T,R,D,1", calls: "T,A,1,8:01:00,8:01:00\nT,B,2,8:05:00,8:06:00,1,1\nT,D,3,8:10:00,8:10:00", transfers: "B,B,3",
+    }.feed()?
+    let query = Query { window: kit.morning()? }
+    assert must(feed, "A", "D", query)?.legs.len() == 1 && must(feed, "G", "G", query)?.legs.is_empty()
+    assert best(feed, "A", "B", query)? is .None && best(feed, "B", "D", query)? is .None
+}
+
+test "events at the same second work in any file order and circles end" {
+    let feed = kit.Town {
+        trips: "L,B,D\nM,B,D\nF,R,D", paths: "cycle,D,A,1,0,0",
+        calls: "L,C,1,8:00:00,8:00:00\nL,D,2,8:00:00,8:00:00\nM,B,1,8:00:00,8:00:00\nM,C,2,8:00:00,8:00:00\nF,A,1,8:00:00,8:00:00\nF,B,2,8:00:00,8:00:00",
+    }.feed()?
+    let journey = must(feed, "A", "D", Query { window: kit.from("08:00", 0)? })?
+    assert journey.rides == 3 && journey.seconds() == 0
+}
+
+test "a transfer-only link leads neither into nor out of a journey" {
+    let feed = kit.Town {
+        trips: "T,R,D\nU,B,D", transfers: "B,C,2,60",
+        calls: "T,A,1,8:00:00,8:00:00\nT,B,2,8:05:00,8:05:00\nU,C,1,8:06:00,8:06:00\nU,D,2,8:12:00,8:12:00",
+    }.feed()?
+    let query = Query { window: kit.morning()? }
+    assert must(feed, "A", "D", query)?.walk == 60 && best(feed, "B", "D", query)? is .None && best(feed, "A", "C", query)? is .None
+}
+
+test "the next run of a frequency counts from the boarding stop" {
+    let feed = kit.frequent("T,08:00:00,09:00:00,600,0")?
+    let journey = must(feed, "B", "C", Query { window: kit.from("08:08:01", 1800)? })?
+    assert journey.start == kit.at("08:18")? && journey.end == kit.at("08:23")? && journey.is_estimated()
+}
+
+test "the latest departure keeps exact transfer times and forward legs" {
+    let feed = kit.interchange("B,C,2,120")?
+    let journey = must(feed, "A", "D", kit.due("08:19")?)?
+    assert journey.start == kit.at("08:02")? && journey.end == kit.at("08:19")? && journey.legs.len() == 3
+    assert journey.legs[1].start == kit.at("08:10")? && journey.legs[1].end == kit.at("08:11")?
+    assert best(feed, "A", "D", kit.due("08:18:59")?)? is .None && best(kit.interchange("B,C,2,121")?, "A", "D", kit.due("08:19")?)? is .None
+}
+
+test "arriving by a time follows one-way entrances and the first walk" {
+    let feed = kit.interchange("")?
+    let journey = must(feed, "G", "D", kit.due("08:25")?)?
+    assert journey.start == kit.at("08:10:15")? && journey.end == kit.at("08:19")? && journey.walk == 105
+    assert best(feed, "C", "G", kit.due("08:25")?)? is .None
+    let train = must(feed, "A", "C", kit.due("08:50")?)?
+    assert train.legs[0].end == train.legs[1].start && train.end == kit.at("08:11")?
+    let walk = must(feed, "G", "C", kit.due("08:30")?)?
+    assert walk.end == kit.at("08:30")? && must(feed, "G", "C", Query { window: kit.morning()? })?.start == kit.at("08:00")?
+}
+
+test "the last run before a deadline is found to the second" {
+    let feed = kit.frequent("T,08:00:00,09:00:00,600,1")?
+    assert must(feed, "B", "C", kit.due("08:33")?)?.start == kit.at("08:28")?
+    assert must(feed, "B", "C", kit.due("08:32:59")?)?.start == kit.at("08:18")?
+    assert must(feed, "A", "C", kit.due("09:20")?)?.start == kit.at("08:50")?
+}
+
+test "step-free travel needs confirmed access at both ends, not on the way" {
+    let town = kit.Town { trips: "T,R,D,1", calls: "T,A,1,8:00:00,8:00:00\nT,E,2,8:06:00,8:06:00\nT,D,3,8:10:00,8:10:00" }
+    let query = Query { window: kit.morning()?, rider: Rider { step_free: true } }
+    let feed = town.feed()?
+    assert best(feed, "A", "D", query)? is .Some(_) && best(feed, "A", "E", query)? is .None && best(feed, "E", "D", query)? is .None
+    town.trips = "T,R,D"
+    assert best(town.feed()?, "A", "D", query)? is .None
+}
+
+test "a lift changes the best journey, a bicycle needs permission" {
+    let town = kit.Town {
+        trips: "T,R,D,1\nU,B,D,1\nV,B,D,1,1", paths: "stairs,B,C,2,1,30\nlift,B,C,5,1,90",
+        calls: "T,A,1,8:00:00,8:00:00\nT,B,2,8:10:00,8:10:00\nU,C,1,8:11:00,8:11:00\nU,D,2,8:20:00,8:20:00\nV,A,1,8:00:00,8:00:00\nV,D,2,8:30:00,8:30:00",
+    }
+    let feed = town.feed()?
+    let query = Query { window: kit.morning()? }
+    let fast = must(feed, "A", "D", query)?
+    assert fast.rides == 2 && fast.walk == 30
+    for rider in [Rider { step_free: true }, Rider { bike: true }, Rider { step_free: true, bike: true }] {
+        let through = must(feed, "A", "D", Query { rider, ..query })?
+        assert through.rides == 1 && through.walk == 0
+    }
+    town.trips = "T,R,D,1\nU,B,D,1\nV,B,D,1"
+    assert best(town.feed()?, "A", "D", Query { rider: Rider { bike: true }, ..query })? is .None
+}
+
+test "limits on changes count once and only between rides" {
+    let feed = kit.interchange("B,C,2,90")?
+    let query = Query { window: kit.morning()?, limits: Limits { change: 120, rides: 2 } }
+    assert must(feed, "A", "D", query)?.rides == 2
+    assert must(feed, "A", "D", Query { limits: Limits { change: 121 }, ..query })?.rides == 1
+    let walker = Query { limits: Limits { rides: 0 }, ..query }
+    assert best(feed, "A", "D", walker)? is .None && best(feed, "G", "C", walker)? is .Some(_)
+    assert best(feed, "A", "D", Query { limits: Limits { rides: 1 }, ..kit.due("08:19")? })? is .None
+    let patient = Query { limits: Limits { change: 3600, buffer: 3600 }, ..query }
+    assert must(feed, "G", "D", patient)?.walk == 105 && must(feed, "A", "C", patient)?.walk == 60
+}
+
+test "avoiding estimates still allows riding past them" {
+    let query = Query { window: kit.morning()?, rider: Rider { scheduled_only: true } }
+    let feed = kit.Town { trips: "T,R,D,1", calls: "T,A,1,8:00:00,8:00:00\nT,B,2,,,,,0\nT,C,3,8:10:00,8:10:00" }.feed()?
+    assert best(feed, "A", "C", query)? is .Some(_) && best(feed, "B", "C", query)? is .None && best(feed, "A", "B", query)? is .None
+    let mixed = kit.frequent("T,08:00:00,08:30:00,600,0\nT,08:30:00,09:00:00,900,1")?
+    assert must(mixed, "A", "C", query)?.start == kit.at("08:30")?
+}
+
+fn label(second: u64, rides: u64, walk: u64, trace: u64) -> Label {
+    Label { at: clock.Instant { second }, rides, walk, trace: TraceId { index: trace } }
+}
+
+test "a label goes when another is as good in every way, and ties keep the first" {
+    let labels: Vec<Label> = []
+    assert keep(mut labels, label(40, 1, 10, 2), .Forward) && keep(mut labels, label(30, 2, 0, 3), .Forward)
+    assert !keep(mut labels, label(40, 1, 10, 4), .Forward) && keep(mut labels, label(35, 1, 0, 5), .Forward)
+    assert [label.trace.index for label in labels] == [3, 5]
+    assert keep(mut labels, label(29, 1, 0, 6), .Forward) && labels.len() == 1
+    assert keep(mut labels, label(30, 1, 0, 7), .Backward) && [label.trace.index for label in labels] == [7]
+}
+
+test "the fastest journey and the one with fewest rides both survive" {
+    let feed = kit.interchange("B,C,2,120")?
+    let timetable = live.Timetable.of(feed)
+    for direction in BOTH {
+        let query = Query { window: kit.morning()?, direction, alternatives: 5 }
+        assert [choice.rides for choice in kit.journeys(timetable, "A", "D", query)?] == [2, 1]
+        assert kit.journeys(timetable, "A", "D", Query { prefer: .Rides, ..query })?[0].rides == 1
+        assert kit.journeys(timetable, "A", "D", Query { prefer: .Walk, ..query })?[0].walk == 0
+    }
+}
+
+fn long_walks(boarding: str) -> gtfs.Feed fails { input.Error } {
+    kit.Town {
+        trips: "T,R,D,1\nU,B,D,1\nV,R,D,1\nW,B,D,1", paths: "long,B,C,1,0,90\nlast,D,E,1,0,40",
+        calls: """
+        T,A,1,8:00:00,8:00:00
+        T,B,2,8:05:00,8:05:00
+        U,C,1,8:08:00,$boarding
+        U,D,2,8:12:00,8:12:00
+        V,A,1,8:01:00,8:01:00
+        V,C,2,8:10:00,8:10:00
+        W,C,1,8:15:00,8:15:00
+        W,D,2,8:20:00,8:20:00
+        """,
+    }.feed()?
+}
+
+test "a later arrival with less walking can afford the last walk" {
+    let feed = long_walks("8:08:00")?
+    let timetable = live.Timetable.of(feed)
+    let query = Query { window: kit.morning()?, alternatives: 5 }
+    assert [choice.walk for choice in kit.journeys(timetable, "A", "E", query)?] == [130, 40]
+    let frugal = kit.journeys(timetable, "A", "E", Query { limits: Limits { walk: 100 }, ..query })?
+    assert frugal.len() == 1 && frugal[0].end == kit.at("08:20:40")?
+    assert kit.journeys(timetable, "A", "E", Query { limits: Limits { walk: 39 }, ..query })?.is_empty()
+    let later = long_walks("8:11:00")?
+    let shared = kit.journeys(live.Timetable.of(later), "A", "E", query)?
+    assert shared.len() == 1 && shared[0].walk == 40 && shared[0].end == kit.at("08:12:40")?
+}
+
+test "the buffer comes on top of the largest of walk, rule and rider" {
+    let feed = kit.interchange("B,C,2,75")?
+    for direction in BOTH {
+        let query = Query { window: kit.morning()?, direction, limits: Limits { change: 90, buffer: 30 } }
+        let journey = must(feed, "A", "D", query)?
+        assert journey.rides == 2 && journey.legs[0].change() is .None && journey.legs[1].change() is .None
+        assert journey.legs[2].change() == .Some(Connection {
+            interval_seconds: 120, walk_seconds: 60, minimum_seconds: 90, buffer_seconds: 30, spare_seconds: 0,
+        })
+        assert must(feed, "A", "D", Query { limits: Limits { change: 90, buffer: 31 }, ..query })?.rides == 1
+    }
+}
+
+test "changes at one stop and over a link without a path use the same budget" {
+    for (stop, walk) in [("B", 0u64), ("C", 90u64)] {
+        let feed = kit.Town {
+            trips: "ONE,R,D,1\nTWO,B,D,1", transfers: "B,$stop,2,90",
+            calls: "ONE,A,1,8:00:00,8:00:00\nONE,B,2,8:10:00,8:10:00\nTWO,$stop,1,8:12:00,8:12:00\nTWO,D,2,8:23:00,8:23:00",
+        }.feed()?
+        let query = Query { window: kit.morning()?, limits: Limits { buffer: 10 } }
+        let journey = must(feed, "A", "D", query)?
+        let change = journey.legs[journey.legs.len() - 1].change()
+        assert change == .Some(Connection { interval_seconds: 120, walk_seconds: walk, minimum_seconds: 90, buffer_seconds: 10, spare_seconds: 20 })
+        assert journey.walk == walk && best(feed, "A", "D", Query { limits: Limits { buffer: 31 }, ..query })? is .None
+    }
+}
+
+test "an arrival or departure that loses everywhere else can have the only good transfer" {
+    let feed = kit.choosy("P,B,C,1,1,60", "S,S,3\nB,C,2,241,R,B\nB,C,2,120,,,GOOD,FIRST")?
+    for direction in BOTH {
+        let query = Query { window: kit.morning()?, direction }
+        let journey = must(feed, "A", "D", query)?
+        assert journey.start == kit.at("08:00")? && journey.end == kit.at("08:18")? && journey.walk == 60
+        assert journey.legs[2].change().map({ move change => (change.minimum_seconds, change.spare_seconds) }) == .Some((120, 0))
+        let slower = Query { limits: Limits { buffer: 1 }, ..query }
+        assert best(feed, "A", "D", slower)? is .None && best(feed, "B", "D", slower)? is .Some(_) && best(feed, "A", "C", slower)? is .Some(_)
+    }
+}
+
+test "a link for two trips is of no use to others" {
+    let feed = kit.choosy("", "B,C,2,120,R,B,GOOD,FIRST")?
+    for direction in BOTH {
+        let query = Query { window: kit.morning()?, direction }
+        let journey = must(feed, "A", "D", query)?
+        assert journey.walk == 120 && journey.end == kit.at("08:18")?
+        assert best(feed, "B", "D", query)? is .None && best(feed, "A", "C", query)? is .None
+        assert best(feed, "A", "D", Query { rider: Rider { step_free: true }, ..query })? is .None
+    }
+}
+
+test "precise rules win in any file order and never reopen a closed path" {
+    let feed = kit.choosy("P,B,C,1,1,60", "S,S,2,120,,B,GOOD\nB,C,3,,R,B\nB,C,0\nB,C,3,,,B")?
+    let blocked = live.Timetable { feed, changes: kit.closing(feed, "pathway,P,Works")? }
+    for direction in BOTH {
+        let query = Query { window: kit.morning()?, direction }
+        assert must(feed, "A", "D", query)?.start == kit.at("08:00")? && kit.journeys(blocked, "A", "D", query)?.is_empty()
+        assert best(feed, "A", "D", Query { limits: Limits { walk: 59 }, ..query })? is .None
+    }
+}
+
+test "a rule that names only the next route does not split the arrivals" {
+    let journey = must(kit.choosy("P,B,C,1,1,60", "B,C,2,200,,B")?, "A", "D", Query { window: kit.morning()? })?
+    assert journey.start == kit.at("08:02")? && journey.end == kit.at("08:17")?
+    assert journey.legs[2].change().map({ move change => change.spare_seconds }) == .Some(40)
+}
+
+fn resumed(feed: gtfs.Feed, handoff: Handoff, to: str, limits: Limits = Limits {}) -> Option<Journey> fails { gtfs.Unknown, clock.Invalid } {
+    let timetable = live.Timetable.of(feed)
+    let network = Network.of(timetable, Query { window: kit.morning()?, limits })
+    let search = Search.on(network)
+    search.resume(network.query.window, handoff)
+    search.best([kit.stop(feed, to)?]).map { move label => search.journey(label.trace) }
+}
+
+test "going on counts what is spent and reports only what is left" {
+    let feed = kit.interchange("B,C,2,75")?
+    let limits = Limits { walk: 120, rides: 3, change: 90, buffer: 15 }
+    let handoff = Handoff { stop: kit.stop(feed, "B")?, trip: kit.trip(feed, "T")?, at: kit.at("08:10:15")?, rides: 2, walk: 60 }
+    let journey = resumed(feed, handoff, "D", limits)?
+    let rest = journey ?? fail kit.Lost { from: "B", to: "D" }
+    assert rest.rides == 1 && rest.walk == 60 && rest.start == handoff.at && rest.legs[0].start == handoff.at
+    assert rest.legs[1].change().map({ move change => (change.minimum_seconds, change.spare_seconds) }) == .Some((90, 0))
+    assert resumed(feed, Handoff { at: kit.at("08:10:16")?, ..handoff }, "D", limits)? is .None
+    assert resumed(feed, Handoff { rides: 3, ..handoff }, "D", limits)? is .None && resumed(feed, Handoff { rides: 3, ..handoff }, "C", limits)? is .Some(_)
+    assert resumed(feed, Handoff { walk: 61, ..handoff }, "C", limits)? is .None
+    assert resumed(feed, Handoff { at: kit.at("09:00:01")?, ..handoff }, "D")? is .None
+}
+
+test "after a setback the arriving trip still decides which rule holds" {
+    let feed = kit.choosy("", "S,S,3\nB,C,2,120,,,GOOD,FIRST")?
+    let handoff = Handoff { stop: kit.stop(feed, "B")?, trip: kit.trip(feed, "GOOD")?, at: kit.at("08:08")?, rides: 1 }
+    assert resumed(feed, handoff, "D")?.map({ move rest => (rest.end.time().text(), rest.walk) }) == .Some(("08:18:00", 120))
+    assert resumed(feed, Handoff { trip: kit.trip(feed, "BAD")?, ..handoff }, "D")? is .None && resumed(feed, handoff, "C")? is .None
+    assert resumed(feed, Handoff { at: kit.at("08:08:01")?, ..handoff }, "D")? is .None
+}
