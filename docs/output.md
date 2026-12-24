@@ -1,8 +1,8 @@
 # JSON output
 
 ```sh
-mise run run -- board examples/bracken PIER 20261226 00:01 1 --json
-mise run run -- plan examples/bracken RID PARK 20261226 00:48 --arrive-by --json
+build/nightjar board examples/bracken PIER 20261226 00:01 1 --json
+build/nightjar plan examples/bracken RID PARK 20261226 00:48 --arrive-by --json
 ```
 
 These commands return one UTF-8 JSON object with `version` 1. Treat new

@@ -1,7 +1,7 @@
 # Service updates
 
 ```sh
-mise run run -- updates examples/bracken examples/updates/channel.json
+build/nightjar updates examples/bracken examples/updates/channel.json
 ```
 
 The example is an original local snapshot. It delays a train, skips
@@ -59,8 +59,8 @@ metadata do not affect routing.
 ## Closures
 
 ```sh
-mise run run -- plan examples/bracken RID PARK 20261221 07:56 --scenario examples/updates/lift.csv --step-free
-mise run run -- board examples/bracken PIER 20261221 08:40 --scenario examples/updates/storm.csv
+build/nightjar plan examples/bracken RID PARK 20261221 07:56 --scenario examples/updates/lift.csv --step-free
+build/nightjar board examples/bracken PIER 20261221 08:40 --scenario examples/updates/storm.csv
 ```
 
 A local scenario CSV gives one closure per row in the three columns

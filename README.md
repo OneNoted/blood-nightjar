@@ -17,21 +17,20 @@ return train, ferry and island bus. Switch to **Passengers** to see
 who misses a deadline and **Capacity** to find overloaded services.
 In **Delays**, try adding 30 seconds to the train, then 31 seconds.
 
-To build the same file from source, install the tools below and run
-`mise run demo`. Open `build/bracken.html` locally. No server, map
+To build the same file from source, install Blood and
+[mise](https://mise.jdx.dev/) and run `mise run demo`. Open `build/bracken.html` locally. No server, map
 service or network connection is needed to use it.
 
 ## First trip
 
-Install [mise](https://mise.jdx.dev/), Git and the build tools for Rust.
-Mise installs the pinned Rust toolchain and builds the pinned
-[Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once.
+Put [Blood](https://github.com/anomalyco/blood) on your `PATH`.
 
 ```sh
-mise install
-mise run test
-mise run run -- validate examples/bracken
-mise run run -- plan examples/bracken RID PARK 20261221 07:56
+blood pkg update
+mkdir -p build
+blood build -o build/nightjar
+build/nightjar validate examples/bracken
+build/nightjar plan examples/bracken RID PARK 20261221 07:56
 ```
 
 Leave Ridge Gardens at 08:00, reach Dock Rail at 08:28 and walk four
@@ -42,18 +41,18 @@ after 08:00 to see the missed connection.
 ## Explore the timetable
 
 ```sh
-mise run run -- stops examples/bracken dock
-mise run run -- services examples/bracken 20261225
-mise run run -- routes examples/bracken 20261221
-mise run run -- trip examples/bracken R0800
-mise run run -- board examples/bracken JCT 20261221 08:15 5
-mise run run -- board examples/bracken RID 20261221 07:56 1 --calls --updates examples/updates/channel.json
-mise run run -- changes examples/bracken DOC
-mise run run -- changes examples/bracken JCT --between R0800 C0825
-mise run run -- walk examples/bracken DR PIER --step-free
-mise run run -- when 20261225 24:20:00
-mise run run -- plan examples/bracken RID PARK 20261225 23:40
-mise run run -- plan examples/bracken RID PARK 20261226 00:48 --arrive-by --hours 3
+build/nightjar stops examples/bracken dock
+build/nightjar services examples/bracken 20261225
+build/nightjar routes examples/bracken 20261221
+build/nightjar trip examples/bracken R0800
+build/nightjar board examples/bracken JCT 20261221 08:15 5
+build/nightjar board examples/bracken RID 20261221 07:56 1 --calls --updates examples/updates/channel.json
+build/nightjar changes examples/bracken DOC
+build/nightjar changes examples/bracken JCT --between R0800 C0825
+build/nightjar walk examples/bracken DR PIER --step-free
+build/nightjar when 20261225 24:20:00
+build/nightjar plan examples/bracken RID PARK 20261225 23:40
+build/nightjar plan examples/bracken RID PARK 20261226 00:48 --arrive-by --hours 3
 ```
 
 `stops` searches names, IDs and public codes. Use the ID in the first
@@ -63,11 +62,11 @@ platforms. Use an entrance ID to include the walk inside the station.
 `plan` finds the earliest arrival over the next 24 hours. With
 `--arrive-by` the time is a deadline and the search finds the latest
 departure. Set `--hours N` to search 1 to 168 hours in either direction.
-`board` lists up to ten boardable departures by default, or 1 to 100
+`board` lists up to ten boardable departures by default, or 1 to 200
 if you give a limit. Add `--calls` for remaining stops on each run,
-including revised times, skipped stops and drop-off restrictions. Enter a date as YYYYMMDD and local agency time as HH:MM or
+including revised times, skipped stops and drop-off restrictions. Enter a date as YYYY-MM-DD or YYYYMMDD and local agency time as HH:MM or
 H:MM:SS. Extended service hours are valid up to 47:59:59. An estimate
-appears as `~estimated` in text. Times describe the timetable, with
+is marked `estimated` in text. Times describe the timetable, with
 no timezone conversion or daylight-saving adjustment.
 
 Check the [connection rules](docs/feeds.md#service-exceptions) with
@@ -78,8 +77,8 @@ lines. Use `plan` to check the actual wait on your travel date.
 ### What if I miss the ferry?
 
 ```sh
-mise run run -- recover examples/bracken RID PARK 20261221 07:56
-mise run run -- recover examples/bracken RID PARK 20261221 09:00 --arrive-by --overrun 30 --step-free
+build/nightjar recover examples/bracken RID PARK 20261221 07:56
+build/nightjar recover examples/bracken RID PARK 20261221 09:00 --arrive-by --overrun 30 --step-free
 ```
 
 The train leaves a minute to spare for the 08:33 ferry. Lose 61 seconds
@@ -90,7 +89,7 @@ Try `--late 30` to see which connections survive a fixed delay.
 ### Choose when to leave
 
 ```sh
-mise run run -- profile examples/bracken RID PARK 20261221 07:00 240
+build/nightjar profile examples/bracken RID PARK 20261221 07:00 240
 ```
 
 The [departure profile](docs/service.md#departure-profiles) finds three
@@ -103,7 +102,7 @@ walking and transfers.
 ### Check a vehicle assignment
 
 ```sh
-mise run run -- blocks examples/bracken 20261221 --turnaround 300 --issues-only --updates examples/updates/channel.json
+build/nightjar blocks examples/bracken 20261221 --turnaround 300 --issues-only --updates examples/updates/channel.json
 ```
 
 The [block audit](docs/vehicles.md) shows that the delayed train is
@@ -115,9 +114,9 @@ movement between those stops.
 ### Protect a connection
 
 ```sh
-mise run run -- connections examples/bracken 20261221 examples/operations/connections.csv --updates examples/updates/channel.json
-mise run run -- dispatch examples/bracken examples/operations/protect.csv --updates examples/updates/channel.json
-mise run run -- plan examples/bracken RID PARK 20261221 07:56 --step-free --updates examples/updates/channel.json --dispatch examples/operations/protect.csv
+build/nightjar connections examples/bracken 20261221 examples/operations/connections.csv --updates examples/updates/channel.json
+build/nightjar dispatch examples/bracken examples/operations/protect.csv --updates examples/updates/channel.json
+build/nightjar plan examples/bracken RID PARK 20261221 07:56 --step-free --updates examples/updates/channel.json --dispatch examples/operations/protect.csv
 ```
 
 With the signal fault, the train leaves just two minutes to catch
@@ -130,8 +129,8 @@ and ferry. The ordinary timetable and input snapshot remain intact.
 ### Measure passenger impact
 
 ```sh
-mise run run -- demand examples/bracken 20261221 examples/operations/demand.csv --loads
-mise run run -- study examples/bracken examples/operations/protect.csv examples/operations/demand.csv --updates examples/updates/channel.json --capacity examples/operations/capacity.csv
+build/nightjar demand examples/bracken 20261221 examples/operations/demand.csv --loads
+build/nightjar study examples/bracken examples/operations/protect.csv examples/operations/demand.csv --updates examples/updates/channel.json --capacity examples/operations/capacity.csv
 ```
 
 The [passenger study](docs/demand.md) tests twelve groups against
@@ -143,7 +142,7 @@ island bus carries three extra. Capacity is a diagnostic only.
 ### Test a hold limit
 
 ```sh
-mise run run -- stress examples/bracken examples/operations/protect.csv examples/operations/demand.csv examples/operations/delays.csv --updates examples/updates/channel.json --capacity examples/operations/capacity.csv
+build/nightjar stress examples/bracken examples/operations/protect.csv examples/operations/demand.csv examples/operations/delays.csv --updates examples/updates/channel.json --capacity examples/operations/capacity.csv
 ```
 
 The [delay study](docs/stress.md) reruns both timetables for thirteen
@@ -155,7 +154,7 @@ groups to see how this decision changes who arrives on time.
 ### Plan a fleet
 
 ```sh
-mise run run -- fleet examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --summary
+build/nightjar fleet examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --summary
 ```
 
 Nightjar finds [vehicle duties](docs/vehicles.md#plan-a-fleet) for all
@@ -167,7 +166,7 @@ Omit `--summary` to see each chain of trips.
 ### Check gaps in service
 
 ```sh
-mise run run -- headways examples/bracken PIER 20261221 08:30 90 --updates examples/updates/channel.json
+build/nightjar headways examples/bracken PIER 20261221 08:30 90 --updates examples/updates/channel.json
 ```
 
 The cancelled 09:00 ferry leaves a 62-minute gap between sailings.
@@ -178,8 +177,8 @@ reports the part of the window after the final departure separately.
 ### Find every stop in reach
 
 ```sh
-mise run run -- reach examples/bracken RID 20261221 07:56 35
-mise run run -- reach examples/bracken PARK 20261221 09:00 60 --arrive-by
+build/nightjar reach examples/bracken RID 20261221 07:56 35
+build/nightjar reach examples/bracken PARK 20261221 09:00 60 --arrive-by
 ```
 
 The first query gives all six boarding locations within 35 minutes
@@ -197,7 +196,7 @@ multiple zero-minute platforms.
 ### Measure a disruption across the network
 
 ```sh
-mise run run -- coverage examples/bracken RID 20261221 07:56 65 --updates examples/updates/channel.json
+build/nightjar coverage examples/bracken RID 20261221 07:56 65 --updates examples/updates/channel.json
 ```
 
 Compare all reachable platforms under the same budget. The revised
@@ -209,7 +208,7 @@ to include unaffected locations too.
 ### Compare alternatives
 
 ```sh
-mise run run -- plan examples/bracken RID JB 20261221 07:56 --alternatives 4
+build/nightjar plan examples/bracken RID JB 20261221 07:56 --alternatives 4
 ```
 
 The train and a two-minute walk reach Junction Bus at 08:20. The
@@ -248,15 +247,15 @@ None of the access flags establish current equipment availability.
 
 The command returns 0 for a valid query, including an empty result.
 Malformed input returns 2 with a diagnostic on stderr. Run
-`mise run run -- --help` for all commands.
+`build/nightjar --help` for all commands.
 
 ## Service updates
 
 Inspect a snapshot, then pass the same file to `plan` or `board`.
 
 ```sh
-mise run run -- updates examples/bracken examples/updates/channel.json
-mise run run -- plan examples/bracken RID PARK 20261221 07:56 --updates examples/updates/channel.json
+build/nightjar updates examples/bracken examples/updates/channel.json
+build/nightjar plan examples/bracken RID PARK 20261221 07:56 --updates examples/updates/channel.json
 ```
 
 With a delayed train and a cancelled ferry, the example now reaches
@@ -272,7 +271,7 @@ can also close a stop, a trip or an entire route.
 Use `impact` with the same options to compare both timetables.
 
 ```sh
-mise run run -- impact examples/bracken RID PARK 20261221 07:56 --updates examples/updates/channel.json
+build/nightjar impact examples/bracken RID PARK 20261221 07:56 --updates examples/updates/channel.json
 ```
 
 The train is three minutes late at the dock. The resulting arrival
@@ -293,38 +292,19 @@ results even if the feed has no coordinates. Measured lines from
 ## Use your own feed
 
 Extract the text files into a directory, then run
-`mise run run -- validate DIR`. See [the input profile](docs/feeds.md)
+`build/nightjar validate DIR`. See [the input profile](docs/feeds.md)
 for required fields, interpolation, access rules and limitations.
 The examples contain original fictional data.
 
 ## Verification
 
-`mise run test` checks the package and runs the Blood suite.
-With Python 3.10 or later, `mise run verify` also exercises the CLI and
-compares 100 static networks, 40 with service updates and 30 with both
-updates and closures against an independent time-expanded reference.
-A further 35 networks combine those disruptions with route and trip
-transfer rules, checked against explicit pairs of connecting trips.
-The suite independently expands headways in 48 schedules and checks
-64 small fleet plans against exhaustive vehicle assignment. For
-dispatch it recalculates every arrival and departure to convergence
-on 36 more schedules, checking vehicle turns, decisions and boards.
-Another 24 schedules test passenger group assignments and count
-onboard passengers independently from their boarding intervals.
-The delay study repeats those event calculations over six extra
-running times on each of 16 networks and checks four separate
-snapshot replays of the Bracken example.
-The mixed cases compare every reachable platform and enumerate possible
-first boarding times to check departure profiles. CLI examples cross-check
-GeoJSON layers against the corresponding JSON. Atlas verification
-reconstructs every saved Bracken journey, compares boards and itineraries
-with fresh CLI searches and samples all endpoint pairs in 20 small
-networks. Another 45 random schedules test how journeys continue
-from a missed connection. With local Chromium installed, `mise run test-demo` also
-exercises the complete HTML file at four viewport sizes, including
-every sample group journey, load link and delay outcome.
-To reproduce a single static case, pass its seed to
-`python3 tests/oracle.py --seed 907 --cases 1`.
+`mise run test` runs the Blood suite. Random small towns with service
+updates, closed paths and transfer rules for routes and trips are
+planned and compared with an exhaustive search over all events. Small
+fleets are compared with every possible assignment of vehicles, and a
+dispatch with repeated recalculation until no time changes any more.
+With Node and Chromium installed, `mise run test-demo` uses the guide
+like a passenger at four window sizes.
 
 ## Releases
 

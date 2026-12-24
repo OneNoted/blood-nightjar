@@ -70,10 +70,10 @@ The guide starts at Ridge Gardens with Lantern Park selected and a
 failure for a passenger who needs a step-free transfer.
 
 ```sh
-mise run run -- plan examples/bracken RID PARK 20261221 07:56
-mise run run -- plan examples/bracken RID PARK 20261221 07:56 --step-free --scenario examples/updates/lift.csv
-mise run run -- board examples/bracken RID 20261221 07:56 1 --calls --updates examples/updates/channel.json
-mise run run -- recover examples/bracken RID PARK 20261221 07:56
+build/nightjar plan examples/bracken RID PARK 20261221 07:56
+build/nightjar plan examples/bracken RID PARK 20261221 07:56 --step-free --scenario examples/updates/lift.csv
+build/nightjar board examples/bracken RID 20261221 07:56 1 --calls --updates examples/updates/channel.json
+build/nightjar recover examples/bracken RID PARK 20261221 07:56
 ```
 
 Look for the same arrival time, boarding count and walking duration.
@@ -84,8 +84,8 @@ departure for the same arrival, boarding count and walking time.
 ## Create an atlas
 
 ```sh
-mise run run -- atlas examples/bracken 20261221 07:00 300 build/morning.json --variants examples/guide.csv --include-step-free
-mise run run -- atlas examples/bracken 20261225 23:40 90 build/overnight.json
+build/nightjar atlas examples/bracken 20261221 07:00 300 build/morning.json --variants examples/guide.csv --include-step-free
+build/nightjar atlas examples/bracken 20261225 23:40 90 build/overnight.json
 ```
 
 Use a feed directory, start date, local start time, window in minutes
@@ -236,16 +236,19 @@ Use that template with the included network and window. The map is
 hand-drawn for its particular routes and stops.
 
 To package a custom client, add `--guide DIR` to an atlas command.
-The directory supplies `index.html`, `guide.css` and `guide.js`. Put
-`{{guide.css}}`, `{{atlas.json}}` and `{{guide.js}}` once each, in that
-order, in the HTML. Nightjar inserts the complete style and script
-elements. The JSON script has the ID `atlas-data`. Its text encodes
+The directory supplies `index.html` and any other files it needs. Put
+`{{guide.css}}` or `{{guide.js}}` in the HTML, each once, and Nightjar
+inserts the complete style and script elements. `{{atlas.json}}` becomes
+a script element with the ID `atlas-data`. A page that plans by itself
+takes `{{inputs.json}}` with every file the atlas was made from, ID
+`inputs-data`, and `{{nightjar.wasm}}` with the library given as
+`--engine build/nightjar.wasm`, ID `nightjar-wasm`. JSON text encodes
 less-than signs to keep feed strings inside the data element. Use
 only trusted templates. The client must treat timetable strings as
 text. The bundled template does not fetch remote assets.
 
-With Python 3.10+ and Chromium installed, run `mise run test-demo`.
+With Node and Chromium installed, run `mise run test-demo`.
 For a different browser path, build the demo and use
-`python3 tests/guide.py --browser /path/to/chromium`.
+`node tests/page.mjs build/bracken.html /path/to/chromium`.
 The checks use an isolated browser profile and a temporary copy of
 the HTML at four viewport sizes.

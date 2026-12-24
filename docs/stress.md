@@ -7,7 +7,7 @@ policy, passenger groups and operating conditions paired at every
 sample.
 
 ```sh
-mise run run -- stress examples/bracken examples/operations/protect.csv examples/operations/demand.csv examples/operations/delays.csv --updates examples/updates/channel.json --capacity examples/operations/capacity.csv
+build/nightjar stress examples/bracken examples/operations/protect.csv examples/operations/demand.csv examples/operations/delays.csv --updates examples/updates/channel.json --capacity examples/operations/capacity.csv
 ```
 
 The example starts with the train three minutes late at Dock Rail.

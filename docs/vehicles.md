@@ -3,8 +3,8 @@
 ## Check published blocks
 
 ```sh
-mise run run -- blocks examples/bracken 20261221 --turnaround 300 --issues-only
-mise run run -- blocks examples/bracken 20261221 --turnaround 300 --issues-only --updates examples/updates/channel.json
+build/nightjar blocks examples/bracken 20261221 --turnaround 300 --issues-only
+build/nightjar blocks examples/bracken 20261221 --turnaround 300 --issues-only --updates examples/updates/channel.json
 ```
 
 A block is the sequence of trips assigned to a vehicle using
@@ -48,7 +48,7 @@ Dock Rail before its next trip, one minute below the example minimum.
 ## Allow a vehicle move
 
 ```sh
-mise run run -- blocks examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --issues-only
+build/nightjar blocks examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --issues-only
 ```
 
 The example movement file gives the bus eight minutes from Lantern
@@ -85,8 +85,8 @@ clean blocks while keeping the totals for all blocks.
 ## Plan a fleet
 
 ```sh
-mise run run -- fleet examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --summary
-mise run run -- fleet examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --updates examples/updates/channel.json --json
+build/nightjar fleet examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --summary
+build/nightjar fleet examples/bracken 20261221 --turnaround 300 --moves examples/operations/moves.csv --updates examples/updates/channel.json --json
 ```
 
 The optimizer assigns all fixed and exact-frequency work afresh,

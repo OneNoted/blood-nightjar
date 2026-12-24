@@ -1,9 +1,9 @@
 # Planning for a missed connection
 
 ```sh
-mise run run -- recover examples/bracken RID PARK 20261221 07:56
-mise run run -- recover examples/bracken RID PARK 20261221 07:56 --late 30 --step-free
-mise run run -- recover examples/bracken RID PARK 20261221 09:00 --arrive-by --overrun 30 --step-free
+build/nightjar recover examples/bracken RID PARK 20261221 07:56
+build/nightjar recover examples/bracken RID PARK 20261221 07:56 --late 30 --step-free
+build/nightjar recover examples/bracken RID PARK 20261221 09:00 --arrive-by --overrun 30 --step-free
 ```
 
 The first trip in Bracken has two changes. Suppose you lose a minute
@@ -43,7 +43,7 @@ specify `--overrun MINUTES` from 1 to 10080. A late arrival then shows
 both the time lost against the original plan and the time past the
 deadline. All endpoints are inclusive.
 
-Use `--alternatives N` to see up to 50 Pareto choices per change.
+Use `--alternatives N` to see up to 200 Pareto choices per change.
 Only the original plan's first journey is tested. For structured
 results use [JSON](output.md#recovery). See the [offline guide](atlas.md)
 for replay and comparisons inside a fixed window.

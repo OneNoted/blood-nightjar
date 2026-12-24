@@ -8,8 +8,8 @@ is fictional. It covers the trips of 156 people on one morning.
 ## Check a timetable
 
 ```sh
-mise run run -- demand examples/bracken 20261221 examples/operations/demand.csv
-mise run run -- demand examples/bracken 20261221 examples/operations/demand.csv --updates examples/updates/channel.json --dispatch examples/operations/protect.csv --capacity examples/operations/capacity.csv
+build/nightjar demand examples/bracken 20261221 examples/operations/demand.csv
+build/nightjar demand examples/bracken 20261221 examples/operations/demand.csv --updates examples/updates/channel.json --dispatch examples/operations/protect.csv --capacity examples/operations/capacity.csv
 ```
 
 The first command reports the scheduled journeys. The second routes the
@@ -88,8 +88,8 @@ departure.
 ## Compare two policies
 
 ```sh
-mise run run -- study examples/bracken examples/operations/protect.csv examples/operations/demand.csv --updates examples/updates/channel.json --capacity examples/operations/capacity.csv
-mise run run -- study examples/bracken examples/operations/protect.csv examples/operations/demand.csv --against examples/operations/turns.csv --updates examples/updates/channel.json
+build/nightjar study examples/bracken examples/operations/protect.csv examples/operations/demand.csv --updates examples/updates/channel.json --capacity examples/operations/capacity.csv
+build/nightjar study examples/bracken examples/operations/protect.csv examples/operations/demand.csv --against examples/operations/turns.csv --updates examples/updates/channel.json
 ```
 
 The proposed [policy](dispatch.md) sets the demand date. Both sides

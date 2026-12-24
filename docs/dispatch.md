@@ -9,7 +9,7 @@ local simulations. The commands never send instructions to vehicles.
 ## Inspect the connections first
 
 ```sh
-mise run run -- connections examples/bracken 20261221 examples/operations/connections.csv --updates examples/updates/channel.json
+build/nightjar connections examples/bracken 20261221 examples/operations/connections.csv --updates examples/updates/channel.json
 ```
 
 The [request list](../examples/operations/connections.csv) contains
@@ -47,7 +47,7 @@ stop rule. A zero cap monitors a connection without requesting a hold.
 ## Run a simulation
 
 ```sh
-mise run run -- dispatch examples/bracken examples/operations/protect.csv --updates examples/updates/channel.json
+build/nightjar dispatch examples/bracken examples/operations/protect.csv --updates examples/updates/channel.json
 ```
 
 The [policy](../examples/operations/protect.csv) has one data record.
@@ -79,9 +79,9 @@ extra time for slower walking or uncertainty.
 ## Use the projected service
 
 ```sh
-mise run run -- connections examples/bracken 20261221 examples/operations/connections.csv --updates examples/updates/channel.json --dispatch examples/operations/protect.csv
-mise run run -- blocks examples/bracken 20261221 --updates examples/updates/channel.json --dispatch examples/operations/protect.csv --issues-only
-mise run run -- plan examples/bracken RID PARK 20261221 07:56 --step-free --updates examples/updates/channel.json --dispatch examples/operations/protect.csv
+build/nightjar connections examples/bracken 20261221 examples/operations/connections.csv --updates examples/updates/channel.json --dispatch examples/operations/protect.csv
+build/nightjar blocks examples/bracken 20261221 --updates examples/updates/channel.json --dispatch examples/operations/protect.csv --issues-only
+build/nightjar plan examples/bracken RID PARK 20261221 07:56 --step-free --updates examples/updates/channel.json --dispatch examples/operations/protect.csv
 ```
 
 Run the planner again without `--dispatch` to compare against the

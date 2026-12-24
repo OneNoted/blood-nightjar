@@ -1,8 +1,8 @@
 # Mapping journeys and reachable stops
 
 ```sh
-mise run run -- plan examples/bracken RID PARK 20261221 07:56 --geojson > trip.geojson
-mise run run -- reach examples/bracken RID 20261221 07:56 45 --geojson > stops.geojson
+build/nightjar plan examples/bracken RID PARK 20261221 07:56 --geojson > trip.geojson
+build/nightjar reach examples/bracken RID 20261221 07:56 45 --geojson > stops.geojson
 ```
 
 Open the files as vector layers in a GIS. Style legs by `kind` or
@@ -23,7 +23,7 @@ assumptions about the surrounding street network.
 ## Coverage changes
 
 ```sh
-mise run run -- coverage examples/bracken PARK 20261221 09:00 60 --arrive-by --step-free --scenario examples/updates/lift.csv --geojson > outage.geojson
+build/nightjar coverage examples/bracken PARK 20261221 09:00 60 --arrive-by --step-free --scenario examples/updates/lift.csv --geojson > outage.geojson
 ```
 
 Use the `outcome` field to distinguish the five lost origins from the

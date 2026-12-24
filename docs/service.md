@@ -3,7 +3,7 @@
 ## Leave time for a connection
 
 ```sh
-mise run run -- plan examples/bracken RID PARK 20261221 07:56 --step-free --buffer 30
+build/nightjar plan examples/bracken RID PARK 20261221 07:56 --step-free --buffer 30
 ```
 
 The train and ferry are five minutes apart. Taking the lift consumes
@@ -20,8 +20,8 @@ connection fields](output.md#plans) for how the two interact.
 ## Departure profiles
 
 ```sh
-mise run run -- profile examples/bracken RID PARK 20261221 07:00 240
-mise run run -- profile examples/bracken RID PARK 20261221 07:00 240 --updates examples/updates/channel.json
+build/nightjar profile examples/bracken RID PARK 20261221 07:00 240
+build/nightjar profile examples/bracken RID PARK 20261221 07:00 240 --updates examples/updates/channel.json
 ```
 
 A profile identifies the last possible start for each useful arrival.
@@ -45,8 +45,8 @@ sampling interval. Each additional result requires another pair of
 searches. Use a short window and the page limit on large feeds.
 
 ```sh
-mise run run -- profile examples/bracken ART HOS 20261221 09:00 120 --limit 3
-mise run run -- profile examples/bracken ART HOS 20261221 09:00 120 --limit 3 --offset 3781
+build/nightjar profile examples/bracken ART HOS 20261221 09:00 120 --limit 3
+build/nightjar profile examples/bracken ART HOS 20261221 09:00 120 --limit 3 --offset 3781
 ```
 
 The default page has up to 25 journeys. Set `--limit` from 1 to 200.
@@ -63,8 +63,8 @@ and trip IDs in order. A tilde marks an estimated ride.
 ## Headways and waits
 
 ```sh
-mise run run -- headways examples/bracken PIER 20261221 08:30 90
-mise run run -- headways examples/bracken PIER 20261221 08:30 90 --updates examples/updates/channel.json
+build/nightjar headways examples/bracken PIER 20261221 08:30 90
+build/nightjar headways examples/bracken PIER 20261221 08:30 90 --updates examples/updates/channel.json
 ```
 
 The example window starts at 08:30 and ends at 10:00. Both boundaries
