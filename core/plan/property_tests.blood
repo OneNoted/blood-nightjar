@@ -213,25 +213,34 @@ test "going back from an arrival finds a departure that makes it" {
     }
 }
 
+priv fn missed(journey: Journey, onward: u64, late: Option<u64>, day: clock.Day) -> Arrived {
+    let start = Arrived { stop: 0, at: 0, rides: 0, walk: 0, by: 0 }
+    let on_foot: u64 = 0
+    for leg in journey.legs.view_of()[..onward] {
+        let .Some(ride) = leg.ride() else {
+            on_foot += leg.seconds()
+            continue
+        }
+        start = Arrived { stop: leg.to.index.to_u64(), at: leg.end.on(day).seconds, rides: start.rides + 1, walk: on_foot, by: ride.run.trip.index.to_u64() }
+    }
+    let .Some(change) = journey.legs[onward].change() else { return start }
+    let spare = journey.legs[onward].start.on(day).seconds - start.at - change.minimum_seconds - change.buffer_seconds
+    Arrived { at: start.at + (late ?? spare + 1), ..start }
+}
+
 priv fn City.recovers(city: City, timetable: live.Timetable, to: u64, query: Query, late: Option<u64>) -> bool {
     let day = query.window.from.day()
     let trip = Trip { from: [gtfs.StopId { index: 0 }], to: [gtfs.StopId { index: to.to_u32() }] }
     for journey in journeys(timetable, trip, query) {
-        for found in recoveries(timetable, journey, trip.to, query, query.window.to, late) {
-            let Handoff { stop, at, trip, rides, walk } = found.setback.handoff
-            let start = Arrived { stop: stop.index.to_u64(), at: at.on(day).seconds, rides, walk, by: trip.index.to_u64() }
-            let expected = city.exhaust(start, to, query.window.to.on(day).seconds)
-            let options = [Outcome { at: way.end.on(day).seconds, rides: way.rides + rides, walk: way.walk + walk } for way in found.options]
-            if options != expected { return false }
-            if found.setback.is_harmless() != (at <= journey.legs[found.setback.onward].start.minus(found.setback.needs(journey))) { return false }
+        let found = recoveries(timetable, journey, trip.to, query, query.window.to, late)
+        if found.len() + 1 != std.num.max(journey.rides, 1) { return false }
+        for recovery in found {
+            let start = missed(journey, recovery.setback.onward, late, day)
+            let options = [Outcome { at: way.end.on(day).seconds, rides: way.rides + start.rides, walk: way.walk + start.walk } for way in recovery.options]
+            if options != city.exhaust(start, to, query.window.to.on(day).seconds) { return false }
         }
     }
     true
-}
-
-priv fn Setback.needs(setback: Setback, journey: Journey) -> u64 {
-    let .Some(change) = journey.legs[setback.onward].change() else { return 0 }
-    change.minimum_seconds + change.buffer_seconds
 }
 
 test "after a missed change the planner finds what an exhaustive search finds" {
