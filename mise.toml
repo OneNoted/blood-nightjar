@@ -10,7 +10,7 @@ run = "blood check"
 [tasks.lint]
 description = "Lint the code of this repository"
 depends = ["packages"]
-run = "blood lint $(git ls-files '*.blood')"
+run = "blood lint"
 
 [tasks.test]
 description = "Run all tests"
