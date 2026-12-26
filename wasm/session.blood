@@ -1,6 +1,6 @@
 namespace nightjar.wasm
 
-pub struct Session { priv library: load.Library, priv feeds: Map<str, gtfs.Feed> = Map.new(), pub reply: Vec<u8> = [] }
+pub struct Session { priv library: load.Library, priv feeds: Map<str, gtfs.Feed> = Map.new(), pub reply: str = "" }
 
 pub fn Session.open(files: [u8]) -> Session fails { std.json.Bad } {
     Session { library: load.Library { texts: std.json.decode_bytes(files)? } }
