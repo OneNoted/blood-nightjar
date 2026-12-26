@@ -19,7 +19,7 @@ priv fn Changes.apply(mut changes: Changes, text: str, feed: gtfs.Feed) fails { 
     let entities: Set<str> = Set.new()
     let revisions: Vec<Revision> = []
     for entity in message.entity {
-        if entity.id.trim() == "" || std.bytes.of_str(entity.id).any({ byte => byte < ' ' }) { fail Broken { rule: "expected a printable entity ID" } }
+        if entity.id.trim() == "" || (std.slice.any<u8>(entity.id) { byte => byte < ' ' }) { fail Broken { rule: "expected a printable entity ID" } }
         if !entities.insert(entity.id.clone()) { fail Broken { rule: "duplicate entity '${entity.id}'" } }
         let revision = try { revise(entity, published, feed)? } catch {
             Broken { rule } => fail Broken { rule: "${entity.id}: $rule" }
