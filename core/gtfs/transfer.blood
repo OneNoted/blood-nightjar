@@ -73,7 +73,7 @@ pub fn Transfers.has_minimum(transfers: Transfers, pair: Pair) -> bool {
 pub fn Transfers.general(transfers: Transfers, pair: Pair) -> Change {
     let .Some(rules) = transfers.rules.get_view(pair) else { return .Allowed }
     let best: Option<Rule> = .None
-    for rule in rules.view_of() {
+    for rule in rules {
         if rule.is_general() && rule.outranks(best) { best = .Some(rule) }
     }
     best.map_or(.Allowed) { move rule => rule.change }
@@ -82,7 +82,7 @@ pub fn Transfers.general(transfers: Transfers, pair: Pair) -> Change {
 pub fn Transfers.between(transfers: Transfers, pair: Pair, lines: Lines, before: TripId, after: TripId) -> Option<Rule> {
     let rules = transfers.rules.get_view(pair)?
     let best: Option<Rule> = .None
-    for rule in rules.view_of() {
+    for rule in rules {
         if rule.outranks(best) && rule.applies(lines, before, after) { best = .Some(rule) }
     }
     best

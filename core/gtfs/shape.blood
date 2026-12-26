@@ -70,7 +70,7 @@ pub fn Shapes.between(shapes: Shapes, trip: Trip, board: u64, alight: u64) -> Op
     let end = trip.calls[alight].distance?
     if !is_measured(vertices) || end <= start { return .None }
     let points: Vec<Point> = [locate(vertices, start)?]
-    for vertex in vertices.view_of() {
+    for vertex in vertices {
         let distance = vertex.distance?
         if distance > start && distance < end { points.push(vertex.point) }
     }

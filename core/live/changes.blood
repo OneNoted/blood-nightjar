@@ -45,7 +45,7 @@ pub fn Changes.for_trip(changes: Changes, trip: gtfs.TripId) -> Vec<RevisionId> 
 
 pub fn Changes.fixed(changes: Changes, trip: gtfs.TripId, day: clock.Day) -> Option<RevisionId> {
     let ids = changes.by_trip.get_view(trip)?
-    for id in ids.view_of() {
+    for id in ids {
         if changes.revision(id).day == day { return .Some(id) }
     }
     .None
