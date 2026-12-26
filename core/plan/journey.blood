@@ -123,6 +123,7 @@ priv fn hug_rides(mut legs: Vec<Leg>) {
 
 priv fn Search.note_changes(search: Search, root: Trace, mut legs: Vec<Leg>) {
     let limits = search.network.query.limits
+    let feed = search.network.timetable.feed
     let known: Option<gtfs.TripId> = if root.origin is .Resumed(trip) { .Some(trip) } else { .None }
     let stop = root.stop
     let arrival = root.at
@@ -133,9 +134,7 @@ priv fn Search.note_changes(search: Search, root: Trace, mut legs: Vec<Leg>) {
             continue
         }
         if known is .Some(before) {
-            let transfers = search.network.timetable.feed.transfers
-            let lines = search.network.timetable.feed.lines
-            let rule = transfers.between(gtfs.Pair { from: stop, to: legs[i].from }, lines, before, ride.run.trip)
+            let rule = feed.transfers.between(gtfs.Pair { from: stop, to: legs[i].from }, feed.lines, before, ride.run.trip)
             let change: gtfs.Change = if rule is .Some(chosen) { chosen.change } else { .Allowed }
             let minimum = std.num.max(minimum_change(walk, change) ?? walk, limits.change)
             let interval = legs[i].start.since(arrival)
@@ -156,7 +155,7 @@ pub fn Search.ranked(search: Search, goals: Vec<gtfs.StopId>) -> Vec<Label> {
     let best: Vec<Label> = []
     for stop in goals {
         let labels = search.arrivals.at(stop) ?? continue
-        for label in labels.view_of() { let _ = keep(mut best, label, query.direction) }
+        for label in labels { let _ = keep(mut best, label, query.direction) }
     }
     best.sort_by { a, b => query.compare(a, b) }
     best

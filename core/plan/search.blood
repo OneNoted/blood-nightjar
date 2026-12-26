@@ -115,11 +115,11 @@ priv fn Search.clear(mut search: Search, window: clock.Window) {
 }
 
 priv fn Network.class_of(network: Network, stop: gtfs.StopId, trip: gtfs.TripId) -> gtfs.ServiceClass {
-    let route = network.timetable.feed.trip(trip).route
-    let transfers = network.timetable.feed.transfers
+    let feed = network.timetable.feed
+    let route = feed.trip(trip).route
     match network.query.direction {
-        .Forward => transfers.alighting_class(stop, trip, route),
-        .Backward => transfers.boarding_class(stop, trip, route),
+        .Forward => feed.transfers.alighting_class(stop, trip, route),
+        .Backward => feed.transfers.boarding_class(stop, trip, route),
     }
 }
 
@@ -204,7 +204,7 @@ priv fn Search.scan(mut search: Search, series: live.Series, waiting: Frontier) 
         let labels = waiting.at(call.stop) ?? continue
         let time = match query.direction { .Forward => call.departure, .Backward => call.arrival }
         let offset = time.since(calls[0].departure)
-        for ready in labels.view_of() {
+        for ready in labels {
             let seat = search.board(series, ready, offset) ?? continue
             let _ = keep(mut seats, Label { call: index, ..seat }, query.direction)
         }
@@ -243,12 +243,11 @@ priv fn Search.passage(search: Search, link: Link, source: TraceId, boarded: gtf
         .Resumed(trip) => trip,
         _ => return .None,
     }
-    let transfers = search.network.timetable.feed.transfers
-    let lines = search.network.timetable.feed.lines
+    let feed = search.network.timetable.feed
     let direction = search.network.query.direction
     let crossing = search.crossings[link.group][link.index]
     let (before, after) = match direction { .Forward => (known, boarded), .Backward => (boarded, known) }
-    crossing.under(transfers.between(pair_of(base.stop, crossing.stop, direction), lines, before, after))
+    crossing.under(feed.transfers.between(pair_of(base.stop, crossing.stop, direction), feed.lines, before, after))
 }
 
 priv fn Search.leave(mut search: Search, series: live.Series, calls: [gtfs.Call], seat: Label, index: u64) {
